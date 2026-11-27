@@ -30,6 +30,8 @@ cub_ctv [옵션] [<db-name> | <pid> | --pid N]
       --json            JSON 출력. 스냅샷/--trans = 1문서, -i = 윈도우당 1줄
       --record FILE     보이는 내용(스냅샷 1장, 라이브는 구간마다)을 FILE 에 함께 기록
       --replay FILE     --record 파일을 다시 표시 (서버·설치본 불필요). 형식 오류는 줄 번호와 함께 거부.
+                        화면의 시각(--- hh:mm:ss)은 보는 쪽의 로컬 시각이다(기록에 시간대가 없다; JSON 의 "ts" 는 유닉스 초). 기록한 곳의
+                        시각으로 보려면 그 지역으로 재생한다: TZ=Asia/Seoul cub_ctv --replay f.rec
                         터미널이면 키로 조작(§2.7). 숨은 옵션 --replay-speed N = 시작 속도 (0 = 파이프에서 대기 없음)
       --dump FILE       디테일 덤프: 이 순간 읽을 수 있는 정보 전부를 JSON 으로 (스냅샷 전용, 재생 불가)
       --ko | --en       메시지 언어 (기본 LC_ALL/LC_MESSAGES/LANG 자동; 한국어는 UTF-8 로캘에서만)
