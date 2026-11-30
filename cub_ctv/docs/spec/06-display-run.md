@@ -619,7 +619,8 @@ usage: cub_ctv [options] [<db-name> | <pid> | --pid N]
 |---|---|
 | `mono_s()` | `CLOCK_MONOTONIC` 초(double) |
 | `sleep_until(t)` | SIGINT/TERM/HUP/QUIT 차단 → `rest = t - mono_s() > 0 && !live_stop` 이면 `pselect(0, …, rest, 원래 마스크)` → 마스크 복원 |
-| `clock_hms(ts)` | `localtime_r` 후 `"%H:%M:%S"` |
+| `clock_stamp(buf, n)` | 프레임 시각을 기록한 시스템의 시계로: `view.has_tz` 면 `gmtime_r(view.ts + view.gmtoff)`, 아니면 `gmtime_r(view.ts)`(UTC) 의 `"%H:%M:%S"`. 보는 쪽 시간대는 쓰지 않고, 시간대·오프셋은 화면에 적지 않는다 |
+| `clock_iso(buf, n)` | 같은 시각의 ISO 8601: `"%Y-%m-%dT%H:%M:%S"` 뒤에 `"+hh:mm"`, 미기록이면 `"Z"` |
 
 ---
 
@@ -1105,7 +1106,7 @@ transactions (from memory, no SQL connection):
 ### 9.2 문서 (`json_doc(pid, db, lo, window, rows, trans)`)
 
 ```
-{"tool":"cub_ctv","pid":<pid>,"db":<str>,"ts":<view.ts>,"layout":{"stride":<n>,"count":<n>,"stats_off":<n>},"degraded":<u>,
+{"tool":"cub_ctv","pid":<pid>,"db":<str>,"ts":<view.ts>,"time":<clock_iso>,"layout":{"stride":<n>,"count":<n>,"stats_off":<n>},"degraded":<u>,
   [window] "samples":<view.st.samples>,"dt":<%.3f>,
   [rows]   "cs":[...] ,"thread_wait":... ,"log_disk":...
   [rows && trans] ,
@@ -1139,6 +1140,7 @@ fflush (stdout);
 | 항목 | 규칙 |
 |---|---|
 | `"ts"` | `%ld` 의 `view.ts`(유닉스 초 정수, 따옴표 없음) |
+| `"time"` | `clock_iso()`: 기록한 시스템의 시각과 오프셋(`"2026-11-27T22:13:33+09:00"`), 오프셋이 기록되지 않은 프레임이면 UTC(`"…Z"`) |
 | `"degraded"` | **프레임 값 `view.degraded`**(`%u`). 전역 `degraded` 가 아니다. 라이브는 캡처 끝의 전역 비트 복사본, 재생은 그 프레임의 `B` 줄(없으면 직전 프레임 값, 첫 프레임 전 초기값 0). 재생 헤더 `H` 의 degraded 는 레이아웃 줄(§2.12)에만 쓰이고 JSON 에는 나오지 않는다 |
 | `"dt"` | `%.3f` 의 `view.dt`(렌더러 인자 `dt` 아님). 라이브는 자르지 않은 `now − t_prev`, 재생은 기록값(≤ `REC_DT_MAX`) |
 | 쉼표 | 헤더 끝 `,` 와 window 조각 끝 `,` 는 항상 붙는다. 그래서 window 다음에는 곧바로 `"cs"` 또는 `"trans_available"` 이 온다. rows 와 trans 사이에만 별도 `,` 하나 |
@@ -1191,7 +1193,7 @@ fflush (stdout);
 | 함수 | 규칙 |
 |---|---|
 | `live_banner(hz, interval)` | `hz <= 0`: `live: transaction table every %.1fs; Ctrl-C to stop\n` / `라이브: %.1fs 마다 트랜잭션 표; Ctrl-C로 종료\n`. 그 밖: `live: %dHz sampling, %.1fs display; Ctrl-C to stop\n` / `라이브: 샘플링 %dHz, 표시 %.1fs; Ctrl-C로 종료\n`. `fflush` |
-| `live_render(lo, screen, json, dt, hz, interval, pid, db)` | hhmmss = `clock_hms(view.ts)`. json → `json_doc(…, 1, 1, 0)`. screen → `screen_summary`. 그 밖 스크롤(아래) |
+| `live_render(lo, screen, json, dt, hz, interval, pid, db)` | hhmmss = `clock_stamp()`(64 B). json → `json_doc(…, 1, 1, 0)`. screen → `screen_summary`. 그 밖 스크롤(아래) |
 | `trans_window_out(pid, db, lo, json)` | json → `json_doc(…, 1, 0, 1)`; 아니면 `"\n--- %s  (samples=%d, dt=%.2fs)\n"` (hh:mm:ss, samples, `view.dt`) 후 `print_trans()`. `fflush` |
 | `replay_pace(h)` | `h->live && view.dt > h->interval ? h->interval : view.dt` |
 | `replay_frame_out(h, screen, json, trans)` | trans → `trans_window_out(h->pid, h->db, &h->lo, json)`; 아니면 `live_render(&h->lo, screen, json, view.dt, h->hz, h->interval, h->pid, h->db)` |

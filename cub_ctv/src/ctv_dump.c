@@ -58,7 +58,11 @@ detail_dump_write (const char *path, const VIEW_HDR * h, uint64_t bias,
 	   DETAIL_MAGIC);
   fprintf (f, "\"note\":\"everything cub_ctv read at this moment; "
 	   "not a replay file - use --record for replay\",\n");
-  fprintf (f, "\"ts\":%ld,\"host\":", view.ts);
+  {
+    char iso[48];
+
+    fprintf (f, "\"ts\":%ld,\"time\":\"%s\",\"host\":", view.ts, clock_iso (iso, sizeof (iso)));
+  }
   json_fstr (f, u.nodename);
   fprintf (f, ",\"kernel\":");
   json_fstr (f, u.release);

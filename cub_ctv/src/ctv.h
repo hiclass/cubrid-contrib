@@ -432,6 +432,8 @@ typedef struct
 typedef struct
 {
   long ts;			/* wall clock of the moment */
+  long gmtoff;			/* UTC offset (s) of the recording system at ts */
+  int has_tz;			/* gmtoff known (a record without it: shown as UTC) */
   long seq;			/* frame ordinal (capture count, or record index) */
   int count;			/* CS rows */
   CS_ROW rows[MAX_CS];
@@ -487,6 +489,7 @@ typedef struct
 #define REC_SAMPLES_MAX    36010000	/* samples of a window: --hz max x
 					 * (--interval max + 1 s) */
 #define REC_KEYFRAME       60	/* every Nth frame carries every identity */
+#define GMTOFF_MAX         50400	/* |UTC offset| a record may carry (s): 14 h */
 #define REC_DT_MAX         1e7	/* longest window a record may claim (s); a
 				 * suspended live run makes windows longer
 				 * than --interval */
@@ -826,7 +829,9 @@ void screen_leave_kept (void);
 int screen_is_kept (void);
 double mono_s (void);
 void sleep_until (double t);
-const char *clock_hms (long ts, char *buf, size_t n);
+const char *clock_stamp (char *buf, size_t n);
+const char *clock_iso (char *buf, size_t n);
+void view_stamp_now (void);
 
 /* ctv_rows.c: text rows - CS table rows, owner blocks, vertical records and the transaction table of a frame */
 int print_trans (void);

@@ -581,7 +581,7 @@ main 의 스냅샷 경로에서: 레이아웃 프로브 성공 → 트랜잭션 
 ```text
 {"format":"cub_ctv detail dump","version":2,"replayable":false,
 "note":"everything cub_ctv read at this moment; not a replay file - use --record for replay",
-"ts":<long>,"host":"<nodename>","kernel":"<release>",
+"ts":<long>,"time":"<ISO 8601>","host":"<nodename>","kernel":"<release>",
 "target":{"pid":<int>,"db":"…","exe":"…","lib":"…","load_bias":"0x…","threads_now":<int>,"symbols":{"csectgl_Critical_sections":"0x…","sync_Stats":"0x…","log_Gl":"0x…","cubthread::Manager":"0x…"}},
 "layout":{"stride":<int>,"count":<int>,"off_stats":<int>,"off_rwlock":<int>,"off_tran":<int>,"off_owner":<int>,"off_wq":<int>,"off_pq":<int>},
 "degraded":<uint>,"degraded_features":[…],"tran_refused":"…",
@@ -600,7 +600,7 @@ main 의 스냅샷 경로에서: 레이아웃 프로브 성공 → 트랜잭션 
 |---|---|---|
 | 1 | `detail_dump_write` | `{"format":"cub_ctv detail dump","version":2,"replayable":false,\n` |
 | 2 | 〃 | `"note":"everything cub_ctv read at this moment; not a replay file - use --record for replay",\n` |
-| 3 | 〃 | `"ts":%ld,"host":` + `json_fstr(nodename)` + `,"kernel":` + `json_fstr(release)` + `,\n` |
+| 3 | 〃 | `"ts":%ld,"time":"%s","host":` (`clock_iso`) + `json_fstr(nodename)` + `,"kernel":` + `json_fstr(release)` + `,\n` |
 | 4 | 〃 | `"target":{"pid":%d,"db":` + `json_fstr(h->db)` + `,"exe":` + `json_fstr(exe)` + `,"lib":` + `json_fstr(h->lib)` + `,"load_bias":"0x%llx","threads_now":%d,"symbols":{"csectgl_Critical_sections":"0x%llx","sync_Stats":"0x%llx","log_Gl":"0x%llx","cubthread::Manager":"0x%llx"}},\n` |
 | 5 | 〃 | `"layout":{"stride":%d,"count":%d,"off_stats":%d,"off_rwlock":%d,"off_tran":%d,"off_owner":%d,"off_wq":%d,"off_pq":%d},\n` |
 | 6 | 〃 | `"degraded":%u,"degraded_features":[` + 항목들 + `],"tran_refused":` + `json_fstr(h->tran_refused)` + `,\n` |

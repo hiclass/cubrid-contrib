@@ -15,5 +15,5 @@ if [ -n "$BAD" ]; then
   exit 1
 fi
 N=$(cd "$SRC" && grep -c -E '\btime \(NULL\)' *.c | awk -F: '{s+=$2} END {print s}')
-[ "$N" -eq 3 ] || { echo "t21 FAIL: expected 3 wall-clock reads (2 view.ts, 1 record name), found $N"; exit 1; }
+[ "$N" -eq 2 ] || { echo "t21 FAIL: expected 2 wall-clock reads (view.ts in view_stamp_now, the record name), found $N"; exit 1; }
 echo "t21 PASS: intervals and schedules on the monotonic clock; the wall clock only for view.ts and the record name"

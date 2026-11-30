@@ -63,7 +63,8 @@
 
 | 필드 | 형 | 의미 | 채우는 곳 (라이브/스냅샷 · 재생) |
 |---|---|---|---|
-| `ts` | `long` | 프레임 순간의 벽시계(`time(NULL)`, 초) | `view_capture`, `view_capture_trans` · `F` tok1 |
+| `ts` | `long` | 프레임 순간의 벽시계(`time(NULL)`, 초) | `view_capture`, `view_capture_trans`(`view_stamp_now`) · `F` tok1 |
+| `gmtoff`, `has_tz` | `long`, `int` | 그 순간 기록한 시스템의 UTC 오프셋(초)과 그 유무. 캡처는 프레임마다 `tzset()` 뒤 `localtime_r` 의 `tm_gmtoff`(시스템 시간대 변경·서머타임 전환이 그 프레임부터 반영)라 늘 1. 재생은 `F` tok11 이 있으면 1 | `view_stamp_now` · `F` tok11 |
 | `seq` | `long` | 프레임 서수. 라이브는 캡처마다 +1(첫 프레임 1), 재생은 `VERDICT_HISTORY + 기록 내 서수` | 캡처 함수 · `rd_F` |
 | `count` | `int` | CS 행 수(`lo->count`) | `view_capture` · `F` tok2 |
 | `rows[MAX_CS]` | `CS_ROW` | 구간 끝(또는 스냅샷 순간) CS 행 | `view_capture` 가 인자 `rows` 복사 · `C` |
@@ -460,9 +461,9 @@ F … (프레임 2) …
 
 표의 "토큰"은 태그를 포함한 개수(최소/최대)이며 아래 §6.7 의 줄 규칙표와 같다.
 
-#### `F` — 프레임 시작 (11/11)
+#### `F` — 프레임 시작 (11/12)
 
-쓰기: `"F %ld %d %d %.17g %d %d %d %d %d %d\n"`
+쓰기: `"F %ld %d %d %.17g %d %d %d %d %d %d"`, `has_tz` 면 `" %ld"`(gmtoff), 그리고 `\n`
 
 | tok | 값 | 비고 |
 |---|---|---|
@@ -476,6 +477,7 @@ F … (프레임 2) …
 | 8 | `ntran` | |
 | 9 | `pool_state` | 1/0/−1 |
 | 10 | `pool_truncated` | −1, ≥0, −2/−3/−4 |
+| 11 | `gmtoff` (있을 때만) | 기록한 시스템의 UTC 오프셋(초). 10진 정수(`strtol` 이 토큰 전체를 소비)이고 −50400 ≤ 값 ≤ 50400(`GMTOFF_MAX`, 14시간) 이어야 하며 아니면 bad. 토큰이 없으면(이 칸 이전에 만든 기록) 손상이 아니라 `has_tz = 0`(시간대 미기록: 화면은 UTC 시각, JSON `"time"` 은 `Z`) |
 
 읽기(`rd_F`):
 1. 이미 프레임 안이면 bad(프레임 안의 프레임).

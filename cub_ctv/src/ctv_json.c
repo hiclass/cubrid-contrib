@@ -229,10 +229,12 @@ json_trans (void)
 static void
 json_header (int pid, const char *db, const CS_LAYOUT * lo)
 {
+  char iso[48];
+
   printf ("{\"tool\":\"cub_ctv\",\"pid\":%d,\"db\":", pid);
   json_fstr (stdout, db);
-  printf (",\"ts\":%ld,\"layout\":{\"stride\":%d,\"count\":%d,"
-	  "\"stats_off\":%d},\"degraded\":%u,", view.ts,
+  printf (",\"ts\":%ld,\"time\":\"%s\",\"layout\":{\"stride\":%d,\"count\":%d,"
+	  "\"stats_off\":%d},\"degraded\":%u,", view.ts, clock_iso (iso, sizeof (iso)),
 	  lo->stride, lo->count, lo->off_stats, view.degraded);
 }
 

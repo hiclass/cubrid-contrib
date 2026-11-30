@@ -259,10 +259,15 @@ view_record_frame (void)
       return;
     }
   rec_frames++;
-  fprintf (f, "F %ld %d %d %.17g %d %d %d %d %d %d\n", view.ts, view.count,
+  fprintf (f, "F %ld %d %d %.17g %d %d %d %d %d %d", view.ts, view.count,
 	   view.st.samples, view.dt < REC_DT_MAX ? view.dt : REC_DT_MAX,
 	   view.tran_avail, view.cid_locked,
 	   view.has_trid, view.ntran, view.pool_state, view.pool_truncated);
+  if (view.has_tz)
+    {
+      fprintf (f, " %ld", view.gmtoff);
+    }
+  fputc ('\n', f);
   fprintf (f, "B %u\n", view.degraded);
   if (view.hist_known)
     {
@@ -646,8 +651,6 @@ rd_F (char **tok, int n, REC_RD * rd)
 {
   int k;
 
-  (void) n;
-
   if (rd->in_frame)
     {
       rec_bad ();       /* a frame started inside another: damaged */
@@ -665,6 +668,22 @@ rd_F (char **tok, int n, REC_RD * rd)
   view.ntran = atoi (tok[8]);
   view.pool_state = atoi (tok[9]);
   view.pool_truncated = atoi (tok[10]);
+  /* the recording system's UTC offset; a frame without it (records made
+   * before it was written) is shown as UTC */
+  view.has_tz = n == 12;
+  view.gmtoff = 0;
+  if (view.has_tz)
+    {
+      char *end;
+
+      errno = 0;
+      view.gmtoff = strtol (tok[11], &end, 10);
+      if (errno != 0 || end == tok[11] || *end != '\0'
+	  || view.gmtoff < -GMTOFF_MAX || view.gmtoff > GMTOFF_MAX)
+	{
+	  rec_bad ();
+	}
+    }
   /* a live window must carry samples and a finite length no shorter than
    * --interval: the run closes a window only after that long, and the
    * figures divide by both (a tiny length would make them inf) */
@@ -1079,7 +1098,7 @@ rd_E (char **tok, int n, REC_RD * rd)
 }
 
 static const REC_LINE rec_lines[] = {
-  {"F", 11, 11, REC_FRAME_START, rd_F},
+  {"F", 11, 12, REC_FRAME_START, rd_F},
   {"C", 24, 24, 0, rd_C},
   {"I", 10, 10, 0, rd_I},
   {"J", 10, 10, 0, rd_J},

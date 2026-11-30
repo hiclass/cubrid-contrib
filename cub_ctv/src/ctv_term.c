@@ -472,14 +472,39 @@ sleep_until (double t)
   sigprocmask (SIG_SETMASK, &orig, NULL);
 }
 
-/* "HH:MM:SS" of a frame time */
+/* the frame's time as the recording system's clock showed it ("HH:MM:SS",
+ * the viewer's zone never used); a frame with no offset recorded is shown
+ * in UTC */
 const char *
-clock_hms (long ts, char *buf, size_t n)
+clock_stamp (char *buf, size_t n)
 {
-  time_t wall = (time_t) ts;
+  time_t t = (time_t) (view.ts + (view.has_tz ? view.gmtoff : 0));
   struct tm tmv;
 
-  localtime_r (&wall, &tmv);
+  gmtime_r (&t, &tmv);
   strftime (buf, n, "%H:%M:%S", &tmv);
   return buf;
 }
+
+/* the same as ISO 8601: "2026-11-27T22:13:33+09:00", or "...Z" */
+const char *
+clock_iso (char *buf, size_t n)
+{
+  time_t t = (time_t) (view.ts + (view.has_tz ? view.gmtoff : 0));
+  long a = view.gmtoff < 0 ? -view.gmtoff : view.gmtoff;
+  struct tm tmv;
+  char ymd[32];
+
+  gmtime_r (&t, &tmv);
+  strftime (ymd, sizeof (ymd), "%Y-%m-%dT%H:%M:%S", &tmv);
+  if (view.has_tz)
+    {
+      snprintf (buf, n, "%s%c%02ld:%02ld", ymd, view.gmtoff < 0 ? '-' : '+', a / 3600, a % 3600 / 60);
+    }
+  else
+    {
+      snprintf (buf, n, "%sZ", ymd);
+    }
+  return buf;
+}
+

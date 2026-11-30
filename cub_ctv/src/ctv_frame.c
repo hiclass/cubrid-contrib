@@ -326,6 +326,23 @@ view_add_ident (int idx, int32_t trid, const TRAN_IDENT * id)
   view.nident++;
 }
 
+/* the frame's time and the UTC offset of this system then; the zone is read
+ * again each frame, so a change of the system's zone or a summer time switch
+ * shows in the frame it happens */
+void
+view_stamp_now (void)
+{
+  time_t t;
+  struct tm tmv;
+
+  view.ts = (long) time (NULL);
+  t = (time_t) view.ts;
+  tzset ();
+  localtime_r (&t, &tmv);
+  view.gmtoff = tmv.tm_gmtoff;
+  view.has_tz = 1;
+}
+
 /* the transaction table of this moment into the frame */
 static void
 view_capture_idents (void)
@@ -357,7 +374,7 @@ void
 view_capture_trans (double dt)
 {
   tran_geom_refresh ();
-  view.ts = (long) time (NULL);
+  view_stamp_now ();
   view.seq++;
   view.st.samples = 0;
   view.dt = dt;
@@ -391,7 +408,7 @@ view_capture (const CS_LAYOUT * lo, const CS_ROW * rows, const LIVE_WIN * w,
 
   tran_geom_refresh ();
   thr_cache_refresh ();
-  view.ts = (long) time (NULL);
+  view_stamp_now ();
   view.seq++;
   view.hist_n = history_export (view.seq, view.hist_back, view.hist_top);
   view.hist_known = view.hist_n >= 0;

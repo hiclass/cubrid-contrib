@@ -45,10 +45,10 @@ void
 live_render (const CS_LAYOUT * lo, int screen, int json,
 	     double dt, int hz, double interval, int pid, const char *db)
 {
-  char hhmmss[16];
+  char hhmmss[64];
   int i, shown = 0;
 
-  clock_hms (view.ts, hhmmss, sizeof (hhmmss));
+  clock_stamp (hhmmss, sizeof (hhmmss));
   if (json)
     {
       json_doc (pid, db, lo, 1, 1, 0);	/* one JSON document per window */
@@ -106,10 +106,10 @@ trans_window_out (int pid, const char *db, const CS_LAYOUT * lo, int json)
     }
   else
     {
-      char hhmmss[16];
+      char hhmmss[64];
 
       printf ("\n--- %s  (samples=%d, dt=%.2fs)\n",
-	      clock_hms (view.ts, hhmmss, sizeof (hhmmss)), view.st.samples, view.dt);
+	      clock_stamp (hhmmss, sizeof (hhmmss)), view.st.samples, view.dt);
       (void) print_trans ();
     }
   fflush (stdout);
