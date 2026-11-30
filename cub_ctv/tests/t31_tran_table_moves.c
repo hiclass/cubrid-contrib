@@ -10,12 +10,30 @@
  *   5 the array is gone (shutdown: pointer cleared): no table
  *   6 it is back: the table again
  *   0 (first) attached before the table was built: found on a later window
+ *   0b the probe found the table (I-6) but its next step (I-7) failed: the
+ *      whole probe is tried again and the degradation lifted
  * After each change the CLIENTIDS lock scan runs over the new count (its
  * arrays follow it: the sanitizer run of this test checks their bounds). */
 #include "../src/ctv.h"
 #include <sys/mman.h>
 
 int tran_table_recheck (void) __attribute__((weak));
+
+/* one pointer read made to fail (the engine's table read half-built by
+ * the probe): the probe's second step (I-7) refuses after its first (I-6)
+ * found the table */
+static uint64_t g_fail_at;
+int __real_mem_read_ptr (uint64_t addr, uint64_t * p);
+int
+__wrap_mem_read_ptr (uint64_t addr, uint64_t * p)
+{
+  if (g_fail_at != 0 && addr == g_fail_at)
+    {
+      g_fail_at = 0;
+      return -1;
+    }
+  return __real_mem_read_ptr (addr, p);
+}
 
 #include "../src/ctv_tran.c"
 
@@ -72,6 +90,25 @@ main (void)
 	 "the table built after the attach is not found (array %llx, count %d)",
 	 (unsigned long long) tran_geom.all_tdes, tran_geom.ntran);
   CHECK (!(degraded & DEG_TRAN) && tran_refused == NULL, "found, yet still degraded");
+  /* 0b: the first step of the probe finds the table, the second (I-7, the
+   * descriptor spacing) fails: the run must try the whole probe again and
+   * lift the degradation once it holds, not keep the address of a probe
+   * that did not finish */
+  tran_geom.all_tdes = 0;
+  tran_geom.at = 0;
+  tran_geom.max_scan = 0;
+  ptrs_n = 0;			/* as at the start: no pointer image yet */
+  g_fail_at = (uint64_t) (uintptr_t) a1 + 8;	/* all_tdes[1] */
+  CHECK (tran_probe ((uint64_t) (uintptr_t) log_gl) != NULL, "I-7 made to fail, yet the probe held");
+  CHECK (tran_geom.all_tdes == 0 && tran_geom.at == 0, "a probe that did not finish keeps its address (at %llx)",
+	 (unsigned long long) tran_geom.at);
+  deg_set (DEG_TRAN, 1);
+  tran_retry_at -= TRAN_RETRY_S;
+  CHECK (tran_table_recheck () == 1 && tran_geom.all_tdes == (uint64_t) (uintptr_t) a1 && tran_geom.ntran == 100
+	 && tran_geom.max_scan > 0 && !(degraded & DEG_TRAN),
+	 "after an unfinished probe: array %llx count %d max_scan %d degraded %s",
+	 (unsigned long long) tran_geom.all_tdes, tran_geom.ntran, tran_geom.max_scan,
+	 degraded & DEG_TRAN ? "yes" : "no");
   tran_geom.all_tdes = 0;	/* the probe of step 1 starts from scratch */
   tran_geom.at = 0;
 
@@ -117,6 +154,6 @@ main (void)
   *slot = a2;
   CHECK (tran_table_recheck () == 1 && tran_geom.all_tdes == (uint64_t) (uintptr_t) a2 && tran_geom.ntran == 450,
 	 "the table back: count %d", tran_geom.ntran);
-  printf ("t31 PASS: the transaction table built after the attach, moved, grown in place, gone and back is followed every window\n");
+  printf ("t31 PASS: the transaction table built after the attach (also after a probe that did not finish), moved, grown in place, gone and back is followed every window\n");
   return 0;
 }

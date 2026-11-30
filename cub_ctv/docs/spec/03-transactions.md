@@ -789,7 +789,7 @@ fprintf (f, "]}");
 
 엔진은 복구 중(`rcv_phase != LOG_RESTARTED`)에 `logtb_expand_trantable` 로 `all_tdes` 를 `realloc` 하고(로그의 트랜잭션이 슬롯보다 많을 때), 종료 때 `logtb_undefine_trantable` 로 해제한다. 그래서 배열 주소와 개수는 프로브 때의 값이 아니라 구간마다 지금 값을 쓴다. `view_capture_idents` 가 맨 먼저 부른다. 반환 1 = 표가 바뀜.
 
-1. `tran_geom.at == 0`(프로브가 표를 찾은 적 없음: 엔진이 표를 만들기 전에 붙음): `log_gl != 0` 이고 `TRAN_RETRY_S`(1초)가 지났으면 프로브를 다시 한다(`tran_probe_retry`). 찾으면 `ptrs_n = prefetch_n = 0`, `tran_lock_clientids(ntran, 0)`, `DEG_TRAN` 해제, `tran_refused = NULL` 후 1. 못 찾으면 `tran_refused` 를 거부 사유로 두고 0. `mem_read(at, &p, 8)` 실패 → 0 (그대로 둔다).
+1. `tran_geom.at == 0`(프로브가 끝까지 성공한 적 없음: 엔진이 표를 만들기 전에 붙었거나, I-6 은 찾았는데 이어지는 I-7 이 실패함 — `tran_probe` 는 실패하면 `at` 도 0 으로 되돌린다): `log_gl != 0` 이고 `TRAN_RETRY_S`(1초)가 지났으면 프로브를 다시 한다(`tran_probe_retry`). 찾으면 `ptrs_n = prefetch_n = 0`, `tran_lock_clientids(ntran, 0)`, `DEG_TRAN` 해제, `tran_refused = NULL` 후 1. 못 찾으면 `tran_refused` 를 거부 사유로 두고 0. `mem_read(at, &p, 8)` 실패 → 0 (그대로 둔다).
 2. `p == all_tdes` 이면 제자리 확장만 본다: `p != 0`, `ntran < TRAN_SLOTS_MAX`, `all_tdes[ntran]` 이 유효 포인터이고 그 디스크립터의 `tran_index == ntran` 일 때만 계속하고, 아니면 0.
 3. `ptrs_n = 0`, `prefetch_n = 0`(옛 배열의 이미지를 버린다).
 4. `tdes_array_ok(p)`(유효 포인터이고 앞 `CS_MIN_SAMPLES` 칸의 `tran_index` 가 0..3)가 아니면 `all_tdes = 0`, `ntran = 0`, `tran_refused = "I-6 all_tdes not present now"` 로 두고 1(표 없음: 종료 중이거나 아직 만들어지지 않음. `at` 은 남으므로 다음 구간에 다시 본다).

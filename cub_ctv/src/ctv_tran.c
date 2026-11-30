@@ -565,7 +565,10 @@ tran_probe (uint64_t log_gl)
   if ((why = tran_probe_all_tdes (log_gl)) != NULL
       || (why = tran_probe_spacing ()) != NULL)
     {
+      /* nothing kept from a probe that did not finish: at == 0 has the
+       * next window try all of it again (tran_table_recheck) */
       tran_geom.all_tdes = 0;
+      tran_geom.at = 0;
       return why;
     }
   tran_geom.ntran = tran_count ();
