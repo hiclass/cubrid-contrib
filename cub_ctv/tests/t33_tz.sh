@@ -65,9 +65,40 @@ bad() { # name, value
   out=$(view UTC "$T/bad.rec" --json); rc=$?
   [ $rc -ne 0 ] && echo "$out" | grep -q "malformed record file at .*bad.rec:$n" || fail "$1 accepted (exit $rc)"
 }
-bad "offset 50401 (over 14 h)" 50401
-bad "offset -50401" -50401
+bad "offset 90000 (past 24:59:59)" 90000
+bad "offset -90000" -90000
 bad "offset 3.5" 3.5
 bad "offset +x" x
 bad "offset empty sign" -
-echo "t33 PASS: frame times are the recording system's clock (+0900, +1000 from frame 5, -0430) the same in every viewer zone, without an offset UTC; JSON time ISO 8601 with the offset or Z; bad offsets refused"
+# 5: a frame time that is not a date between 1970 and 9999 (UTC) or not an
+#    integer is a damaged record; with any offset the addition never runs
+#    past the long range
+badts() { # name, time, offset ("" none)
+  awk -v t="$2" -v o="$3" '$1 == "F" && !d { $2 = t; if (o != "") $0 = $0 " " o; d = 1 } { print }' "$REC" > "$T/bad.rec"
+  n=$(grep -n '^F ' "$T/bad.rec" | head -1 | cut -d: -f1)
+  for o in --json ""; do
+    out=$(view UTC "$T/bad.rec" $o); rc=$?
+    [ $rc -ne 0 ] && echo "$out" | grep -q "malformed record file at .*bad.rec:$n" || fail "$1 accepted (exit $rc${o:+, $o})"
+  done
+}
+badts "time LONG_MAX, offset 1" 9223372036854775807 1
+badts "time LONG_MAX" 9223372036854775807 ""
+badts "time over long" 9223372036854775808 ""
+badts "time -1" -1 ""
+badts "time after 9999" 253402300800 ""
+badts "time 1.5" 1.5 ""
+badts "time x" x ""
+okts() { # time, offset, the JSON time, the screen time
+  awk -v t="$1" -v o="$2" '$1 == "F" && !d { $2 = t; if (o != "") $0 = $0 " " o; d = 1 } { print }' "$REC" > "$T/ok.rec"
+  view UTC "$T/ok.rec" --json | head -1 | grep -q "\"ts\":$1,\"time\":\"$3\"" || fail "time $1 offset $2: not $3"
+  view UTC "$T/ok.rec" | grep -m1 '^--- ' | grep -q "^--- $4  " || fail "time $1 offset $2: not $4 on the screen"
+}
+okts 253402300799 "" 9999-12-31T23:59:59Z 23:59:59
+okts 253402250399 50400 9999-12-31T23:59:59+14:00 23:59:59
+okts 0 "" 1970-01-01T00:00:00Z 00:00:00
+okts 50400 -50400 1970-01-01T00:00:00-14:00 00:00:00
+okts 253402300799 89999 10000-01-02T00:59:58+24:59:59 00:59:58
+okts 0 -89999 1969-12-30T23:00:01-24:59:59 23:00:01
+okts 1793193213 -2670 2026-10-28T12:29:03-00:44:30 12:29:03
+okts 1793193213 1 2026-10-28T13:13:34+00:00:01 13:13:34
+echo "t33 PASS: frame times are the recording system's clock (+0900, +1000 from frame 5, -0430) the same in every viewer zone, without an offset UTC; JSON time ISO 8601 with the offset or Z; offsets past 24:59:59 refused; times that are no date between 1970 and 9999 or no integer refused"

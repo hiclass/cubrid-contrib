@@ -474,7 +474,7 @@ sleep_until (double t)
 
 /* the frame's time as the recording system's clock showed it ("HH:MM:SS",
  * the viewer's zone never used); a frame with no offset recorded is shown
- * in UTC */
+ * in UTC.  A replayed time and offset are dates (rd_F checks both) */
 const char *
 clock_stamp (char *buf, size_t n)
 {
@@ -486,7 +486,8 @@ clock_stamp (char *buf, size_t n)
   return buf;
 }
 
-/* the same as ISO 8601: "2026-11-27T22:13:33+09:00", or "...Z" */
+/* the same as ISO 8601: "2026-11-27T22:13:33+09:00", or "...Z"; an offset
+ * of not whole minutes carries its seconds ("+00:44:30") */
 const char *
 clock_iso (char *buf, size_t n)
 {
@@ -499,7 +500,12 @@ clock_iso (char *buf, size_t n)
   strftime (ymd, sizeof (ymd), "%Y-%m-%dT%H:%M:%S", &tmv);
   if (view.has_tz)
     {
-      snprintf (buf, n, "%s%c%02ld:%02ld", ymd, view.gmtoff < 0 ? '-' : '+', a / 3600, a % 3600 / 60);
+      int k = snprintf (buf, n, "%s%c%02ld:%02ld", ymd, view.gmtoff < 0 ? '-' : '+', a / 3600, a % 3600 / 60);
+
+      if (a % 60 != 0 && k > 0 && (size_t) k < n)
+	{
+	  snprintf (buf + k, n - (size_t) k, ":%02ld", a % 60);
+	}
     }
   else
     {

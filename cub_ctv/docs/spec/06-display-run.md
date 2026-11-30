@@ -620,7 +620,7 @@ usage: cub_ctv [options] [<db-name> | <pid> | --pid N]
 | `mono_s()` | `CLOCK_MONOTONIC` 초(double) |
 | `sleep_until(t)` | SIGINT/TERM/HUP/QUIT 차단 → `rest = t - mono_s() > 0 && !live_stop` 이면 `pselect(0, …, rest, 원래 마스크)` → 마스크 복원 |
 | `clock_stamp(buf, n)` | 프레임 시각을 기록한 시스템의 시계로: `view.has_tz` 면 `gmtime_r(view.ts + view.gmtoff)`, 아니면 `gmtime_r(view.ts)`(UTC) 의 `"%H:%M:%S"`. 보는 쪽 시간대는 쓰지 않고, 시간대·오프셋은 화면에 적지 않는다 |
-| `clock_iso(buf, n)` | 같은 시각의 ISO 8601: `"%Y-%m-%dT%H:%M:%S"` 뒤에 `"+hh:mm"`, 미기록이면 `"Z"` |
+| `clock_iso(buf, n)` | 같은 시각의 ISO 8601: `"%Y-%m-%dT%H:%M:%S"` 뒤에 `"+hh:mm"`(오프셋이 분 단위가 아니면 `"+hh:mm:ss"` — 초를 버리면 `"ts"` 와 다른 순간이 됨), 미기록이면 `"Z"` |
 
 ---
 

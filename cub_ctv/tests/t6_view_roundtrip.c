@@ -133,6 +133,11 @@ main (int argc, char **argv)
 	  return 1;
 	}
     }
+  {
+    char a[16], b[48];
+
+    printf ("time %s %s\n", clock_stamp (a, sizeof (a)), clock_iso (b, sizeof (b)));
+  }
   print_snapshot (&lo, view.rows);
   print_detail (&lo, view.rows);
   print_trans ();

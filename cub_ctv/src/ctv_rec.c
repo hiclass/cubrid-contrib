@@ -497,6 +497,22 @@ rec_real (const char *tok)
   return v;
 }
 
+/* a decimal integer token, the whole of it; anything else is damaged */
+static long
+rec_long (const char *tok)
+{
+  char *end;
+  long v;
+
+  errno = 0;
+  v = strtol (tok, &end, 10);
+  if (errno != 0 || end == tok || *end != '\0')
+    {
+      rec_bad ();
+    }
+  return v;
+}
+
 
 static void
 rec_unescape (const char *in, char *out, size_t n)
@@ -658,7 +674,7 @@ rd_F (char **tok, int n, REC_RD * rd)
   /* frame numbers start past the history depth, so a recorded V line
    * (up to 9 windows back) never points before frame 0 */
   view.seq = VERDICT_HISTORY + rec_seq++;
-  view.ts = atol (tok[1]);
+  view.ts = rec_long (tok[1]);
   view.count = atoi (tok[2]);
   view.st.samples = atoi (tok[3]);
   view.dt = rec_real (tok[4]);
@@ -674,15 +690,16 @@ rd_F (char **tok, int n, REC_RD * rd)
   view.gmtoff = 0;
   if (view.has_tz)
     {
-      char *end;
-
-      errno = 0;
-      view.gmtoff = strtol (tok[11], &end, 10);
-      if (errno != 0 || end == tok[11] || *end != '\0'
-	  || view.gmtoff < -GMTOFF_MAX || view.gmtoff > GMTOFF_MAX)
+      view.gmtoff = rec_long (tok[11]);
+      if (view.gmtoff < -GMTOFF_MAX || view.gmtoff > GMTOFF_MAX)
 	{
 	  rec_bad ();
 	}
+    }
+  /* a date, so adding the offset neither overflows nor leaves gmtime_r */
+  if (view.ts < 0 || view.ts > REC_TS_MAX)
+    {
+      rec_bad ();
     }
   /* a live window must carry samples and a finite length no shorter than
    * --interval: the run closes a window only after that long, and the

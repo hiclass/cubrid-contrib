@@ -489,7 +489,10 @@ typedef struct
 #define REC_SAMPLES_MAX    36010000	/* samples of a window: --hz max x
 					 * (--interval max + 1 s) */
 #define REC_KEYFRAME       60	/* every Nth frame carries every identity */
-#define GMTOFF_MAX         50400	/* |UTC offset| a record may carry (s): 14 h */
+#define GMTOFF_MAX         89999	/* |UTC offset| a record may carry (s): a
+					 * POSIX TZ goes to 24:59:59 */
+#define REC_TS_MAX         253402300799L	/* last frame time a record may carry:
+						 * 9999-12-31 23:59:59 UTC */
 #define REC_DT_MAX         1e7	/* longest window a record may claim (s); a
 				 * suspended live run makes windows longer
 				 * than --interval */
