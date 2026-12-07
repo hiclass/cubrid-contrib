@@ -111,6 +111,8 @@
 | `tests/t36_elf_align.sh` | ELF 표 오프셋 정렬 | 불필요 |
 | `tests/t37_tstp_orphan.py` | Ctrl-Z 정지가 버려질 때·될 때의 터미널 | 불필요 |
 | `tests/t38_chain_moved.sh` | 걷기 뒤 큐 머리 재확인 | 불필요 |
+| `tests/t39_text_paths.sh` | 외부 문자열 정화 경로 전부 | 불필요 |
+| `tests/t40_die_winch.py` | die() 복원, SIGWINCH | 불필요 |
 | `tests/fuzz_full.sh` | 퍼저 전체 실행(회귀 밖: 푸시 전, 기록 판독부 변경 시) | 불필요 |
 | `tests/sanitize.sh` | 서버가 필요 없는 시험 전부를 ASan + UBSan 빌드로 재실행 | 불필요 |
 | `tests/t2_show_compare.py` | 엔진 `SHOW CRITICAL SECTIONS` 값이 전후 판독 사이 + 자기영향 0 | 필요 |

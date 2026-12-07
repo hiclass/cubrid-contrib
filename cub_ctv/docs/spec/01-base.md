@@ -867,7 +867,7 @@ Linux 사실: `/proc/diskstats` 한 줄 = `major minor name` + 통계 필드(커
 | 10 | weighted ms doing I/Os | |
 
 1. `fopen ("/proc/diskstats")`. 실패면 −1.
-2. 줄마다(버퍼 256): `sscanf (" %u %u %63s %llu×11")` 가 14 개를 채우고 major/minor 가 일치하면 위 세 값 설정, `name != NULL` 이면 장치 이름(최대 63자, `namen` 에 맞춰 절단) 복사, 0 반환 준비 후 중단.
+2. 줄마다(버퍼 256): `sscanf (" %u %u %63s %llu×11")` 가 14 개를 채우고 major/minor 가 일치하면 위 세 값 설정, `name != NULL` 이면 장치 이름(최대 63자, `namen` 에 맞춰 절단) 복사 후 `text_sanitize`(화면에 나가는 외부 문자열), 0 반환 준비 후 중단.
 3. 닫고 결과 반환(일치 없으면 −1). 255 바이트를 넘는 줄은 두 조각으로 읽혀 일치하지 않는다.
 
 ---

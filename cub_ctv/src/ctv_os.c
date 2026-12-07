@@ -276,6 +276,7 @@ os_diskstats (unsigned major_n, unsigned minor_n, uint64_t * wr_ios,
 	  if (name != NULL)
 	    {
 	      snprintf (name, namen, "%s", dev);
+	      text_sanitize (name);	/* shown on the screen: text from outside */
 	    }
 	  rc = 0;
 	  break;
