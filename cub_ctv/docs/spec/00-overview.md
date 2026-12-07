@@ -108,6 +108,7 @@
 | `tests/t33_tz.sh` | 기록한 시스템의 시각·오프셋 표시 | 불필요 |
 | `tests/t34_ident_in_place.sh` | 같은 슬롯·pid 에서 사용자만 바뀐 클라이언트(신원 캐시, J, 표시) | 불필요 |
 | `tests/t35_text.sh` | 양방향 제어 정화, 열 폭 표, `buf_cat` 잘림 | 불필요 |
+| `tests/t36_elf_align.sh` | ELF 표 오프셋 정렬 | 불필요 |
 | `tests/fuzz_full.sh` | 퍼저 전체 실행(회귀 밖: 푸시 전, 기록 판독부 변경 시) | 불필요 |
 | `tests/sanitize.sh` | 서버가 필요 없는 시험 전부를 ASan + UBSan 빌드로 재실행 | 불필요 |
 | `tests/t2_show_compare.py` | 엔진 `SHOW CRITICAL SECTIONS` 값이 전후 판독 사이 + 자기영향 0 | 필요 |

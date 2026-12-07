@@ -72,7 +72,8 @@ elf_map (const char *lib)
 
 /* link-time address of a defined symbol + vaddr of the PT_LOAD at file
  * offset 0 (load-bias computation); .dynsym and .symtab are both scanned.
- * I-13: every table offset is checked against the file size. */
+ * I-13: every table offset is checked against the file size, and is
+ * aligned for its entries (the image is read through them in place). */
 int
 elf_lookup (const char *lib, const char *want, uint64_t * value,
 	    uint64_t * load0_vaddr)
@@ -95,9 +96,9 @@ elf_lookup (const char *lib, const char *want, uint64_t * value,
       || eh->e_ident[EI_CLASS] != ELFCLASS64
       || eh->e_phentsize != sizeof (Elf64_Phdr)
       || eh->e_shentsize != sizeof (Elf64_Shdr)
-      || eh->e_phoff > fsz
+      || eh->e_phoff > fsz || eh->e_phoff % 8 != 0
       || (uint64_t) eh->e_phnum * sizeof (Elf64_Phdr) > fsz - eh->e_phoff
-      || eh->e_shoff > fsz
+      || eh->e_shoff > fsz || eh->e_shoff % 8 != 0
       || (uint64_t) eh->e_shnum * sizeof (Elf64_Shdr) > fsz - eh->e_shoff)
     {
       return ELF_BAD;
@@ -126,7 +127,7 @@ elf_lookup (const char *lib, const char *want, uint64_t * value,
 	  continue;
 	}
       if (sh[i].sh_entsize != sizeof (Elf64_Sym) || sh[i].sh_link >= eh->e_shnum
-	  || sh[i].sh_offset > fsz || sh[i].sh_size > fsz - sh[i].sh_offset)
+	  || sh[i].sh_offset > fsz || sh[i].sh_offset % 8 != 0 || sh[i].sh_size > fsz - sh[i].sh_offset)
 	{
 	  continue;
 	}

@@ -324,15 +324,15 @@ usage: cub_ctv [options] [<db-name> | <pid> | --pid N]
 `server_by_pid(pid)`:
 1. `pid <= 0` 또는 `/proc/<pid>/comm` 판독 실패 → 아님.
 2. comm 의 첫 줄이 정확히 `cub_server` 가 아니면 아님.
-3. `/proc/<pid>/cmdline` 을 읽어 첫 NUL 다음 문자열(=두 번째 argv)을 db 로(`text_sanitize` 적용), 없으면 `?`. db 버퍼 128바이트(초과 절단).
+3. `/proc/<pid>/cmdline` 을 읽어 첫 NUL 다음 문자열(=두 번째 argv)을 db 로(`text_sanitize` 적용), 없으면 `?`. db 버퍼 128바이트(초과 절단). `readable` = 이 사용자가 그 메모리를 읽을 수 있는지(01 §8.2).
 
 **pid 판정(`pid_of_target`)**: `strtol(target, 10)` 이 전체를 소비하고 `0 < p <= INT32_MAX` 이면 pid, 아니면 0(=db 이름).
 
 **`server_match`**: 목록 앞에서부터 `(want > 0 && pid == want) || strcmp(db, target) == 0` 인 첫 항목. 아래 실패 처리의 필터 경고 판정에만 쓴다.
 
 **`resolve_target(o)`**: `want` = `o->pid`(있으면) 또는 `pid_of_target(target)`. 위치 대상은 **DB 이름 우선**, `--pid` 는 pid 만 본다.
-1. `--pid` 가 없으면 목록에서 `db == target` 인 항목을 센다(`ndb`, 첫 항목 `by_db`). 대상 문자열은 256바이트로 절단 후 `text_sanitize` 해 메시지에 쓴다.
-2. `ndb > 1`: 실행하지 않는다. 경고 `db '%s' is served by %d cub_server processes; choose one with --pid:` / `DB '%s' 를 쓰는 cub_server 가 %d개입니다; --pid 로 고르십시오:` (대상, `ndb`), 이어서 stderr 에 해당 서버마다 목록 순서로 `  cub_ctv --pid %d\n`, `exit(1)`.
+1. `--pid` 가 없으면 목록에서 `db == target` 인 항목을 센다(`nall`, 그중 `readable` 인 수 `nread`). 고를 수 있는 서버는 `nread > 0` 이면 읽을 수 있는 것만(다른 OS 사용자의 서버는 고르지 않음), `nread == 0` 이면 전부(붙을 때 권한 오류로 이유가 나온다) — 그 수가 `ndb`, 첫 항목 `by_db`. `nread > 0 && nall > nread` 이면 경고 1줄 `db '%s': %d more cub_server not readable by this user (another user's): not considered` / `DB '%s': 이 사용자가 읽을 수 없는 cub_server %d개(다른 사용자의 것)는 고르지 않습니다` (대상, `nall - nread`). 대상 문자열은 256바이트로 절단 후 `text_sanitize` 해 메시지에 쓴다.
+2. `ndb > 1`: 실행하지 않는다. 경고 `db '%s' is served by %d cub_server processes; choose one with --pid:` / `DB '%s' 를 쓰는 cub_server 가 %d개입니다; --pid 로 고르십시오:` (대상, `ndb`), 이어서 stderr 에 고를 수 있는 서버마다 목록 순서로 `  cub_ctv --pid %d\n`, `exit(1)`.
 3. `ndb == 1`: 그 서버를 쓴다. 대상이 숫자이고 다른 서버의 pid 와 같으면 경고 1줄만 낸다: `'%s' is a db name and the pid of another cub_server: using db %s (pid %d); for pid %d use --pid %d` / `'%s' 는 DB 이름이자 다른 cub_server 의 pid: DB %s (pid %d) 를 봅니다; pid %d 는 --pid %d`.
 4. `ndb == 0` (또는 `--pid`): `want > 0` 이면 목록에서 `pid == want` 인 서버, 없으면 `server_by_pid(want)`(목록 한도 밖의 서버). 둘 다 아니면 실패(-1).
 
@@ -1353,7 +1353,7 @@ blob 은 직전 `mem_read` 로 읽은 CS 배열 전체 이미지. 먼저 `os_blo
 
 ### 12.4 구간 닫기 (`run_close_window(now)`)
 
-1. `!sampled`: `stat("/proc/<pid>")` 실패 → `die_target_gone`; `view_capture_trans(now - t_prev)`.
+1. `!sampled`: `proc_state_start(pid)`(01 §8.2a) 가 실패하거나 상태가 `Z`(좀비)·`X` 이거나, 시작 시각이 런 시작(`live_mode` 에서 `r.start` 로 읽음) 과 다르면(다른 프로세스가 그 pid 를 받음) → `die_target_gone`; `view_capture_trans(now - t_prev)`.
 2. sampled: `cs_rows_from_blob(blob, lo, w->cur)` (마지막 샘플 이미지에서 행), `view_capture(lo, w->cur, w, now - t_prev)`.
 3. `view_record_frame()`. `view_record_ok() != 0` 이면: `--record` 면 die `cannot write record %s` / `기록 파일 %s 쓰기 실패`; 아니면 `view_record_close()`, `recname = ""`, `rec_fail = 1`.
 4. keys 이면 `live_footer_text(...)`, `live_footer = footer`, `rec_fail = 0`.

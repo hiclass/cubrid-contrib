@@ -443,21 +443,37 @@ resolve_target (const OPTS * o, const SERVER * sv, int n, int *pid,
   static SERVER one;		/* a pid past the listed servers (a busy host) */
   long want = o->pid > 0 ? o->pid : pid_of_target (o->target);
   const SERVER *by_db = NULL, *other = NULL;
-  int ndb = 0, i;
+  int ndb = 0, nall = 0, nread = 0, i;
   char safe[256];
 
+  /* a server of that name this user cannot read (another OS user's) is no
+   * choice, unless none of them can be read (the attach then says why) */
   for (i = 0; i < n && o->pid == 0; i++)
     {
       if (strcmp (sv[i].db, o->target) == 0)
+	{
+	  nall++;
+	  nread += sv[i].readable;
+	}
+    }
+  for (i = 0; i < n && o->pid == 0; i++)
+    {
+      if (strcmp (sv[i].db, o->target) == 0 && (sv[i].readable || nread == 0))
 	{
 	  by_db = by_db == NULL ? &sv[i] : by_db;
 	  ndb++;
 	}
     }
-  if (ndb > 0)
+  if (nall > 0)
     {
       snprintf (safe, sizeof (safe), "%s", o->target);
       text_sanitize (safe);
+    }
+  if (nread > 0 && nall > nread)
+    {
+      warnf ("db '%s': %d more cub_server not readable by this user (another user's): not considered",
+	     "DB '%s': 이 사용자가 읽을 수 없는 cub_server %d개(다른 사용자의 것)는 고르지 않습니다",
+	     safe, nall - nread);
     }
   if (ndb > 1)
     {
@@ -466,7 +482,7 @@ resolve_target (const OPTS * o, const SERVER * sv, int n, int *pid,
 	     safe, ndb);
       for (i = 0; i < n; i++)
 	{
-	  if (strcmp (sv[i].db, o->target) == 0)
+	  if (strcmp (sv[i].db, o->target) == 0 && (sv[i].readable || nread == 0))
 	    {
 	      fprintf (stderr, "  cub_ctv --pid %d\n", sv[i].pid);
 	    }

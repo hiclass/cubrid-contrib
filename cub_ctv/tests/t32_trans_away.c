@@ -8,13 +8,27 @@
  *   2 no table at the start (attached during a boot), then there: the run
  *     does not end at the start
  *   3 the server ends while the table is there: the run ends, "server
- *     gone", exit 1 - the one way it ends by itself */
+ *     gone", exit 1 - the one way it ends by itself
+ *   4 the server is killed and not reaped (a zombie: /proc/<pid> stays):
+ *     the run ends the same
+ *   5 another process takes the pid (its start time differs): the same */
 #include "../src/ctv_live.c"
 #include <sys/wait.h>
+#include <sys/prctl.h>
 
 static double g_now = 1000.0;
 static const char *g_script;	/* 'T' table there, '-' away, 'X' the server ends */
-static int g_win, g_server;
+static int g_win, g_server, g_reused;
+
+int __real_proc_state_start (int pid, char *state, unsigned long long *start);
+int
+__wrap_proc_state_start (int pid, char *state, unsigned long long *start)
+{
+  int rc = __real_proc_state_start (pid, state, start);
+
+  *start += (unsigned long long) g_reused;	/* 'R': the pid now names another process */
+  return rc;
+}
 
 double
 __wrap_mono_s (void)
@@ -44,6 +58,17 @@ __wrap_view_capture_trans (double dt)
       kill (g_server, SIGKILL);
       waitpid (g_server, NULL, 0);	/* reaped: /proc/<pid> is gone */
       g_server = 0;
+    }
+  if (c == 'Z' && g_server > 0)
+    {
+      siginfo_t si;
+
+      kill (g_server, SIGKILL);	/* not reaped: a zombie */
+      (void) waitid (P_PID, (id_t) g_server, &si, WEXITED | WNOWAIT);
+    }
+  if (c == 'R')
+    {
+      g_reused = 1;
     }
   view.ts = 0;
   view.dt = dt;
@@ -78,6 +103,11 @@ run (const char *script, char *out, size_t n)
       g_server = fork ();
       if (g_server == 0)
 	{
+	  /* not holding the pipe, and gone with the run (it ends by itself in
+	   * scene 5 with the "server" still there) */
+	  close (1);
+	  close (2);
+	  prctl (PR_SET_PDEATHSIG, SIGKILL);
 	  pause ();
 	  _exit (0);
 	}
@@ -91,6 +121,7 @@ run (const char *script, char *out, size_t n)
       snprintf (h.db, sizeof (h.db), "t32");
       g_script = script;
       g_win = 0;
+      g_reused = 0;
       st = live_mode (0, &h, 0, 1, NULL, 1);
       if (g_server > 0)
 	{
@@ -152,7 +183,14 @@ main (void)
   CHECK (rc == 1, "3: the server ended, exit %d (want 1)", rc);
   CHECK (strstr (out, "target read failed (server gone?)") != NULL, "3: no 'server gone'");
   CHECK (count (out, away) == 0, "3: the end shown as a table away");
+
+  /* 4: a zombie */
+  rc = run ("TTZTT", out, sizeof (out));
+  CHECK (rc == 1 && strstr (out, "target read failed (server gone?)") != NULL, "4: a zombie server: exit %d (want 1, server gone)", rc);
+  /* 5: the pid taken by another process */
+  rc = run ("TTRTT", out, sizeof (out));
+  CHECK (rc == 1 && strstr (out, "target read failed (server gone?)") != NULL, "5: a reused pid: exit %d (want 1, server gone)", rc);
   printf ("t32 PASS: --trans -i shows a table away (restart) and goes on, from the start too; "
-	  "only a server that ends ends the run\n");
+	  "only a server that ends (also as a zombie, or its pid reused) ends the run\n");
   return 0;
 }

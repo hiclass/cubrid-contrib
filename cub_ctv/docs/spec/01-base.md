@@ -888,9 +888,13 @@ Linux 사실: `/proc/<pid>/comm` 은 실행 파일 이름(최대 15자) + `'\n'`
 2. `/proc/%d/comm` (경로 버퍼 300) 을 `read_small` (버퍼 4096). 실패 시 −1. 첫 `'\n'` 에서 종료.
 3. 정확히 `"cub_server"` 가 아니면 −1.
 4. `/proc/%d/cmdline` 을 `read_small` (최대 4095 바이트). 실패(빈 cmdline 포함, 커널 스레드·좀비) 시 −1.
-5. `out->pid = pid`, `out->db = "?"`.
+5. `out->pid = pid`. `out->readable` = `/proc/%d/mem` 을 `O_RDONLY` 로 열 수 있는지(ptrace 읽기 권한 검사만, 아무것도 읽지 않고 바로 닫음). `out->db = "?"`.
 6. `i = 0..got-2` 에서 첫 NUL 을 찾으면 `buf + i + 1` (argv[1]) 를 `out->db` 에 복사(최대 127자), `text_sanitize`, 중단. NUL 이 마지막 바이트뿐이면(인자 없음) `"?"` 유지.
 7. 0 반환.
+
+### 8.2a `int proc_state_start (int pid, char *state, unsigned long long *start)`
+
+`/proc/<pid>/stat` 을 `read_small`(1024) 로 읽어 마지막 `)` 뒤 `" "` 다음 글자를 `*state`, 거기서 공백으로 19칸 건너뛴 22번째 필드(starttime, 부팅 뒤 클록 틱)를 `*start` 에. 파일이 없거나 형식이 맞지 않으면 −1.
 
 ### 8.3 `int list_servers (SERVER *out, int max)`
 
@@ -947,13 +951,14 @@ Linux 사실: `/proc/<pid>/comm` 은 실행 파일 이름(최대 15자) + `'\n'`
    - `e_ident[0..4) == "\x7fELF"` (`ELFMAG`, `SELFMAG` = 4)
    - `e_ident[EI_CLASS] == ELFCLASS64`
    - `e_phentsize == 56`, `e_shentsize == 64`
-   - `e_phoff <= fsz` 이고 `e_phnum * 56 <= fsz - e_phoff`
-   - `e_shoff <= fsz` 이고 `e_shnum * 64 <= fsz - e_shoff`
+   - `e_phoff <= fsz`, `e_phoff % 8 == 0` 이고 `e_phnum * 56 <= fsz - e_phoff`
+   - `e_shoff <= fsz`, `e_shoff % 8 == 0` 이고 `e_shnum * 64 <= fsz - e_shoff`
+   (표는 이미지 안에서 구조체 포인터로 읽으므로 항목 정렬이 맞아야 한다 — 맞지 않으면 정의되지 않은 동작)
    (엔디언, `e_machine`, `e_type` 은 검사하지 않음.)
 3. `*load0_vaddr = 0`; 프로그램 헤더를 순서대로 보며 `p_type == PT_LOAD` 이고 `p_offset == 0` 인 첫 항목의 `p_vaddr` 를 기록. (심볼을 못 찾아도 이 값은 설정된다.)
 4. 섹션 헤더를 순서대로(`found` 가 될 때까지):
    1. `sh_type` 이 `SHT_SYMTAB` 도 `SHT_DYNSYM` 도 아니면 다음.
-   2. `sh_entsize != 24`, `sh_link >= e_shnum`, `sh_offset > fsz`, `sh_size > fsz - sh_offset` 중 하나면 다음.
+   2. `sh_entsize != 24`, `sh_link >= e_shnum`, `sh_offset > fsz`, `sh_offset % 8 != 0`, `sh_size > fsz - sh_offset` 중 하나면 다음.
    3. 연결된 문자열 표 `stroff = sh[sh_link].sh_offset`, `strsz = sh[sh_link].sh_size`; `stroff > fsz`, `strsz > fsz - stroff`, `strsz == 0` 중 하나면 다음.
    4. 심볼 `k = 0..sh_size/24-1`:
       - `st_shndx == SHN_UNDEF`, `st_name == 0`, `st_name >= strsz` 이면 건너뜀.

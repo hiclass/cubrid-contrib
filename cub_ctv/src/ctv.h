@@ -209,6 +209,7 @@ typedef struct
 {
   int pid;
   char db[128];
+  int readable;			/* its memory can be read by this user */
 } SERVER;
 
 enum
@@ -722,6 +723,7 @@ int pool_dump (FILE * f, uint64_t pool_addr);
 /* ctv_proc.c: servers - running cub_server processes from procfs */
 int server_by_pid (int pid, SERVER * out);
 int list_servers (SERVER * out, int max);
+int proc_state_start (int pid, char *state, unsigned long long *start);
 
 /* ctv_screen.c: summary screen - the full-screen view of a frame, fitted to the terminal */
 void print_thread_waits (FILE * out, int screen);

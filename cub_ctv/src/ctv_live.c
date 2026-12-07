@@ -132,6 +132,7 @@ typedef struct
   char footer[320];
   LIVE_WIN *w;
   double period, interval, t_prev;
+  unsigned long long start;	/* the target's start time (pid reuse), 0 = not read */
 } LIVE_RUN;
 
 /* terminal mode, banner, the rows the first window starts from */
@@ -195,15 +196,17 @@ run_close_window (LIVE_RUN * r, double now)
 {
   if (!r->sampled)
     {
-      /* the table alone: procfs says whether the server is still there */
-      char proc[32];
-      struct stat st;
+      /* the table alone: procfs says whether the server is still there -
+       * not a zombie, nor another process that took its pid */
+      char state;
+      unsigned long long start;
 
-      snprintf (proc, sizeof (proc), "/proc/%d", r->h->pid);
-      if (stat (proc, &st) != 0)
+      if (proc_state_start (r->h->pid, &state, &start) != 0 || state == 'Z' || state == 'X'
+	  || (r->start != 0 && start != r->start))
 	{
 	  die_target_gone ();
 	}
+      r->start = start;
       view_capture_trans (now - r->t_prev);
     }
   else
@@ -344,6 +347,12 @@ live_mode (uint64_t cs_base, const VIEW_HDR * h, int json, int trans,
   r.trans = trans;
   r.record = record;
   r.sampled = !table_only;	/* the table alone needs no sampling */
+  if (table_only)
+    {
+      char state;
+
+      (void) proc_state_start (h->pid, &state, &r.start);	/* the process attached to */
+    }
   r.screen = !json && !trans && isatty (STDOUT_FILENO);
   r.period = 1.0 / h->hz;
   r.interval = h->interval;

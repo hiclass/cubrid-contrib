@@ -84,4 +84,28 @@ echo "$O" | grep -q "needs a positive pid" || fail "--pid 0: $O"
 O=$(run --pid "$A" demodb)
 echo "$O" | grep -q "target already given" || fail "--pid plus a target: $O"
 
-echo "t17 PASS: a target is a db name first (several servers refused, each --pid offered); a number naming no db is a pid; --pid picks by pid"
+# one db name served by two OS users: run as nobody, the root one cannot be
+# read and is no choice (named once); as root both can: refused as above
+MIX=""
+if [ "$(id -u)" = 0 ] && command -v setpriv >/dev/null; then
+  chmod 755 "$T"; cp "$TOOL" "$T/cub_ctv"; chmod 755 "$T/cub_ctv"
+  NB="setpriv --reuid=65534 --regid=65534 --clear-groups"
+  $NB "$T/cub_server" t17mix &
+  F=$!; PIDS+=("$F")
+  "$T/cub_server" t17mix &
+  G=$!; PIDS+=("$G")
+  for _ in $(seq 50); do
+    [ "$(cat /proc/$F/comm 2>/dev/null)" = cub_server ] && [ "$(cat /proc/$G/comm 2>/dev/null)" = cub_server ] && break
+    sleep 0.1
+  done
+  O=$(LANG=C timeout 10 $NB "$T/cub_ctv" t17mix 2>&1)
+  picked "$O" || fail "as nobody: the readable server of t17mix not picked: $O"
+  echo "$O" | grep -q "db 't17mix': 1 more cub_server not readable by this user (another user's): not considered" \
+    || fail "as nobody: the unreadable server not named: $O"
+  echo "$O" | grep -q "choose one" && fail "as nobody: refused although one server is readable: $O"
+  O=$(run t17mix); rc=$?
+  [ $rc -eq 1 ] && echo "$O" | grep -q "served by 2 cub_server" || fail "as root: both readable, not refused: $O"
+  MIX="; another user's server of the same db name is no choice"
+fi
+
+echo "t17 PASS: a target is a db name first (several servers refused, each --pid offered); a number naming no db is a pid; --pid picks by pid$MIX"

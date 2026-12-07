@@ -44,6 +44,16 @@ server_by_pid (int pid, SERVER * out)
       return -1;
     }
   out->pid = pid;
+  snprintf (path, sizeof (path), "/proc/%d/mem", pid);
+  {
+    int fd = open (path, O_RDONLY);	/* the ptrace read check, nothing read */
+
+    out->readable = fd >= 0;
+    if (fd >= 0)
+      {
+	close (fd);
+      }
+  }
   snprintf (out->db, sizeof (out->db), "?");
   for (i = 0; i + 1 < got; i++)
     {
@@ -54,6 +64,34 @@ server_by_pid (int pid, SERVER * out)
 	  break;
 	}
     }
+  return 0;
+}
+
+/* the state letter and start time (clock ticks after boot) of process pid
+ * from /proc/<pid>/stat: 0, or -1 when there is no such process */
+int
+proc_state_start (int pid, char *state, unsigned long long *start)
+{
+  char path[64], buf[1024], *p;
+  int k;
+
+  snprintf (path, sizeof (path), "/proc/%d/stat", pid);
+  if (pid <= 0 || read_small (path, buf, sizeof (buf)) < 0 || (p = strrchr (buf, ')')) == NULL
+      || p[1] != ' ' || p[2] == '\0')
+    {
+      return -1;
+    }
+  *state = p[2];
+  /* field 22 (starttime) is the 20th after the name: skip 19 */
+  for (p += 3, k = 0; k < 19 && p != NULL; k++)
+    {
+      p = strchr (p + 1, ' ');
+    }
+  if (p == NULL)
+    {
+      return -1;
+    }
+  *start = strtoull (p + 1, NULL, 10);
   return 0;
 }
 

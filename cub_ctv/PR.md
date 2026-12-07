@@ -357,7 +357,7 @@ CUBRID 소스도 헤더도 필요 없다(libc 만). glibc-static 이 없으면 �
 | I-10 | witness(테이블 3등분 표본): 실패 ≥ 2 ∧ 실패 > 콘텐츠 합의일 때만 기각 | 후보 기각 |
 | I-11 | trid == NULL_TRANID(−1)인 슬롯은 클라이언트 아님 | 행 숨김 |
 | I-12 | 풀 청크 N: 전 엔트리 type ∈ 0..4 ∧ \|used−in_use\| ≤ 2 ∧ next ∈ {0, 유효} | 풀 뷰 생략 / 체인 끊김 표시 |
-| I-13 | ELF: phdr/shdr/symtab/strtab 범위 ⊂ 파일 크기, entsize 정확 일치, UNDEF 제외 | 헤더·phdr/shdr 범위 위반·필수 심볼(`csectgl_Critical_sections`) 부재: 거부; 어긋난 심볼 섹션: 건너뜀; 선택 심볼(sync_Stats·log_Gl·Manager) 부재: 그 기능 강등 |
+| I-13 | ELF: phdr/shdr/symtab/strtab 범위 ⊂ 파일 크기, phdr/shdr/symtab 오프셋 8바이트 정렬, entsize 정확 일치, UNDEF 제외 | 헤더·phdr/shdr 범위 위반·필수 심볼(`csectgl_Critical_sections`) 부재: 거부; 어긋난 심볼 섹션: 건너뜀; 선택 심볼(sync_Stats·log_Gl·Manager) 부재: 그 기능 강등 |
 | I-14 | 스레드 엔트리 배열: Manager 객체 내 포인터로서 `index == 1,2,3,4`(엔진은 1부터 번호)인 (stride, off), 유도 필드(+28)가 엔트리 안에 드는 off만; count는 수열이 끊기거나 메모리가 끝날 때까지 | 강등: 스레드 정보 없음 |
 | I-15 | entry.tran_index = index+28(스레드별 pgbuf 카운터가 있는 엔진) 또는 +20(이전 엔진) 중 전 엔트리 ∈ [−1, ntran) ∧ −1이 과반인 **유일** 후보 | 강등: 대기자 tran 없음 |
 | — | 대기 세션: 샘플에서 대기 큐 머리를 본 순간 그 스레드 엔트리의 tran_index를 읽음(엔트리 검증 I-14 통과분만) | 미식별 = "tran ?" 아님, 목록에서 제외 |
