@@ -330,6 +330,22 @@ cs_owner_now (uint64_t cs_base, const CS_LAYOUT * lo, int i, uint64_t * owner)
 		   owner, sizeof (*owner));
 }
 
+/* the queue heads of CS i as they are now (two 8-byte reads), in the
+ * order cs_wait_queues gives them: 0 when read */
+int
+cs_queues_now (uint64_t cs_base, const CS_LAYOUT * lo, int i, uint64_t * head, uint64_t * head2)
+{
+  uint64_t at = cs_base + (uint64_t) i * (uint64_t) lo->stride, pq, wq;
+
+  if (mem_read (at + (uint64_t) lo->off_pq, &pq, 8) != 0 || mem_read (at + (uint64_t) lo->off_wq, &wq, 8) != 0)
+    {
+      return -1;
+    }
+  *head = pq != 0 ? pq : wq;
+  *head2 = pq != 0 ? wq : 0;
+  return 0;
+}
+
 int
 cs_read_rows (uint64_t cs_base, const CS_LAYOUT * lo, CS_ROW * rows)
 {

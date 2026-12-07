@@ -642,6 +642,7 @@ const char *cs_layout_probe (uint64_t cs_base, CS_LAYOUT * lo);
 void cs_decode_raw (const unsigned char *blob, const CS_LAYOUT * lo, int i, int32_t * rwlock, uint32_t * wr, uint32_t * ww, int32_t * tran);
 int cs_read_rows (uint64_t cs_base, const CS_LAYOUT * lo, CS_ROW * rows);
 int cs_owner_now (uint64_t cs_base, const CS_LAYOUT * lo, int i, uint64_t * owner);
+int cs_queues_now (uint64_t cs_base, const CS_LAYOUT * lo, int i, uint64_t * head, uint64_t * head2);
 int cs_rows_from_blob (const unsigned char *blob, const CS_LAYOUT * lo, CS_ROW * rows);
 const char *state_str (int32_t rwlock, char *buf, size_t n);
 int cs_held (int32_t rwlock, uint64_t owner);

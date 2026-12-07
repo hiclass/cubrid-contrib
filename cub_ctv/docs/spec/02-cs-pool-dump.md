@@ -209,6 +209,7 @@ type 이름표 (`pool_type_names`, 인덱스 = type): `{"?", "CSECT", "RWLOCK", 
 | `const char *cs_layout_probe(uint64_t cs_base, CS_LAYOUT *lo)` | 공개 | NULL / 사유 |
 | `void cs_decode_raw(const unsigned char *blob, const CS_LAYOUT *lo, int i, int32_t *rwlock, uint32_t *wr, uint32_t *ww, int32_t *tran)` | 공개 | — |
 | `int cs_owner_now(uint64_t cs_base, const CS_LAYOUT *lo, int i, uint64_t *owner)` | 공개 | 0 / −1. CS i 의 owner 칸 8바이트를 지금 다시 읽는다(`mem_read(cs_base + i × stride + off_owner)`); 샘플러의 보유 재확인용(06 §11.4) |
+| `int cs_queues_now(uint64_t cs_base, const CS_LAYOUT *lo, int i, uint64_t *head, uint64_t *head2)` | 공개 | 0 / −1. CS i 의 promoter·writer 큐 칸을 지금 다시 읽어(8바이트 2회) `cs_wait_queues` 와 같은 순서로 돌려준다(`pq != 0` 이면 `(pq, wq)`, 아니면 `(wq, 0)`); 샘플러가 체인을 걸은 뒤 머리가 그대로인지 확인(06 §11.2) |
 | `int cs_read_rows(uint64_t cs_base, const CS_LAYOUT *lo, CS_ROW *rows)` | 공개 | 0 / −1 |
 | `int cs_rows_from_blob(const unsigned char *blob, const CS_LAYOUT *lo, CS_ROW *rows)` | 공개 | 항상 0 |
 | `const char *state_str(int32_t rwlock, char *buf, size_t n)` | 공개 | `buf` |

@@ -1256,7 +1256,7 @@ blob 은 직전 `mem_read` 로 읽은 CS 배열 전체 이미지. 먼저 `os_blo
       - `fresh = head != wq_last[i]`, `t = mono_s()`.
       - `every(&ch_walked[i], t, fresh ? OS_SAMPLE_MIN_S : CHAIN_REWALK_S)` (= 0.05 / 0.25 초) 가 참이면:
         - `at = cs_base + i * stride + field`.
-        - `ch_n[i] = thr_waiters_mem2(head, head2, ch_slot[i], ch_tran[i], 64, fresh ? at : 0)`, 이어서 홉마다 `ch_cpid[i][q] = client_pid(ch_tran[i][q])`.
+        - `ch_n[i] = thr_waiters_mem2(head, head2, ch_slot[i], ch_tran[i], 64, fresh ? at : 0)`. `ch_n[i] > 0` 이면 `cs_queues_now(cs_base, lo, i, &now1, &now2)` 로 큐 머리를 다시 읽어, 실패하거나 `now1 != head || now2 != head2` 이면 `ch_n[i] = 0`(CS 큐는 머리에서만 빠진다: 걷는 사이 머리가 풀려 다른 CS 를 기다리면 그 링크는 그 CS 의 큐로 이어져 남의 대기자를 이 CS 의 체인으로 센다). 이어서 홉마다 `ch_cpid[i][q] = client_pid(ch_tran[i][q])`.
         - `wq_last[i] = ch_n[i] > 0 ? head : 0` (순회 실패한 헤드는 다음 기회에 새 헤드로 재시도).
         - `(seen_wq[i] == 0 || seen_wq[i] == head) && ch_n[i] > 0` 이면 `seen_wq = head`, `seen_n = ch_n`, `seen_slot`/`seen_tran_of`/`seen_cpid_of` 복사(구간의 첫 큐 보관).
       - `head == wq_last[i]` 인 동안 q = 0..ch_n-1 에 `act_add(w, i, ACT_WAIT, ch_tran[i][q], ch_slot[i][q], ch_cpid[i][q])` (현재 헤드의 체인만 집계; 새 헤드가 스로틀되면 이 샘플은 대기 집계 없음).

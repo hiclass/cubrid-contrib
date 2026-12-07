@@ -51,6 +51,7 @@
 | `tests/t35_text.sh` | 양방향 제어문자(U+061C, U+200E–200F, U+202A–202E, U+2066–2069) 정화·U+2029 는 유지, `buf_cat` 이 잘린 뒤(문자 경계 포함) 덧붙이지 않음, U+0300..U+10FFFF 전부의 열 폭이 Python `unicodedata`(같은 Unicode 버전일 때만 비교)와 일치 | 불필요 |
 | `tests/t36_elf_align.sh` | 시험 실행 파일 사본의 섹션 헤더 오프셋을 1 줄이면(파일 안, 정렬만 어긋남) `ELF_BAD`, 심볼 표 오프셋을 1 늘리면 그 표를 건너뛰어 `ELF_NOSYM` — 정렬 안 된 포인터로 읽지 않음(sanitize 실행에서 UBSan 이 확인) | 불필요 |
 | `tests/t37_tstp_orphan.py` | ① pty 세션 리더로 실행(고아 프로세스 그룹: 커널이 정지를 버림)에서 Ctrl-Z: 1초 안에 대체 화면·raw 모드(ICANON·ECHO 꺼짐) 복귀, `q` 로 종료 0 ② 셸 역할 부모가 도구를 자기 그룹·전경으로 둔 경우: Ctrl-Z 로 정지(주 화면·일반 모드), fg(SIGCONT) 뒤 대체 화면·raw 복귀, `q` 로 종료 0 | 불필요 |
+| `tests/t38_chain_moved.sh` | 샘플러(걷기·머리 재판독을 `ld --wrap` 으로 바꿈): CS 0 큐 머리 A 에서 걸은 체인 A→C(C 는 다른 CS 의 대기자)는 걷기 뒤 머리가 B 로 바뀌었으면 버리고(대기 집계 없음, 다음 기회에 다시 걷기) 그대로면 남김(tran 5·7 각 1표본) | 불필요 |
 | `tests/fuzz_full.sh` | 퍼저 전체 실행: ASan + UBSan 빌드로 씨앗 3개 × 60,000개, pty 화면 포함(8개 동시 실행으로 약 20분). 회귀에는 넣지 않고 **푸시 전**과 **기록 판독부(`src/ctv_rec.c`)나 기록 값을 쓰는 보기를 바꾸는 커밋**에서 돌린다. 새로 찾은 입력은 `tests/inputs/damaged/` 에 넣고 MANIFEST 에 행을 더한다. 종료 코드 0 = 새 지적 없음, 1 = 있음, 2 = sanitizer 빌드 실패 | 불필요 |
 | `tests/check_msg_pairs.py` | 한/영 메시지 쌍의 printf 지시자 동일성 | 불필요 |
 | `tests/sanitize.sh` | 서버가 필요 없는 테스트 전부(t5·t6·t8·t11~t20·t22…)를 AddressSanitizer + UndefinedBehaviorSanitizer 로 빌드한 실행 파일과 테스트 프로그램으로 다시 실행(`CUB_CTV_TOOL`·`CTV_TEST_CFLAGS` 로 넘김, 첫 지적에서 중단). 종료 코드 0 = 전부 통과, 1 = 실패, 2 = 런타임(libasan·libubsan)이 없어 실행 못 함. 커밋마다 통과해야 한다 | 불필요 |

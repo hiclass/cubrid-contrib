@@ -443,6 +443,20 @@ live_accumulate (LIVE_WIN * w, const CS_LAYOUT * lo)
 		  w->ch_n[i] = thr_waiters_mem2 (head, head2,
 						 w->ch_slot[i], w->ch_tran[i],
 						 THR_WAITERS_MAX, fresh ? at : 0);
+		  /* a queue is served from its head only: a head served while
+		   * the walk ran may wait on another CS by now, its link into
+		   * that queue - the chain is kept only if the heads are still
+		   * the ones walked from */
+		  if (w->ch_n[i] > 0)
+		    {
+		      uint64_t now1, now2;
+
+		      if (cs_queues_now (w->cs_base, lo, i, &now1, &now2) != 0
+			  || now1 != head || now2 != head2)
+			{
+			  w->ch_n[i] = 0;
+			}
+		    }
 		  for (q = 0; q < w->ch_n[i]; q++)
 		    {
 		      w->ch_cpid[i][q] = client_pid (w->ch_tran[i][q]);
