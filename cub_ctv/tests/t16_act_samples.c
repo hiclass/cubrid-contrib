@@ -3,6 +3,8 @@
  * exceed the window's and a live record replays.  Waiters whose tran is not
  * known (-1, e.g. a server where I-15 is degraded) used to be merged into
  * one activity: two of them waiting together counted twice per sample.
+ * So were two threads of one client tran (parallel query workers run under
+ * their parent's tran index) waiting on one CS.
  * The sampler is included for its activity table (act_add).
  */
 #include "../src/ctv_sampler.c"
@@ -45,12 +47,15 @@ main (int argc, char **argv)
       w->no_disk = 1;
       live_win_reset (w, lo.count);
       /* 100 samples: tran -1 waiters on threads 10 and 11 in every one,
-       * engine threads 20 and 21 (tran 0) and clients tran 5 / 6 in half */
+       * engine threads 20 and 21 (tran 0) and clients tran 5 / 6 in half;
+       * two workers of tran 7 (threads 40, 41) wait on CS 0 in every one */
       for (k = 0; k < 100; k++)
 	{
 	  act_add (w, 0, ACT_WAIT, -1, 10, -1);
 	  act_add (w, 0, ACT_WAIT, -1, 11, -1);
 	  act_add (w, 0, ACT_HELD, -1, 12, -1);
+	  act_add (w, 0, ACT_WAIT, 7, 40, 4007);
+	  act_add (w, 0, ACT_WAIT, 7, 41, 4007);
 	  if (k % 2 == 0)
 	    {
 	      act_add (w, 1, ACT_WAIT, 0, 20, -1);
@@ -70,10 +75,19 @@ main (int argc, char **argv)
 	      bad = 1;
 	    }
 	}
-      if (w->st.nact != 7)
+      if (w->st.nact != 8)
 	{
-	  printf ("t16 FAIL: %d activities, expected 7 (one per thread or client)\n", w->st.nact);
+	  printf ("t16 FAIL: %d activities, expected 8 (one per engine or unknown thread, one per client)\n",
+		  w->st.nact);
 	  bad = 1;
+	}
+      for (i = 0; i < w->st.nact; i++)
+	{
+	  if (w->st.act[i].tran == 7 && w->st.act[i].samples != 100)
+	    {
+	      printf ("t16 FAIL: tran 7 (two workers) waited %d samples of 100\n", w->st.act[i].samples);
+	      bad = 1;
+	    }
 	}
       view_capture (&lo, rows, w, 1.0);
       view_record_frame ();

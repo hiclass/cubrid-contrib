@@ -395,6 +395,7 @@ typedef struct
   unsigned own_gen;		/* thr_cache_gen() of those lookups */
   unsigned char *blob;		/* raw array image of the latest sample */
   unsigned short act_ix[ACT_HASH];	/* (cs, kind, tran) -> st.act index + 1 */
+  int act_last[ACT_MAX];	/* st.samples when st.act[k] was last counted */
   OS_THR os[OS_MAX];		/* holder threads sampled in the window, per CS */
   int nos;
   OS_RD rd[OS_RD_MAX];		/* their procfs readings */

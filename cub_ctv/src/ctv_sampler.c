@@ -269,8 +269,9 @@ static void
 act_add (LIVE_WIN * w, int cs, int kind, int tran, int thr, int cpid)
 {
   /* engine threads (tran 0) and unknown trans (-1) are kept apart by
-   * thread: the verdict names the one that held most, and no activity is
-   * seen twice in one sample */
+   * thread: the verdict names the one that held most.  A client tran is one
+   * activity even when several of its threads (parallel query workers) wait
+   * together: counted once a sample */
   int key_thr = tran <= 0 ? thr : -1;
   unsigned h = ((unsigned) cs * 31u + (unsigned) kind * 7u
 		+ (unsigned) tran * 2654435761u + (unsigned) (key_thr + 1) * 40503u
@@ -279,12 +280,17 @@ act_add (LIVE_WIN * w, int cs, int kind, int tran, int thr, int cpid)
   /* open addressing over act[]: slot = index + 1, 0 = empty */
   for (; w->act_ix[h] != 0; h = (h + 1) & (ACT_HASH - 1))
     {
-      ACT *a = &w->st.act[w->act_ix[h] - 1];
+      int k = w->act_ix[h] - 1;
+      ACT *a = &w->st.act[k];
 
       if (a->cs == cs && a->kind == kind && a->tran == tran && a->cpid == cpid
 	  && (tran > 0 || a->thr == key_thr))
 	{
-	  a->samples++;
+	  if (w->act_last[k] != w->st.samples)
+	    {
+	      w->act_last[k] = w->st.samples;
+	      a->samples++;
+	    }
 	  if (a->thr < 0)
 	    {
 	      a->thr = thr;
@@ -303,6 +309,7 @@ act_add (LIVE_WIN * w, int cs, int kind, int tran, int thr, int cpid)
       a->thr = thr;
       a->samples = 1;
       a->cpid = cpid;
+      w->act_last[w->st.nact - 1] = w->st.samples;
       w->act_ix[h] = (unsigned short) w->st.nact;
     }
   else

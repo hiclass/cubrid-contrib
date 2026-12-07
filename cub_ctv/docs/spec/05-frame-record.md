@@ -137,7 +137,7 @@
 | `samples` | 목격 샘플 수 |
 | `cpid` | 목격 당시 그 tran 슬롯의 클라이언트 pid(`client_pid`, 06 §11.2a). −1 = 모름(tran 0 포함) |
 
-동일 항목 판정(샘플러 `act_add`): `(cs, kind, tran, cpid)` 가 같고, `tran <= 0` 이면 `thr` 까지 같아야 같은 항목(엔진 스레드(0)와 tran 미상(−1)은 스레드별로 나눔 — 한 샘플에 한 항목이 두 번 세어지지 않으므로 항목의 `samples` 는 구간 `samples` 를 넘지 않는다). 같은 슬롯이라도 구간 중 클라이언트가 바뀌면(pid 다름) 다른 항목이다. 해시 `h = (cs*31 + kind*7 + tran*2654435761 + (key_thr+1)*40503 + (cpid+1)*97) & (ACT_HASH-1)`(unsigned 산술, `key_thr = tran<=0 ? thr : -1`), 선형 탐사. 새 항목은 `kind == ACT_HELD` 면 `nact < ACT_MAX`, 대기면 `nact < ACT_MAX - ACT_HELD_RESERVE` 일 때만 추가, 아니면 `act_dropped++`. 항목 순서 = 최초 목격 순서이며 이것이 `W` 줄 순서다.
+동일 항목 판정(샘플러 `act_add`): `(cs, kind, tran, cpid)` 가 같고, `tran <= 0` 이면 `thr` 까지 같아야 같은 항목(엔진 스레드(0)와 tran 미상(−1)은 스레드별로 나눔). 클라이언트 tran(> 0)은 스레드 여럿이 같은 CS 를 함께 기다려도(병렬 질의 워커는 부모의 tran_index 로 돈다) 한 항목이고, 항목마다 마지막으로 센 표본 번호(`act_last`)를 두어 한 표본에 한 번만 센다 — 그래서 항목의 `samples` 는 구간 `samples` 를 넘지 않는다. 같은 슬롯이라도 구간 중 클라이언트가 바뀌면(pid 다름) 다른 항목이다. 해시 `h = (cs*31 + kind*7 + tran*2654435761 + (key_thr+1)*40503 + (cpid+1)*97) & (ACT_HASH-1)`(unsigned 산술, `key_thr = tran<=0 ? thr : -1`), 선형 탐사. 새 항목은 `kind == ACT_HELD` 면 `nact < ACT_MAX`, 대기면 `nact < ACT_MAX - ACT_HELD_RESERVE` 일 때만 추가, 아니면 `act_dropped++`. 항목 순서 = 최초 목격 순서이며 이것이 `W` 줄 순서다.
 
 ### 3.4 `OS_THR`
 
@@ -227,6 +227,7 @@
 | `own_gen` | `unsigned` | 위 두 칸을 채울 때의 `thr_cache_gen()`. 값이 달라지면 `own_last` 를 0 으로 되돌려 다시 찾는다(06 §11.2) | (리셋하지 않음) |
 | `blob` | `unsigned char *` | 최신 샘플의 CS 배열 원시 이미지(`stride*count` 바이트, `malloc`) | 안 함 |
 | `act_ix[ACT_HASH]` | `unsigned short` | 활동 해시: `st.act` 인덱스 + 1, 0 = 빈칸 | 전부 0 |
+| `act_last[ACT_MAX]` | `int` | `st.act[k]` 를 마지막으로 센 표본 번호(그때의 `st.samples`). 항목을 만들 때 채우므로 리셋하지 않는다 | (리셋하지 않음) |
 | `os[OS_MAX]`, `nos` | `OS_THR`, `int` | 구간에 샘플한 (보유 스레드, CS) 쌍의 OS 상태 | `nos = 0` |
 | `rd[OS_RD_MAX]`, `nrd` | `OS_RD`, `int` | 스레드별 procfs 판독 캐시(판독 표본에서 읽은 스레드만 들어간다). `OS_RD` = `{ int slot, seq, ok; double t; char st; long ticks; }`: 칸, 마지막으로 읽은 표본 번호 `seq`(= 그때의 `st.samples`, 새 항목은 −1), 그 표본에 셀 판독이 있는지 `ok`(판독 실패면 0), 판독 시각 `t`(단조 초), 상태 문자 `st`, 틱 `ticks`. "한 표본의 판독을 그 스레드가 쥔 모든 CS 항목이 함께 씀" 을 맡는다 | `nrd = 0` |
 | `os_every` | `int` | 판독 블록의 표본 수(`live_os_pace`: ⌈0.05 × hz⌉, 20 Hz 이하면 1 = 모든 표본 판독) | 안 함 |
