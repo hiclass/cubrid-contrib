@@ -247,7 +247,7 @@
 
 | 시점 | 주체 | 동작 |
 |---|---|---|
-| `main` 첫 블록(인자 해석 전) | `cub_ctv.c` `main` | `lang_init (argc, argv)`: 언어는 `LC_ALL` → `LC_MESSAGES` → `LANG` 의 앞 2글자(`ko`, 대소문자 무시), 문자셋은 `LC_ALL` → `LC_CTYPE` → `LANG` 의 코드셋. UTF-8 이 아니면(`ko_KR.eucKR`, 코드셋 없는 `ko_KR`) 한국어를 쓰지 않고 영문 + 경고 1줄(06 §2.1) |
+| `main` 첫 블록(인자 해석 전) | `cub_ctv.c` `main` | `lang_init (argc, argv)`: 언어는 `LC_ALL` → `LC_MESSAGES` → `LANG` 이 `ko` 로 시작하고(대소문자 무시) 그다음 글자가 끝·`_`·`.`·`@` 일 때 한국어(`kok_IN` 같은 다른 언어는 아님), 문자셋은 `LC_ALL` → `LC_CTYPE` → `LANG` 의 코드셋. UTF-8 이 아니면(`ko_KR.eucKR`, 코드셋 없는 `ko_KR`) 한국어를 쓰지 않고 영문 + 경고 1줄(06 §2.1) |
 | 같은 함수, 이어서 | `lang_init` | `argv[1..argc-1]` 을 차례로 보며 정확히 `"--ko"` 면 1, `"--en"` 이면 0 (마지막 것이 이김, 값 위치 인자라도 문자열이 같으면 반영). 인자 오류 메시지가 이미 이 언어로 나오게 하려는 사전 스캔 |
 | `parse_args` | `cub_ctv.c` | `--ko` 는 `use_ko = ko_ok`, `--en` 은 0 (결과 동일) |
 | 실행 중 | 라이브 루프·대화형 재생 | `l` 키가 `use_ko = ko_ok && !use_ko` 로 토글(UTF-8 이 아니면 영문 유지) |
@@ -417,7 +417,7 @@
 
 1. `s[0] < 0x80` 이면: `0x20 <= s[0]` 이고 `s[0] != 0x7F` 이면 1, 아니면 0 (C0 제어문자와 DEL, NUL 은 0).
 2. 아니면 `n = utf8_valid_len (s)`.
-3. `n < 2` 이거나 (`s[0] == 0xC2` 이고 `s[1] < 0xA0`, 즉 C1 제어 U+0080..U+009F) 이면 0, 아니면 `n`.
+3. `n < 2` 이거나 (`s[0] == 0xC2` 이고 `s[1] < 0xA0`, 즉 C1 제어 U+0080..U+009F) 이거나 양방향 제어(`is_bidi_control`: U+061C, U+200E–200F, U+202A–202E, U+2066–2069 — 외부가 고른 프로그램·호스트 이름이 그 주변 표시 순서를 뒤집을 수 있음)이면 0, 아니면 `n`.
 
 ### 2.5 `int seq_cols (const char *s, int *len)`
 
@@ -427,28 +427,11 @@
 
 ### 2.6 `int utf8_cols (const char *s, int len)`
 
-1. `len < 3` 이면 1 (ASCII, 2바이트 문자는 모두 1열).
-2. 코드 포인트 복원:
-   - `len == 3`: `((s0 & 0x0F) << 12) | ((s1 & 0x3F) << 6) | (s2 & 0x3F)`
-   - 그 외(4): `((s0 & 0x07) << 18) | ((s1 & 0x3F) << 12) | ((s2 & 0x3F) << 6) | (s3 & 0x3F)`
-3. 아래 닫힌 구간 중 하나에 들면 2, 아니면 1.
-
-| 구간 | 대략의 문자군 |
-|---|---|
-| 0x1100..0x115F | 한글 자모(초성) |
-| 0x2E80..0x303E | CJK 부수, 기호·구두점 |
-| 0x3041..0x33FF | 히라가나, 가타카나, CJK 호환 |
-| 0x3400..0x4DBF | CJK 확장 A |
-| 0x4E00..0x9FFF | CJK 통합 한자 |
-| 0xA000..0xA4CF | 이 음절 |
-| 0xAC00..0xD7A3 | 한글 음절 |
-| 0xF900..0xFAFF | CJK 호환 한자 |
-| 0xFE30..0xFE4F | CJK 호환 형태 |
-| 0xFF00..0xFF60 | 전각 형태 |
-| 0xFFE0..0xFFE6 | 전각 기호 |
-| 0x1F300..0x1F64F | 그림 기호, 이모티콘 |
-| 0x1F900..0x1F9FF | 보충 기호·그림 |
-| 0x20000..0x3FFFD | CJK 확장 B 이후(SIP/TIP) |
+1. `len < 2` 이면 1 (ASCII).
+2. 코드 포인트 복원(2/3/4바이트).
+3. `width_zero` 구간에 들면 0, `width_wide` 구간에 들면 2, 아니면 1. 두 표는 `src/ctv_width.h`(이진 탐색) 이며 `tests/gen_width.py` 가 Python `unicodedata` 에서 만든다(현재 Unicode 13.0.0):
+   - `width_wide`: East Asian Width W/F. 미할당 코드 포인트는 표준이 기본 W 로 정한 구간(`3400–4DBF`, `4E00–9FFF`, `F900–FAFF`, `20000–2FFFD`, `30000–3FFFD`)만.
+   - `width_zero`: 결합 문자(Mn, Me)와 폭 없는 문자 U+200B–200D, U+2060, U+FEFF.
 
 ### 2.7 `int str_cols (const char *s)`
 

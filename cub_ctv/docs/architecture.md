@@ -30,7 +30,7 @@
 
 | 층 | 파일 | 책임 | 불변식 |
 |---|---|---|---|
-| 기반 | `ctv_text.c` | UTF-8 길이·열 폭·열 기준 자르기/채우기, 외부 문자열 정화, FNV 해시 | — |
+| 기반 | `ctv_text.c` | UTF-8 길이·열 폭·열 기준 자르기/채우기, 외부 문자열 정화, FNV 해시 (열 폭 표 `ctv_width.h` 는 `tests/gen_width.py` 가 생성) | — |
 | 기반 | `ctv_mem.c` | 대상 메모리 판독의 유일한 경로(pread, gather, 필드 gather, 문자열, 이름 캐시) | — |
 | 기반 | `ctv_field.c` | **프로브 필드 상태기계** `FIELD`: 미확정/잠정/확정, 런타임 집계(`field_sight`), 기각 목록(`field_reject`), 재기회 프로빙(`field_probe`) | — |
 | 기반 | `ctv_sched.c` | **재시도 일정** `SCHED`(빠른 회차 2→64초, 느린 단계 5분, 앞당김, 재시작)과 최소 간격 게이트 `every` | — |

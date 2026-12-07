@@ -7,6 +7,8 @@
 # chain and the summary screen's sessions must name the client seen, never
 # the slot's current one.
 set -u
+# English messages are compared: not the locale of whoever runs it
+unset LC_ALL LC_MESSAGES LC_CTYPE; export LANG=C
 HERE=$(cd "$(dirname "$0")" && pwd)
 TOOL=${CUB_CTV_TOOL:-$HERE/../cub_ctv}
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT

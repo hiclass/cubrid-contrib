@@ -18,7 +18,7 @@
 
 | 스크립트 | 내용 | 서버 |
 |---|---|---|
-| `tests/t5_replay.sh` | 기록 픽스처(`*.rec`)를 보기 6종으로 재생 == 골든(바이트), JSON 유효성, 실수 토큰의 nan·inf 와 헤더의 `--interval` 보다 짧은 라이브 구간(비정규 값 포함) 거부, 한국어는 UTF-8 로캘에서만(그 밖은 ASCII 영문 + 경고) | 불필요 |
+| `tests/t5_replay.sh` | 기록 픽스처(`*.rec`)를 보기 6종으로 재생 == 골든(바이트), JSON 유효성, 실수 토큰의 nan·inf 와 헤더의 `--interval` 보다 짧은 라이브 구간(비정규 값 포함) 거부, 한국어는 UTF-8 로캘에서만(그 밖은 ASCII 영문 + 경고), `kok_IN`(콘칸어) 은 경고 없이 영문; 사용자 로캘과 무관하게 영문 메시지로 비교 | 불필요 |
 | `tests/t6_view_roundtrip.sh` | 대기 체인·특수문자 이름·풀을 주입한 프레임 기록→재생 동일 (`ld --wrap`); 프레임 시각 포함, 기록 쪽 TZ 가 UTC·Asia/Seoul·America/St_Johns·`XYZ-24:59:59`·`XYZ+24:59:59` 일 때 모두 | 불필요 |
 | `tests/t11_ident_delta.sh` | 신원 변화분 기록(`K`/`X`) 재생 = 전체 기록 재생, 구간 이동 신원 = 순차 | 불필요 |
 | `tests/t12_field_sched.sh` | FIELD·SCHED 규칙 단위 시험 | 불필요 |
@@ -48,6 +48,7 @@
 | `tests/t32_trans_away.sh` | 라이브 루프(창 캡처를 대본으로 교체, 대상은 시험이 띄운 자식 프로세스): ① 표 있음→3구간 없음→있음은 7구간 모두 출력·없음 3회·종료 0 ② 시작부터 없음→있음도 끝나지 않음 ③ 자식이 끝나면 "target read failed (server gone?)"·종료 1. 픽스처 셋째 프레임의 표를 없앤 기록의 `--trans` 재생: 9구간·없음 1회·종료 0 | 불필요 |
 | `tests/t33_tz.sh` | 같은 기록을 TZ=UTC·Asia/Seoul·America/New_York 에서 재생한 화면·JSON 이 바이트 동일; 픽스처(오프셋 없음)는 `13:13:33`(UTC)·`"time":"…Z"`; F 줄마다 32400(5번째부터 36000)을 붙인 기록은 `22:13:33`·5번째 `23:13:35`·`+09:00`; −16200 은 `08:43:33`·`-04:30`; 요약 화면(pty)에도 기록한 시각; 오프셋 90000·−90000·3.5·x·`-` 는 거부; 시각 LONG_MAX(오프셋 1 유무)·long 초과·−1·253402300800·1.5·x 는 화면·JSON 모두 F 줄 번호로 거부; 경계 0·253402300799 와 ±89999 오프셋은 날짜로 표시, 분 단위가 아닌 오프셋(−2670·1)은 `-00:44:30`·`+00:00:01` | 불필요 |
 | `tests/t34_ident_in_place.sh` | (A) 시험 프로세스 자신을 대상으로 읽음: 힙에 있는 사용자 문자열(새 ABI 18바이트, 옛 ABI)을 길이·포인터 그대로 바꾸면 다음 구간 해독이 새 사용자, 로컬 버퍼 문자열 변경도 반영. (B) 신원 함수를 대본으로 바꾼 캡처 3구간(ALICE → 구간 중 보유 뒤 BOB → BOB): 둘째 프레임에만 `J 5`(ALICE), 재생에서 `view_identity_seen` 3·`user was ALICE`, 셋째는 0 | 불필요 |
+| `tests/t35_text.sh` | 양방향 제어문자(U+061C, U+200E–200F, U+202A–202E, U+2066–2069) 정화·U+2029 는 유지, `buf_cat` 이 잘린 뒤(문자 경계 포함) 덧붙이지 않음, U+0300..U+10FFFF 전부의 열 폭이 Python `unicodedata`(같은 Unicode 버전일 때만 비교)와 일치 | 불필요 |
 | `tests/fuzz_full.sh` | 퍼저 전체 실행: ASan + UBSan 빌드로 씨앗 3개 × 60,000개, pty 화면 포함(8개 동시 실행으로 약 20분). 회귀에는 넣지 않고 **푸시 전**과 **기록 판독부(`src/ctv_rec.c`)나 기록 값을 쓰는 보기를 바꾸는 커밋**에서 돌린다. 새로 찾은 입력은 `tests/inputs/damaged/` 에 넣고 MANIFEST 에 행을 더한다. 종료 코드 0 = 새 지적 없음, 1 = 있음, 2 = sanitizer 빌드 실패 | 불필요 |
 | `tests/check_msg_pairs.py` | 한/영 메시지 쌍의 printf 지시자 동일성 | 불필요 |
 | `tests/sanitize.sh` | 서버가 필요 없는 테스트 전부(t5·t6·t8·t11~t20·t22…)를 AddressSanitizer + UndefinedBehaviorSanitizer 로 빌드한 실행 파일과 테스트 프로그램으로 다시 실행(`CUB_CTV_TOOL`·`CTV_TEST_CFLAGS` 로 넘김, 첫 지적에서 중단). 종료 코드 0 = 전부 통과, 1 = 실패, 2 = 런타임(libasan·libubsan)이 없어 실행 못 함. 커밋마다 통과해야 한다 | 불필요 |

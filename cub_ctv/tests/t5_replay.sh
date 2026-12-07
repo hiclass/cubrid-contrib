@@ -7,6 +7,8 @@
 # LC_CTYPE/LANG), otherwise English with one warning; English output is ASCII
 # only.  No server and no /proc access.  Regenerate goldens with --update.
 set -u
+# English messages are compared: not the locale of whoever runs it
+unset LC_ALL LC_MESSAGES LC_CTYPE; export LANG=C
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 TOOL=${CUB_CTV_TOOL:-$HERE/cub_ctv}
 FIX=$HERE/tests/fixtures
@@ -86,6 +88,15 @@ locale_case en LANG=ko_KR.eucKR
 locale_case en LANG=ko_KR
 locale_case en LANG=ko_KR.UTF-8 LC_ALL=ko_KR.euckr
 locale_case en LANG=ko_KR.eucKR -- --ko
+# a language that only begins with "ko" (Konkani) is not Korean: English,
+# no warning
+for l in kok_IN.UTF-8 kok_IN; do
+  out=$(env -i PATH="$PATH" TZ=UTC LANG=$l "$TOOL" --replay "$s" 2>&1)
+  if printf '%s' "$out" | LC_ALL=C grep -q '[^ -~[:space:]]' || [ -z "$out" ] \
+     || case "$out" in *"charset is not UTF-8"*) true ;; *) false ;; esac; then
+    echo "t5 FAIL: locale LANG=$l: expected English without a warning"; rc=1; lbad=1
+  fi
+done
 for g in "$FIX"/*.golden; do
   LC_ALL=C grep -q '[^ -~[:space:]]' "$g" && { echo "t5 FAIL: English output not ASCII: $g"; rc=1; lbad=1; }
 done

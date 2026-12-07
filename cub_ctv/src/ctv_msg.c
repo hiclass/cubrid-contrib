@@ -72,7 +72,9 @@ lang_init (int argc, char **argv)
   int i, want;
 
   ko_ok = charset_utf8 (env_first ("LC_ALL", "LC_CTYPE", "LANG"));
-  want = lang != NULL && strncasecmp (lang, "ko", 2) == 0;
+  /* "ko", "ko_KR...", "ko.UTF-8": not kok_IN (Konkani) */
+  want = lang != NULL && strncasecmp (lang, "ko", 2) == 0
+    && (lang[2] == '\0' || lang[2] == '_' || lang[2] == '.' || lang[2] == '@');
   for (i = 1; i < argc; i++)
     {
       want = strcmp (argv[i], "--ko") == 0 ? 1 : strcmp (argv[i], "--en") == 0 ? 0 : want;

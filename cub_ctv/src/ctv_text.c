@@ -22,6 +22,7 @@
  */
 
 #include "ctv.h"
+#include "ctv_width.h"
 
 /* length of the UTF-8 sequence led by c: 1 for ASCII, 2..4 for a valid
  * lead byte, 0 for a continuation or an invalid lead */
@@ -58,9 +59,20 @@ utf8_valid_len (const char *s)
   return n;
 }
 
+/* a bidirectional control (U+061C, U+200E-200F, U+202A-202E, U+2066-2069):
+ * a client-chosen name with one could reorder what is shown around it */
+static int
+is_bidi_control (const unsigned char *p, int n)
+{
+  return (n == 2 && p[0] == 0xD8 && p[1] == 0x9C)
+    || (n == 3 && p[0] == 0xE2 && p[1] == 0x80 && (p[2] == 0x8E || p[2] == 0x8F || (p[2] >= 0xAA && p[2] <= 0xAE)))
+    || (n == 3 && p[0] == 0xE2 && p[1] == 0x81 && p[2] >= 0xA6 && p[2] <= 0xA9);
+}
+
 /* length of the printable sequence at s: an ASCII graphic/space byte, or
- * a valid UTF-8 sequence that is not a C1 control (U+0080..U+009F);
- * 0 for a control byte, a C1 control or broken UTF-8 */
+ * a valid UTF-8 sequence that is neither a C1 control (U+0080..U+009F) nor
+ * a bidirectional control; 0 for a control byte, either of those, or broken
+ * UTF-8 */
 static int
 printable_seq_len (const char *s)
 {
@@ -72,7 +84,7 @@ printable_seq_len (const char *s)
       return *p >= 0x20 && *p != 0x7f ? 1 : 0;
     }
   n = utf8_valid_len (s);
-  return n < 2 || (p[0] == 0xC2 && p[1] < 0xA0) ? 0 : n;
+  return n < 2 || (p[0] == 0xC2 && p[1] < 0xA0) || is_bidi_control (p, n) ? 0 : n;
 }
 
 /* bytes (*len, at least 1) and terminal columns of the sequence at s; a
@@ -159,29 +171,52 @@ text_sanitize (char *s)
     }
 }
 
+static int
+in_ranges (unsigned cp, const unsigned (*r)[2], size_t n)
+{
+  size_t lo = 0, hi = n;
+
+  while (lo < hi)
+    {
+      size_t mid = (lo + hi) / 2;
+
+      if (cp < r[mid][0])
+	{
+	  hi = mid;
+	}
+      else if (cp > r[mid][1])
+	{
+	  lo = mid + 1;
+	}
+      else
+	{
+	  return 1;
+	}
+    }
+  return 0;
+}
+
 /* terminal columns of the UTF-8 sequence at s (len bytes): 2 for East Asian
- * wide characters and emoji, else 1 */
+ * wide characters and emoji, 0 for combining marks and zero-width
+ * characters, else 1 (ctv_width.h) */
 int
 utf8_cols (const char *s, int len)
 {
   const unsigned char *p = (const unsigned char *) s;
   unsigned cp;
 
-  if (len < 3)
+  if (len < 2)
     {
       return 1;
     }
-  cp = len == 3 ? ((p[0] & 0x0Fu) << 12) | ((p[1] & 0x3Fu) << 6) | (p[2] & 0x3Fu)
-    : ((p[0] & 0x07u) << 18) | ((p[1] & 0x3Fu) << 12) | ((p[2] & 0x3Fu) << 6)
-    | (p[3] & 0x3Fu);
-  return (cp >= 0x1100 && cp <= 0x115F) || (cp >= 0x2E80 && cp <= 0x303E)
-    || (cp >= 0x3041 && cp <= 0x33FF) || (cp >= 0x3400 && cp <= 0x4DBF)
-    || (cp >= 0x4E00 && cp <= 0x9FFF) || (cp >= 0xA000 && cp <= 0xA4CF)
-    || (cp >= 0xAC00 && cp <= 0xD7A3) || (cp >= 0xF900 && cp <= 0xFAFF)
-    || (cp >= 0xFE30 && cp <= 0xFE4F) || (cp >= 0xFF00 && cp <= 0xFF60)
-    || (cp >= 0xFFE0 && cp <= 0xFFE6) || (cp >= 0x1F300 && cp <= 0x1F64F)
-    || (cp >= 0x1F900 && cp <= 0x1F9FF) || (cp >= 0x20000 && cp <= 0x3FFFD)
-    ? 2 : 1;
+  cp = len == 2 ? ((p[0] & 0x1Fu) << 6) | (p[1] & 0x3Fu)
+    : len == 3 ? ((p[0] & 0x0Fu) << 12) | ((p[1] & 0x3Fu) << 6) | (p[2] & 0x3Fu)
+    : ((p[0] & 0x07u) << 18) | ((p[1] & 0x3Fu) << 12) | ((p[2] & 0x3Fu) << 6) | (p[3] & 0x3Fu);
+  if (in_ranges (cp, width_zero, sizeof (width_zero) / sizeof (width_zero[0])))
+    {
+      return 0;
+    }
+  return in_ranges (cp, width_wide, sizeof (width_wide) / sizeof (width_wide[0])) ? 2 : 1;
 }
 
 /* printable text: ASCII 0x20..0x7E or well-formed UTF-8 (no controls) */
@@ -256,7 +291,8 @@ buf_cat (char *buf, size_t n, size_t * pos, const char *fmt, ...)
       *pos += (size_t) w;
       return;
     }
-  /* cut: never inside a UTF-8 sequence */
-  *pos = utf8_cut (buf, n - 1);
-  buf[*pos] = '\0';
+  /* cut: never inside a UTF-8 sequence; the buffer is full from now on (a
+   * later piece is not appended after the cut) */
+  buf[utf8_cut (buf, n - 1)] = '\0';
+  *pos = n - 1;
 }

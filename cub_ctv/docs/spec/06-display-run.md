@@ -486,18 +486,18 @@ usage: cub_ctv [options] [<db-name> | <pid> | --pid N]
 |---|---|
 | `utf8_seq_len(c)` | `c < 0x80` → 1; `(c & 0xE0) == 0xC0 && c >= 0xC2` → 2; `(c & 0xF0) == 0xE0` → 3; `(c & 0xF8) == 0xF0 && c <= 0xF4` → 4; 그 밖 0 |
 | `utf8_valid_len(s)` | 위 길이 n 에 대해 이후 n-1 바이트가 모두 `10xxxxxx` 이면 n, 아니면 0 (과잉 길이·서로게이트 검사 없음) |
-| `printable_seq_len(s)` | ASCII 는 `0x20..0x7E` 만 1(그 밖 0). 비ASCII 는 valid 길이 n 이 2 미만이거나 C1(`C2 80..C2 9F`)이면 0, 아니면 n |
+| `printable_seq_len(s)` | ASCII 는 `0x20..0x7E` 만 1(그 밖 0). 비ASCII 는 valid 길이 n 이 2 미만이거나 C1(`C2 80..C2 9F`)이거나 양방향 제어(01 §2.4)이면 0, 아니면 n |
 
 ### 4.2 칸 수
 
 | 함수 | 규칙 |
 |---|---|
-| `utf8_cols(s, len)` | `len < 3` → 1. 3/4바이트는 코드포인트를 복원해 아래 범위면 2, 아니면 1 |
+| `utf8_cols(s, len)` | `len < 2` → 1. 코드포인트를 복원해 `width_zero` 면 0, `width_wide` 면 2, 아니면 1 (01 §2.6, `src/ctv_width.h`) |
 | `seq_cols(s, &len)` | valid 길이 0 이면 `len = 1`, 1칸; 아니면 `len = n`, `utf8_cols` |
 | `str_cols(s)` | 문자열 전체의 `seq_cols` 합 |
 | `visible_len(s)` (rows.c) | `\033` 를 만나면 다음 `m` 까지(포함) 0칸으로 건너뜀(`m` 없이 끝나면 종료), 나머지는 `seq_cols` 합 |
 
-2칸 범위(양끝 포함): `1100–115F`, `2E80–303E`, `3041–33FF`, `3400–4DBF`, `4E00–9FFF`, `A000–A4CF`, `AC00–D7A3`, `F900–FAFF`, `FE30–FE4F`, `FF00–FF60`, `FFE0–FFE6`, `1F300–1F64F`, `1F900–1F9FF`, `20000–3FFFD`. 2바이트 문자(예: `·` U+00B7)는 항상 1칸.
+2칸·0칸 범위는 `src/ctv_width.h` 표(01 §2.6): 동아시아 전각·이모지(예: U+1F680, U+2705, U+2B50) 2칸, 결합 문자(예: U+0301)·U+200D 0칸.
 
 ### 4.3 dw_pad (칸 기준 채우기·자르기)
 
@@ -510,7 +510,7 @@ usage: cub_ctv [options] [<db-name> | <pid> | --pid N]
 
 ### 4.4 buf_cat, utf8_cut
 
-`buf_cat(buf, n, &pos, fmt, ...)`: `pos + 1 >= n` 이면 무동작. `vsnprintf(buf + pos, n - pos)`. 다 들어가면 `pos += w`. 넘치면 `pos = utf8_cut(buf, n - 1)`, `buf[pos] = 0` (UTF-8 시퀀스 중간에서 자르지 않음).
+`buf_cat(buf, n, &pos, fmt, ...)`: `pos + 1 >= n` 이면 무동작. `vsnprintf(buf + pos, n - pos)`. 다 들어가면 `pos += w`. 넘치면 `buf[utf8_cut(buf, n - 1)] = 0` (UTF-8 시퀀스 중간에서 자르지 않음) 뒤 `pos = n - 1` — 이후 호출은 무동작(잘린 자리 뒤에 다음 조각을 붙이지 않는다).
 
 `utf8_cut(s, ln)`: 끝에서 최대 3개의 연속 바이트를 거슬러 리드 바이트를 찾고, 그 시퀀스가 `ln` 을 넘으면 리드 앞에서 자른다.
 
