@@ -314,8 +314,16 @@ print_verdict (FILE * out, const CS_FIG * top, const CS_FIG * second, int hz)
 		      "대기자가 엔진 스레드이거나 미식별"));
     }
 
-  /* action */
-  if (v.readers_most)
+  /* action; the loss of a stall that ended here was caused before this
+   * window, by whoever held it then: this window's holder is no cause */
+  if (top->carried)
+    {
+      snprintf (judge, sizeof (judge), "%s", M ("stall released in this window -> see previous",
+						"앞 구간 정체가 이 구간에 풀림 -> 앞 구간 확인"));
+      snprintf (ev, sizeof (ev), "%s", M ("this window's holder need not be the cause",
+					  "이 구간의 쥔 쪽은 원인이 아닐 수 있음"));
+    }
+  else if (v.readers_most)
     {
       snprintf (judge, sizeof (judge), "%s", M ("check read volume and the writing session",
 						"읽기 빈도와 쓰기 세션을 함께 볼 것"));

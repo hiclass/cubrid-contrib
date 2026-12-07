@@ -105,12 +105,17 @@ STALL="$(row $LOG '$10 = $20; $11 = $21; $13 = $23 + 300180.0')"
 awk "\$1 == \"F\" { f++ } $STALL { print }" "$HERE/fixtures/demodb-live.rec" > "$T/c.rec"
 awk "\$1 == \"F\" { f++ } $STALL f == 1 && \$1 == \"C\" && \$2 != $LOG { \$11 = \$21; \$13 = \$23; \$16 = 0 } { print }" \
   "$HERE/fixtures/demodb-live.rec" > "$T/d.rec"
-python3 - "${CUB_CTV_TOOL:-$HERE/../cub_ctv}" "$T/c.rec" "$T/d.rec" <<'PY' || { echo "t13 FAIL: carried mark on the screen"; exit 1; }
+# the window's writer a client that held 2 samples (the released waiters
+# or other traffic hold briefly after a stall): not named as the cause
+awk '$1 == "F" { f++ } f == 1 && $0 == "W 1 0 0 4300 24 -1" { $0 = "W 1 0 9 4300 2 -1" } { print }' "$T/c.rec" > "$T/e.rec"
+python3 - "${CUB_CTV_TOOL:-$HERE/../cub_ctv}" "$T/c.rec" "$T/d.rec" "$T/e.rec" <<'PY' || { echo "t13 FAIL: carried mark on the screen"; exit 1; }
 import os, pty, fcntl, termios, struct, time, select, re, sys
 WANT = ((1, "en", "lost 599.96 s/s (incl. waits begun earlier); next"),
         (1, "ko", "손실 599.96 s/s (앞 구간에서 시작된 대기 포함); 2위"),
         (2, "en", "lost 599.96 s/s (incl. waits begun earlier); no other CS waiting"),
-        (2, "ko", "손실 599.96 s/s (앞 구간에서 시작된 대기 포함); 다른 CS는 대기 없음"))
+        (2, "ko", "손실 599.96 s/s (앞 구간에서 시작된 대기 포함); 다른 CS는 대기 없음"),
+        (3, "en", "lost 599.96 s/s (incl. waits begun earlier); next"),
+        (3, "ko", "손실 599.96 s/s (앞 구간에서 시작된 대기 포함); 2위"))
 for rec, lang, want in WANT:
     pid, fd = pty.fork()
     if pid == 0:
@@ -136,5 +141,18 @@ for rec, lang, want in WANT:
     txt = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", buf.decode("utf-8", "replace"))
     if want not in txt or txt.count("599.96 s/s") != txt.count(want):
         sys.exit("%s %d: %r not on every drawing of that frame" % (lang, rec, want))
+    # the loss of a stall that ended here: the action names no cause (the
+    # holder of this window need not be the one that stalled it)
+    released = ("stall released in this window", "앞 구간 정체가 이 구간에 풀림")[lang == "ko"]
+    causes = (("inspect the holding session", "not a session problem", "reduce the entry rate",
+               "check read volume"),
+              ("쥔 세션을 확인할 것", "세션 조치 불필요", "진입 빈도를 줄일 것", "읽기 빈도와"))[lang == "ko"]
+    for d in buf.decode("utf-8", "replace").split("\x1b[H"):
+        d = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", d)
+        if "599.96 s/s" not in d:
+            continue
+        act = [l for l in d.split("\n") if l.lstrip().startswith(("action", "조치"))]
+        if not act or released not in act[0] or any(c in act[0] for c in causes):
+            sys.exit("%s %d: the action of a released stall: %r" % (lang, rec, act[:1]))
 PY
-echo "t13 PASS: verdict figures of $(wc -l < "$G") frames match the golden; rebased frame (reset, wrap), lost updates, torn time, carried waits"
+echo "t13 PASS: verdict figures of $(wc -l < "$G") frames match the golden; rebased frame (reset, wrap), lost updates, torn time, carried waits (no cause named for a released stall)"
