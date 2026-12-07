@@ -5,7 +5,7 @@
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
-W=-Wl,--wrap=mono_s,--wrap=sleep_until,--wrap=term_stop_requested,--wrap=view_capture_trans,--wrap=proc_state_start
+W=-Wl,--wrap=mono_s,--wrap=sleep_until,--wrap=term_stop_requested,--wrap=view_capture_trans,--wrap=proc_state_start,--wrap=view_record_active,--wrap=view_record_close
 mapfile -t SRCS < <(sh "$HERE/../build.sh" --list-sources | grep -v -e '/cub_ctv\.c$' -e '/ctv_live\.c$')
 gcc -O1 -Wall ${CTV_TEST_CFLAGS:-} -I"$HERE/../src" -o "$T/t32" "$HERE/t32_trans_away.c" "${SRCS[@]}" -lm $W \
   || { echo "t32 FAIL: build"; exit 1; }

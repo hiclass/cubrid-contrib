@@ -63,7 +63,11 @@ nonfinite "$s" '$1=="G"&&!d{$5="nan";d=1}{print}' "G max_ms nan"
 # denormal one would make every rate inf and the JSON invalid)
 nonfinite "$l" '$1=="F"&&!d{$5="4.9e-324";d=1}{print}' "F dt denormal"
 nonfinite "$l" '$1=="F"&&!d{$5="0.49";d=1}{print}' "F dt below the header interval 0.5"
-[ $rc -eq 0 ] && echo "t5 PASS: nan / inf real tokens and live windows shorter than --interval refused with their line"
+# a line longer than the reader's buffer (no record writes one): refused at
+# its own number, not read in pieces that shift the numbers after it
+nonfinite "$l" '$1=="B"&&!d{$0=sprintf("%40000s","");d=1}{print}' "a 40000-byte blank line"
+nonfinite "$l" '$1=="H"&&!d{$0=$0 sprintf("%20000s","");d=1}{print}' "an H line padded past the buffer"
+[ $rc -eq 0 ] && echo "t5 PASS: nan / inf real tokens, live windows shorter than --interval and lines longer than the buffer refused with their line"
 # Korean only on a UTF-8 locale: otherwise English (ASCII only) and one warning
 lbad=0
 locale_case () {                # expect (ko|en), env assignments..., [-- args]

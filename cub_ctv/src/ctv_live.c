@@ -319,9 +319,16 @@ run_finish (LIVE_RUN * r)
     {
       int empty = r->record == NULL && view_record_frames () == 0;
 
-      if (view_record_close () != 0 && r->record != NULL)
+      if (view_record_close () != 0)
 	{
-	  die ("cannot write record %s", "기록 파일 %s 쓰기 실패", r->record);
+	  if (r->record != NULL)
+	    {
+	      die ("cannot write record %s", "기록 파일 %s 쓰기 실패", r->record);
+	    }
+	  /* the [r] record: its last write or close failed (a full disk, an
+	   * NFS or quota error reported at close) - said once, after the screen */
+	  warnf ("record %s may be incomplete: its last write failed", "기록 파일 %s 가 불완전할 수 있음: 마지막 쓰기 실패",
+		 r->recname);
 	}
       if (empty)
 	{

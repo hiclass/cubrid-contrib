@@ -11,14 +11,30 @@
  *     gone", exit 1 - the one way it ends by itself
  *   4 the server is killed and not reaped (a zombie: /proc/<pid> stays):
  *     the run ends the same
- *   5 another process takes the pid (its start time differs): the same */
+ *   5 another process takes the pid (its start time differs): the same
+ *   6 an [r] record whose close fails at the end (a full disk, an NFS or
+ *     quota error reported at close): said once, not dropped silently */
 #include "../src/ctv_live.c"
 #include <sys/wait.h>
 #include <sys/prctl.h>
 
 static double g_now = 1000.0;
 static const char *g_script;	/* 'T' table there, '-' away, 'X' the server ends */
-static int g_win, g_server, g_reused;
+static int g_win, g_server, g_reused, g_rec;
+
+int __real_view_record_active (void);
+int __real_view_record_close (void);
+int
+__wrap_view_record_active (void)
+{
+  return g_rec ? 1 : __real_view_record_active ();
+}
+
+int
+__wrap_view_record_close (void)
+{
+  return g_rec ? -1 : __real_view_record_close ();
+}
 
 int __real_proc_state_start (int pid, char *state, unsigned long long *start);
 int
@@ -190,7 +206,31 @@ main (void)
   /* 5: the pid taken by another process */
   rc = run ("TTRTT", out, sizeof (out));
   CHECK (rc == 1 && strstr (out, "target read failed (server gone?)") != NULL, "5: a reused pid: exit %d (want 1, server gone)", rc);
+
+  /* 6: the [r] record's close fails at the end of the run */
+  {
+    LIVE_RUN r;
+    int fd[2], save = dup (2);
+    ssize_t got;
+
+    memset (&r, 0, sizeof (r));
+    r.w = live_win_new (1, 160, 1, 1);
+    snprintf (r.recname, sizeof (r.recname), "4242_t32_20261207-101010.ctv");
+    CHECK (pipe (fd) == 0, "6: pipe");
+    dup2 (fd[1], 2);
+    g_rec = 1;
+    run_finish (&r);
+    g_rec = 0;
+    fflush (stderr);
+    dup2 (save, 2);
+    close (fd[1]);
+    got = read (fd[0], out, sizeof (out) - 1);
+    out[got > 0 ? got : 0] = '\0';
+    close (fd[0]);
+    CHECK (strstr (out, "record 4242_t32_20261207-101010.ctv may be incomplete: its last write failed") != NULL,
+	   "6: an [r] record that failed at close is not reported");
+  }
   printf ("t32 PASS: --trans -i shows a table away (restart) and goes on, from the start too; "
-	  "only a server that ends (also as a zombie, or its pid reused) ends the run\n");
+	  "only a server that ends (also as a zombie, or its pid reused) ends the run; an [r] record failing at close is said\n");
   return 0;
 }

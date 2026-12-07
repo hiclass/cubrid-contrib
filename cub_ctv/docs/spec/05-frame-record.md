@@ -51,7 +51,7 @@
 | `REC_SAMPLES_MAX` | 36010000 | 구간 샘플 수 상한 (= `--hz` 최대 10000 × (`--interval` 최대 3600 + 1초 여유)) |
 | `INTERVAL_MIN` / `INTERVAL_MAX` | 0.1 / 3600.0 s | 라이브 헤더의 `interval` 허용 범위 |
 | `REC_TOKENS_MAX` | 68 (`4 + THR_WAITERS_MAX`) | 프레임 줄 토큰 수 상한(가장 긴 줄: `Q head n slots…`) |
-| 줄 버퍼 | 16384 바이트 | 읽기 시 `fgets` 버퍼(헤더·프레임·색인 공통) |
+| 줄 버퍼 | 16384 바이트 | 읽기 시 `fgets` 버퍼(헤더·프레임·색인 공통). 이보다 긴 줄(`\n` 이 버퍼에 없고 EOF 도 아님)은 그 줄 번호로 bad — 기록은 그런 줄을 쓰지 않으며, 조각으로 읽으면 뒤의 줄 번호가 밀린다. 헤더 `H` 줄도 같다 |
 | 헤더 토큰 상한 | 16 | 헤더 토큰화 상한(정확히 13 이어야 함) |
 | `POOL_GROUPS_CAPPED` / `POOL_NO_MEMORY` / `POOL_CHAIN_LOOP` | −2 / −3 / −4 | `pool_truncated` 특수값 |
 
@@ -628,7 +628,7 @@ typedef struct { const char *tag; int min_tok, max_tok, mark;
 
 1. `REC_RD` 를 0 으로, `keyframe = 1`.
 2. 줄을 하나씩 읽으며(`rec_line++`):
-   1. 줄에 `\n` 이 없고 파일 끝이면(기록 중단으로 잘린 줄) 루프 종료.
+   1. 줄에 `\n` 이 없고 파일 끝이면(기록 중단으로 잘린 줄) 루프 종료. `\n` 이 없는데 파일 끝이 아니면(버퍼보다 긴 줄) `rec_bad`.
    2. 토큰화, 0개면 다음 줄.
    3. `spec = rec_line_of(tok, n)`. `spec == NULL`(모르는 태그·토큰 수 위반)이거나, `spec` 이 프레임 시작이 아닌데 프레임 밖이면 `rec_bad`.
    4. `spec->read(tok, n, &rd)`. `rd.done` 이면 0 반환.
@@ -686,7 +686,7 @@ die ("malformed record file at %s", "기록 파일 형식 오류: %s", where);
 ### 7.3 탐색 색인 (`view_replay_index`, `view_replay_goto`)
 
 `view_replay_index()` — 현재 위치(헤더 직후)부터 끝까지 훑어 완전한 프레임(`F`…`E`)마다 `rec_off`(F 줄의 파일 오프셋), `rec_lno`(F 줄 번호), `rec_kf`(키프레임 여부)를 기록하고 프레임 수를 반환, 파일 위치는 원래대로 되돌린다. 프레임 읽기와 **같은 토큰화와 같은 줄 규칙표**를 쓰되 `mark` 만 본다:
-1. 잘린 마지막 줄(`\n` 없음 + EOF)에서 멈춤.
+1. 잘린 마지막 줄(`\n` 없음 + EOF)에서 멈춤. `\n` 이 없는데 EOF 가 아니면(버퍼보다 긴 줄) 그 줄 번호로 `rec_bad`(프레임 읽기와 같음).
 2. `spec` 이 프레임 시작: 이미 열린 프레임이 있으면 그 줄 번호로 `rec_bad`. 아니면 `f_off = 줄 시작 오프셋`, `f_lno`, `f_kf = 1`.
 3. `spec` 이 키 표시: `f_kf = rec_key_value(tok)`(값이 0/1 이 아니면 bad).
 4. `spec` 이 프레임 끝이고 열린 프레임이 있으면 항목 추가(배열 256 에서 2배씩), 프레임 닫음.

@@ -1410,7 +1410,7 @@ blob 은 직전 `mem_read` 로 읽은 CS 배열 전체 이미지. 먼저 `os_blo
 
 ### 12.8 마무리 (`run_finish`)
 
-1. 기록 활성: `empty = record == NULL && frames == 0`. `view_record_close() != 0` 이고 `--record` 이면 die `cannot write record %s`. empty 면 `unlink(recname)`.
+1. 기록 활성: `empty = record == NULL && frames == 0`. `view_record_close() != 0` 이면 `--record` 는 die `cannot write record %s`, `[r]` 녹화는 경고 1줄 `record %s may be incomplete: its last write failed` / `기록 파일 %s 가 불완전할 수 있음: 마지막 쓰기 실패`(recname; 화면을 떠난 뒤라 보인다 — close 때 알려지는 디스크 가득·NFS·할당량 오류). empty 면 `unlink(recname)`.
 2. `live_footer = NULL`, `live_win_free`.
 
 ---

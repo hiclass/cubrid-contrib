@@ -596,7 +596,7 @@ view_replay_open (const char *path, VIEW_HDR * h)
     }
   rec_line = 2;
   memset (h, 0, sizeof (*h));
-  if (fgets (line, sizeof (line), rec_in) == NULL
+  if (fgets (line, sizeof (line), rec_in) == NULL || strchr (line, '\n') == NULL
       || rec_tokens (line, tok, 16) != 13 || strcmp (tok[0], "H") != 0)
     {
       rec_bad ();
@@ -1169,10 +1169,15 @@ view_replay_next (void)
       const REC_LINE *spec;
 
       rec_line++;
-      /* a line cut by an interrupted recording ends the record */
+      /* a line cut by an interrupted recording ends the record; one longer
+       * than the buffer (no record writes one) is damaged, at its number */
       if (strchr (line, '\n') == NULL && feof (rec_in))
 	{
 	  break;
+	}
+      if (strchr (line, '\n') == NULL)
+	{
+	  rec_bad ();
 	}
       n = rec_tokens (line, tok, REC_TOKENS_MAX);
       if (n == 0)
@@ -1226,6 +1231,11 @@ view_replay_index (void)
       if (strchr (line, '\n') == NULL && feof (rec_in))
 	{
 	  break;
+	}
+      if (strchr (line, '\n') == NULL)
+	{
+	  rec_line = lno;
+	  rec_bad ();		/* as the reader: longer than a record line */
 	}
       /* the same tokens and line table the frame reader uses */
       nt = rec_tokens (line, tok, REC_TOKENS_MAX);
