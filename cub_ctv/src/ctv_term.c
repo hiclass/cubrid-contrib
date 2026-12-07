@@ -374,16 +374,30 @@ live_stop_on_signals (void)
 static int screen_wanted = 0, keys_wanted = 0;	/* restored after fg */
 static int tstp_ours = 0;	/* SIGTSTP did not come ignored: ours to handle */
 
-/* Ctrl-Z: give the terminal back, then stop for real */
+static void on_cont (int sig);
+
+/* Ctrl-Z: give the terminal back, then stop for real - here, not after the
+ * handler, so that a stop the kernel discards (an orphaned process group:
+ * a session leader under ssh -t or docker exec) is seen: SIGCONT, blocked
+ * in the handler, is then not pending, and the terminal is taken back now */
 static void
 on_tstp (int sig)
 {
+  sigset_t u, p;
+
   (void) sig;
   screen_wanted = screen_active;
   keys_wanted = tty_raw;
   screen_restore ();
   signal (SIGTSTP, SIG_DFL);
   raise (SIGTSTP);
+  sigemptyset (&u);
+  sigaddset (&u, SIGTSTP);
+  sigprocmask (SIG_UNBLOCK, &u, NULL);	/* the stop happens here */
+  if (sigpending (&p) == 0 && !sigismember (&p, SIGCONT))
+    {
+      on_cont (SIGCONT);	/* not stopped: as after fg */
+    }
 }
 
 /* fg: take the terminal again; the next frame redraws it */

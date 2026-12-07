@@ -46,7 +46,9 @@ def fail(m):
     sys.exit(1)
 
 n = 0
-for c, r in ((80, 24), (80, 40), (100, 30), (120, 30), (200, 50), (60, 20)):
+# narrow ones too: a line counted as one row must not wrap (the session
+# count line, the "terminal too short" notice)
+for c, r in ((80, 24), (80, 40), (100, 30), (120, 30), (200, 50), (60, 20), (50, 24), (45, 24), (30, 24)):
     for lang in ("en", "ko"):
         fs = frames(c, r, lang)
         if not fs:
@@ -61,4 +63,4 @@ for c, r in ((80, 24), (80, 40), (100, 30), (120, 30), (200, 50), (60, 20)):
             if c >= 200 and not any(("guards" if lang == "en" else "보호 대상") in l for l in f):
                 fail("%dx%d %s: guards column missing" % (c, r, lang))
             n += 1
-print("t15 PASS: %d frames fit 6 terminal sizes (en/ko), none scrolls" % n)
+print("t15 PASS: %d frames fit 9 terminal sizes (en/ko, 30 to 200 columns), none scrolls" % n)

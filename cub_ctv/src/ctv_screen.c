@@ -626,7 +626,7 @@ print_sessions (int panel_rows)
   qsort (sess, (size_t) ns, sizeof (sess[0]), cmp_sess);
 
   {
-    char cnt[96], drop[sizeof (pad)];
+    char cnt[sizeof (pad)], drop[sizeof (pad)];
 
     snprintf (cnt, sizeof (cnt), M ("[sessions]  %d client transactions, %d active on a CS",
 				    "[세션]  클라이언트 트랜잭션 %d개, CS 활동 %d개"),
@@ -638,7 +638,13 @@ print_sessions (int panel_rows)
 					  "(목격 %d건 미보관: 활동 표 가득 참)"),
 		  view.st.act_dropped);
       }
-    /* the count line is one screen row: the note is cut to the width */
+    /* the count line is one screen row: cut to the width, the note first */
+    if (scr_cols > 0 && str_cols (cnt) > scr_cols)
+      {
+	dw_pad (pad, sizeof (pad), cnt, scr_cols);
+	snprintf (cnt, sizeof (cnt), "%s", pad);
+	drop[0] = '\0';
+      }
     if (drop[0] != '\0' && scr_cols > 0 && str_cols (cnt) + 2 + str_cols (drop) > scr_cols)
       {
 	int room = scr_cols - str_cols (cnt) - 2;
@@ -944,9 +950,13 @@ screen_summary (const CS_LAYOUT * lo, double dt, int hz,
       fwrite (top_buf, 1, cut, stdout);
       if (cut < top_len && !tiny)
 	{
-	  printf ("%s%s%s\n", clr (CLR_MUTED),
-		  M ("  ... (terminal too short: enlarge it for the rest)",
-		     "  ... (터미널이 작음: 늘리면 나머지 표시)"), clr (CLR_OFF));
+	  const char *more = M ("  ... (terminal too short: enlarge it for the rest)",
+				"  ... (터미널이 작음: 늘리면 나머지 표시)");
+	  char one[128];
+
+	  /* one screen row, as counted: cut to the width */
+	  dw_pad (one, sizeof (one), more, scr_cols > 0 && str_cols (more) > scr_cols ? scr_cols : str_cols (more));
+	  printf ("%s%s%s\n", clr (CLR_MUTED), one, clr (CLR_OFF));
 	  top++;
 	}
       free (top_buf);

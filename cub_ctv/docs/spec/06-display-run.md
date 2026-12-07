@@ -576,7 +576,7 @@ usage: cub_ctv [options] [<db-name> | <pid> | --pid N]
 | `on_signal(sig)` | `screen_restore()` → `_exit(128 + sig)` |
 | `on_stop(sig)` | `live_stop = sig` (라이브 루프가 다음 틱 판단에서, 대화형 재생이 키 대기에서 종료). `term_stop_requested()` = `live_stop != 0`, `term_stop_signal()` = 그 시그널 번호 |
 | `screen_leave_kept()` | `screen_restore()` 뒤 `screen_kept = 1`. 이후 그리는 요약 화면은 `screen_is_kept()` 가 참이라 맨 앞의 홈·지우기를 내지 않고 끝에 `\033[0m` 을 붙인다(§7.1). q·정지 시그널로 끝날 때 마지막 프레임을 주 화면에 남기는 데 쓴다 |
-| `on_tstp` (Ctrl-Z) | 현재 `screen_active`·`tty_raw` 를 `screen_wanted`·`keys_wanted` 에 기억 → `screen_restore()` → SIGTSTP 기본 동작으로 되돌리고 `raise(SIGTSTP)` |
+| `on_tstp` (Ctrl-Z) | 현재 `screen_active`·`tty_raw` 를 `screen_wanted`·`keys_wanted` 에 기억 → `screen_restore()` → SIGTSTP 기본 동작으로 되돌리고 `raise(SIGTSTP)` → 핸들러 안에서 SIGTSTP 를 풀어(`sigprocmask(SIG_UNBLOCK)`) 정지가 그 자리에서 일어나게 한다. 돌아온 뒤 SIGCONT 가 대기 중이 아니면(핸들러 마스크로 막혀 있으므로, 정지·재개가 있었다면 대기 중이다) 정지가 일어나지 않은 것 — 고아 프로세스 그룹(세션 리더로 실행: `ssh -t`, `docker exec -it`)에서 커널이 기본 동작 정지를 버린 경우 — 이므로 `on_cont(SIGCONT)` 를 그 자리에서 부른다 |
 | `on_cont` (fg) | `tstp_ours` 면 SIGTSTP 를 다시 `on_tstp` 로; `keys_wanted && !tty_raw` 면 `tty_raw_on()`; `screen_wanted && !screen_active` 면 `\033[?1049h\033[?25l` 쓰고 `screen_active = 1`; 두 wanted 를 0 으로(이후 단독 SIGCONT 는 무효과); `winch_key = winch_cols = winch_rows = 1` (다음 키 대기에서 KEY_RESIZE → 재그리기) |
 
 `term_stop_requested()` = `live_stop != 0`.
@@ -804,7 +804,7 @@ push 되는 값: 요약 화면이 그려질 때 `fig[0].severity >= 2 ? fig[0].i
    2. `rows > 0 && keep < 1` 이면 `keep = 1`, `tiny = 1` (아주 작은 터미널: 제목과 하단만).
    3. 스트림을 닫고 버퍼를 줄 단위로 본다. 줄마다 `r = line_rows(vis_cols(줄))` (줄바꿈되는 줄은 화면 줄 여러 개). `keep > 0 && top + r > keep` 이고 첫 줄이 아니면 그 줄 시작을 `cut` 으로 두고 멈춘다. 아니면 `top += r`. 끝까지 가면 `top` = 버퍼 전체의 화면 줄 수.
    4. `cut` 바이트만 stdout 에 쓴다.
-   5. 잘렸고(`cut < top_len`) `!tiny` 이면 MUTED `"  ... (terminal too short: enlarge it for the rest)"` / `"  ... (터미널이 작음: 늘리면 나머지 표시)"` OFF `"\n"` 을 쓰고 `top++`.
+   5. 잘렸고(`cut < top_len`) `!tiny` 이면 MUTED `"  ... (terminal too short: enlarge it for the rest)"` / `"  ... (터미널이 작음: 늘리면 나머지 표시)"`(화면 폭보다 넓으면 `dw_pad` 로 폭까지 잘라 한 행으로) OFF `"\n"` 을 쓰고 `top++`.
 5. 세션 패널(§7.7): `view.tran_avail && !tiny` 일 때만.
    - `panel = (스트림 없음 && rows > 0) ? -1 : rows > 0 ? rows - 1 - top - frows - 4 : LIVE_TRANS_ROWS`.
    - `panel > 24` 이면 24, `panel < 1` 이면 -1(개수 줄만).
@@ -924,7 +924,7 @@ push 되는 값: 요약 화면이 그려질 때 `fig[0].severity >= 2 ? fig[0].i
 2. 같은 (tran, cpid) 의 연속 구간이 한 세션(구간 중 슬롯이 다른 클라이언트에게 넘어가면 클라이언트마다 한 세션): `waits` = ACT_WAIT samples 합, `holds` = 그 밖 합, `first`, `n`. `view_identity_seen(tran, cpid)` 가 0 또는 3(슬롯의 현재 클라이언트)인 세션만 `strans[0..nst)` 에 tran 을 오름차순으로 기록(9단계 idle 계산용; 떠난 클라이언트의 세션은 현재 신원을 활동 있음으로 세지 않는다).
    - `SESS` = `{int tran, cpid, waits, holds; int first, n;}`. `first` 는 정렬된 인덱스 배열 `act_by_tran[]` 안의 시작 위치, `n` 은 그 세션의 항목 수 — 7단계 활동 줄이 `act_by_tran[first .. first+n)` 을 이 순서(= 구간 최초 목격 순)로 훑는 데 쓴다.
 3. 세션 정렬: waits 내림차순 → holds 내림차순 → tran 오름차순.
-4. 개수 줄: HEAD `[sessions]  %d client transactions, %d active on a CS` / `[세션]  클라이언트 트랜잭션 %d개, CS 활동 %d개` (`view.nident`, 세션 수). `act_dropped > 0` 이면 `"  "` + `(+%d sightings not kept: activity table full)` / `(목격 %d건 미보관: 활동 표 가득 참)` — 개수 줄과 합쳐 `scr_cols` 를 넘으면 이 메모를 `dw_pad(메모, max(scr_cols - str_cols(개수) - 2, 0))` 로 자른다(한 화면 줄). OFF `"\n"`.
+4. 개수 줄: HEAD `[sessions]  %d client transactions, %d active on a CS` / `[세션]  클라이언트 트랜잭션 %d개, CS 활동 %d개` (`view.nident`, 세션 수). 개수 줄은 늘 한 화면 행이다: 그 자체가 화면 폭보다 넓으면 폭까지 잘라 쓰고 미보관 표기는 붙이지 않는다. `act_dropped > 0` 이면 `"  "` + `(+%d sightings not kept: activity table full)` / `(목격 %d건 미보관: 활동 표 가득 참)` — 개수 줄과 합쳐 `scr_cols` 를 넘으면 이 메모를 `dw_pad(메모, max(scr_cols - str_cols(개수) - 2, 0))` 로 자른다(한 화면 줄). OFF `"\n"`.
 5. 세션 0개 또는 `panel_rows < 0` 이면 여기서 끝(남은 세션 줄 없음).
 6. 열 머리: HEAD + `"%5s %9s %s %s"` (`tran`, `pid`, `dw_pad(client/클라이언트, 14)`, `what it did in the window`/`이 구간에 한 일` — 채우지 않음) + OFF + `"\n"`.
 7. 정렬 순으로 최대 `panel_rows` 개:
