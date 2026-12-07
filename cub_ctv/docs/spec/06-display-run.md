@@ -918,18 +918,18 @@ push 되는 값: 요약 화면이 그려질 때 `fig[0].severity >= 2 ? fig[0].i
 ### 7.7 세션 패널 (`print_sessions(panel_rows)`)
 
 1. act 중 `tran >= 1` 인 것만 인덱스 목록 → (tran, cpid, act 위치) 오름차순 정렬.
-2. 같은 (tran, cpid) 의 연속 구간이 한 세션(구간 중 슬롯이 다른 클라이언트에게 넘어가면 클라이언트마다 한 세션): `waits` = ACT_WAIT samples 합, `holds` = 그 밖 합, `first`, `n`. `view_identity_seen(tran, cpid) == 0`(슬롯의 현재 클라이언트)인 세션만 `strans[0..nst)` 에 tran 을 오름차순으로 기록(9단계 idle 계산용; 떠난 클라이언트의 세션은 현재 신원을 활동 있음으로 세지 않는다).
+2. 같은 (tran, cpid) 의 연속 구간이 한 세션(구간 중 슬롯이 다른 클라이언트에게 넘어가면 클라이언트마다 한 세션): `waits` = ACT_WAIT samples 합, `holds` = 그 밖 합, `first`, `n`. `view_identity_seen(tran, cpid)` 가 0 또는 3(슬롯의 현재 클라이언트)인 세션만 `strans[0..nst)` 에 tran 을 오름차순으로 기록(9단계 idle 계산용; 떠난 클라이언트의 세션은 현재 신원을 활동 있음으로 세지 않는다).
    - `SESS` = `{int tran, cpid, waits, holds; int first, n;}`. `first` 는 정렬된 인덱스 배열 `act_by_tran[]` 안의 시작 위치, `n` 은 그 세션의 항목 수 — 7단계 활동 줄이 `act_by_tran[first .. first+n)` 을 이 순서(= 구간 최초 목격 순)로 훑는 데 쓴다.
 3. 세션 정렬: waits 내림차순 → holds 내림차순 → tran 오름차순.
 4. 개수 줄: HEAD `[sessions]  %d client transactions, %d active on a CS` / `[세션]  클라이언트 트랜잭션 %d개, CS 활동 %d개` (`view.nident`, 세션 수). `act_dropped > 0` 이면 `"  "` + `(+%d sightings not kept: activity table full)` / `(목격 %d건 미보관: 활동 표 가득 참)` — 개수 줄과 합쳐 `scr_cols` 를 넘으면 이 메모를 `dw_pad(메모, max(scr_cols - str_cols(개수) - 2, 0))` 로 자른다(한 화면 줄). OFF `"\n"`.
 5. 세션 0개 또는 `panel_rows < 0` 이면 여기서 끝(남은 세션 줄 없음).
 6. 열 머리: HEAD + `"%5s %9s %s %s"` (`tran`, `pid`, `dw_pad(client/클라이언트, 14)`, `what it did in the window`/`이 구간에 한 일` — 채우지 않음) + OFF + `"\n"`.
 7. 정렬 순으로 최대 `panel_rows` 개:
-   - `r = view_identity_seen(tran, cpid, &id)` (05 §5), `have = r >= 0`. r = 0 현재 클라이언트, 1 떠난 클라이언트(구간 시작 신원), 2 떠났고 신원 없음(`id` 는 cpid 만).
-   - 클라이언트 종류(`client_kind`): 입력 program 은 `r == 0 || r == 1` 일 때만, 그 밖은 `""`(→ `-`). program 에 `_cub_cas_` 가 있고 그것이 맨 앞이 아니며 바로 뒤 글자가 숫자이면 `"<앞부분>:cas<뒤부분>"` (예: `broker1_cub_cas_2` → `broker1:cas2`). 아니면 program, 빈 문자열이면 `-` (identity 없으면 `-`).
+   - `r = view_identity_seen(tran, cpid, &id)` (05 §5), `have = r >= 0`. r = 0 현재 클라이언트, 1 떠난 클라이언트(구간 시작 신원), 2 떠났고 신원 없음(`id` 는 cpid 만), 3 구간 중 사용자가 바뀐 현재 클라이언트(`id` 는 현재 신원).
+   - 클라이언트 종류(`client_kind`): 입력 program 은 `r == 0 || r == 1 || r == 3` 일 때만, 그 밖은 `""`(→ `-`). program 에 `_cub_cas_` 가 있고 그것이 맨 앞이 아니며 바로 뒤 글자가 숫자이면 `"<앞부분>:cas<뒤부분>"` (예: `broker1_cub_cas_2` → `broker1:cas2`). 아니면 program, 빈 문자열이면 `-` (identity 없으면 `-`).
      - 정확한 규칙: `p = strstr(program, "_cub_cas_")` — **첫 번째** 출현. 조건 `p != NULL && p > program && isdigit(p[9])`. 결과 `snprintf(buf, 72, "%.*s:cas%s", (int)(p - program), program, p + 9)` — 뒤부분은 `p + 9` 부터 **문자열 끝까지 전부**(숫자만이 아님; `b_cub_cas_3x_cub_cas_4` → `b:cas3x_cub_cas_4`). 버퍼는 `IDENT_LEN + 8` = 72 B.
      - 아니면 `snprintf(buf, 72, "%s", program[0] ? program : "-")`. identity 가 없으면 `client_kind("")` 를 불러 `-`.
-   - 활동 줄(`char line[512]`, `o = 0`, `line[0] = 0`): `r == 1 || r == 2` 이면 먼저 `buf_cat(line, 512, &o, "%s", M("(disconnected) ", "(접속 종료) "))`. 이어서 `k = first .. first+n−1` 을 `o + 2 < 512` 인 동안 돌며 매번
+   - 활동 줄(`char line[512]`, `o = 0`, `line[0] = 0`): `r == 1 || r == 2` 이면 먼저 `buf_cat(line, 512, &o, "%s", M("(disconnected) ", "(접속 종료) "))`, `r == 3` 이면 `view_identity_was` 로 `M("(user was %s) ", "(이전 사용자 %s) ")`(구간 시작 사용자: 이 구간의 활동은 둘 중 누구의 것일 수 있다). 이어서 `k = first .. first+n−1` 을 `o + 2 < 512` 인 동안 돌며 매번
      1. `buf_cat(line, 512, &o, "%s", k > first ? ", " : "")`,
      2. `buf_cat(line, 512, &o, M(…), view.rows[a->cs].name, a->samples)` — 서식 `waits %s (%d samples)` / `%s 대기 (%d샘플)`(ACT_WAIT) 또는 `holds %s (%d samples)` / `%s 보유 (%d샘플)`(그 밖),
      3. `o + 1 >= 512` 이면 중단.
@@ -959,7 +959,7 @@ footer = `live_footer != NULL ? live_footer : "[q] quit"` / `"[q] 종료"`. `clr
 | `state_str(rwlock)` (ctv_cs.c) | `> 0` → `"%d readers"`, `< 0` → `"1 writer"`, 0 → `"none"` |
 | `chain_of(wq, seen_cs, widx, tran, cpid)` | `seen_cs >= 0` 이면 `view_seen_chain(seen_cs)` (구간 중 처음 목격 체인), 아니면 `view_waiters(wq)` (현재 큐). 각 홉의 tran = `view_tran_of(slot)` (-1 = 모름), `cpid != NULL` 이면 각 홉의 클라이언트 pid = `view_tran_cpid_of(slot)` (-1 = 모름; JSON 은 `NULL`) |
 | `chain_count(nw, waitw, seen)` | `!seen && waitw >= nw` → `"[%d of %u waiting]"`, 아니면 `"[%d seen]"` |
-| `tran_text(tran, cpid, style)` 공통 | `r = tran >= 1 ? view_identity_seen(tran, cpid, &id) : -1` (05 §5). identity 있음 = r 0/1. `gone` = r 1/2 이면 `", disconnected"` / `", 접속 종료"`, 아니면 `""` |
+| `tran_text(tran, cpid, style)` 공통 | `r = tran >= 1 ? view_identity_seen(tran, cpid, &id) : -1` (05 §5). identity 있음 = r 0/1/3. `gone` = r 1/2 이면 `", disconnected"` / `", 접속 종료"`, r 3 이면 `M(", user was %s", ", 이전 사용자 %s")`(구간 시작 사용자, `view_identity_was`), 아니면 `""` |
 | `tran_text(tran, cpid, SHORT)` | r == 2 → `" pid %d%s"` (cpid, gone); identity 있으면 `" %s %s%s"` (user, program, gone); 없으면 tran == 0 이면 `" system"`, 아니면 `""` |
 | `tran_text(tran, cpid, LABEL)` | tran == 0 → `engine (system tran 0)` / `엔진 (system tran 0)`; r == 2 → `tran %d (pid %d%s)`; identity 있음 → `tran %d (%s pid %d%s)` (tran, program, cpid, gone); tran > 0 → `tran %d`; 그 밖 → `-`. **M 쌍은 `engine …`/`엔진 …` 와 `gone` 뿐**이고 나머지 틀(`tran %d (…)`, `tran %d`, `-`)은 언어 공통. SHORT 형의 `" system"`, `" pid %d"` 도 언어 공통 |
 
@@ -983,7 +983,7 @@ footer = `live_footer != NULL ? live_footer : "[q] quit"` / `"[q] 종료"`. `clr
 
 입력: tran_index, cpid(목격 당시 클라이언트 pid, −1 모름), owner_tid, wq, seen_cs, waitw. 출력 세 문자열(각 `TAG_LEN`): `one`(한 줄형), `l1`(owner 연속행), `l2`(wq 연속행). `thr = view_slot_of_tid(owner_tid)`.
 
-1. `r = tran_index >= 1 ? view_identity_seen(tran_index, cpid, &id, &trid) : -1`. r 0/1 이면 `have_id`(1 = 슬롯을 떠난 클라이언트의 구간 시작 신원).
+1. `r = tran_index >= 1 ? view_identity_seen(tran_index, cpid, &id, &trid) : -1`. r 0/1/3 이면 `have_id`(1 = 슬롯을 떠난 클라이언트의 구간 시작 신원, 3 = 현재 신원이고 구간 중 사용자가 바뀜).
 2. 소유자 머리:
 
 | 조건 | one | l1 |
@@ -996,7 +996,7 @@ footer = `live_footer != NULL ? live_footer : "[q] quit"` / `"[q] 종료"`. `clr
 
 comm = `thr >= 0` 일 때 `view_os_of(thr)->comm` (없거나 빈 문자열이면 생략).
 
-3. one 에 머리가 있으면: `thr >= 0` → one `" thr=%d"`, l1 `"  thr=%d"` (THR_INDEX); `r == 0 && view.has_trid` → one `" trid=%d"`, l1 `"  trid=%d"`(떠난 클라이언트는 trid 생략); `r == 1 || r == 2` → one `" disconnected"` / `" 접속 종료"`, l1 `"  disconnected"` / `"  접속 종료"`; one 에 `"]"`.
+3. one 에 머리가 있으면: `thr >= 0` → one `" thr=%d"`, l1 `"  thr=%d"` (THR_INDEX); `(r == 0 || r == 3) && view.has_trid` → one `" trid=%d"`, l1 `"  trid=%d"`(떠난 클라이언트는 trid 생략); `r == 1 || r == 2` → one `" disconnected"` / `" 접속 종료"`, l1 `"  disconnected"` / `"  접속 종료"`; `r == 3` → one `M(" user was %s", " 이전 사용자 %s")`, l1 `M("  user was %s", "  이전 사용자 %s")`(`view_identity_was` 의 user); one 에 `"]"`.
 4. 체인 `nw = chain_of(wq, seen_cs, widx, wtran, wcpid)`. 홉 i 마다:
    - h1 = `"%s thr=%d"` (i == 0 → `"  {wq:"`, 아니면 `","`), h2 = `"%sthr=%d"` (i == 0 → `"wq     "` (wq + 공백 5), 아니면 `" -> "`). **`%d` 는 `THR_INDEX(widx[i])` = 칸 + 1** 이다(소유자 `thr=` 와 같은 표시 번호). §8.6 세로 레코드의 `" thr %d"` 와 JSON `wq[].thr` 도 모두 `THR_INDEX` 이며, 원시 칸 번호를 화면에 내는 곳은 없다. 버퍼: h1 64 B, h2 256 B, SHORT 문자열 160 B(`snprintf` 절단).
    - 홉 tran t >= 0 이면 h1 에 `"(tran %d)"`, h2 에 `"(tran %d%s)"` (`tran_text(t, wcpid[i], SHORT)` — 슬롯을 떠난 클라이언트면 `, disconnected`/`, 접속 종료` 또는 `pid N`).

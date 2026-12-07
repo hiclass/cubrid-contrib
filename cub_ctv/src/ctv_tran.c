@@ -897,7 +897,7 @@ tran_identity_mem (int tran_index, TRAN_IDENT * id, int32_t * trid)
 /* per-slot identity cache: per window the trid from its own gather and the
  * CLIENTIDS run in one gather, strings re-decoded only when trid or the CLIENTIDS bytes changed or the
  * entry aged out.  A new client in a slot starts a new transaction (a new
- * trid); heap strings that change in place keep at most TTL windows. */
+ * trid); a slot with a string in the heap is decoded every window (span_heap). */
 #define IDENT_CACHE_TTL 3
 
 typedef struct
@@ -915,6 +915,28 @@ static int ident_cache_n = 0;
 static int span_lo = 0, span_len = 0;	/* the CLIENTIDS run of a TDES */
 static int32_t *span_trid = NULL;	/* trid of each slot, this window */
 static unsigned char *span_trid_ok = NULL;
+
+/* a string kept in the heap (old ABI always, new ABI past the local buffer)
+ * can change in place with its pointer and length: the bytes do not show it
+ * (a CAS that stays connected logs the next client in as another user) */
+static int
+span_heap (const unsigned char *img)
+{
+  int k;
+
+  if (tran_geom.cid_stride == COW_STRIDE)
+    {
+      return 1;
+    }
+  for (k = 0; k < CLIENTIDS_NSTR; k++)
+    {
+      if (rd_u64 (img, (size_t) k * SSO_STRIDE + 8) > SSO_LOCAL_MAX)
+	{
+	  return 1;
+	}
+    }
+  return 0;
+}
 
 static int
 ident_cache_setup (void)
@@ -1092,7 +1114,7 @@ tran_identity_cached (int tran_index, TRAN_IDENT * id, int32_t * trid)
   memcpy (key + 4, img, (size_t) span_len);
   keyn = 4 + (size_t) span_len;
   if (c->tdes == tdes && c->key != NULL && c->age < IDENT_CACHE_TTL
-      && memcmp (c->key, key, keyn) == 0)
+      && memcmp (c->key, key, keyn) == 0 && !span_heap (img))
     {
       c->age++;
     }

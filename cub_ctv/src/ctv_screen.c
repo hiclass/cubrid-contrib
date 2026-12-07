@@ -586,7 +586,9 @@ print_sessions (int panel_rows)
 	TRAN_IDENT cur;
 
 	/* the slot's current client counts as active (ascending tran order) */
-	if (view_identity_seen (sp->tran, sp->cpid, &cur, NULL) == 0)
+	int cr = view_identity_seen (sp->tran, sp->cpid, &cur, NULL);
+
+	if (cr == 0 || cr == 3)
 	  {
 	    strans[nst++] = sp->tran;
 	  }
@@ -634,13 +636,23 @@ print_sessions (int panel_rows)
       int r = view_identity_seen (sp->tran, sp->cpid, &id, NULL);
       int have = r >= 0;
 
-      client_kind (r == 0 || r == 1 ? id.program : "", kind, sizeof (kind));
+      client_kind (r == 0 || r == 1 || r == 3 ? id.program : "", kind, sizeof (kind));
 
       line[0] = '\0';
       if (r == 1 || r == 2)
 	{
 	  /* the client that did this has left the slot since */
 	  buf_cat (line, sizeof (line), &o, "%s", M ("(disconnected) ", "(접속 종료) "));
+	}
+      else if (r == 3)
+	{
+	  TRAN_IDENT was;
+
+	  /* its user changed in the window: either did this */
+	  if (view_identity_was (sp->tran, sp->cpid, &was) == 0)
+	    {
+	      buf_cat (line, sizeof (line), &o, M ("(user was %s) ", "(이전 사용자 %s) "), was.user);
+	    }
 	}
       for (k = sp->first; k < sp->first + sp->n && o + 2 < sizeof (line); k++)
 	{

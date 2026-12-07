@@ -797,6 +797,7 @@ const OS_THR *view_os_at (int slot, int cs);
 const char *resume_name (int v);
 int view_identity (int tran_index, TRAN_IDENT * id, int32_t * trid);
 int view_identity_seen (int tran, int cpid, TRAN_IDENT * id, int32_t * trid);
+int view_identity_was (int tran, int cpid, TRAN_IDENT * was);
 int view_slot_of_tid (uint64_t tid);
 int view_tran_cpid_of (int slot);
 int view_tran_of (int slot);

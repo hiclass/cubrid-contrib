@@ -237,18 +237,28 @@ view_add_gone (int idx, int32_t trid, const TRAN_IDENT * id)
   view.ngone++;
 }
 
-/* a client seen as (tran, cpid) that no longer holds the slot: keep its
+static int
+ident_same (const TRAN_IDENT * a, const TRAN_IDENT * b)
+{
+  return strcmp (a->info, b->info) == 0 && strcmp (a->user, b->user) == 0
+    && strcmp (a->program, b->program) == 0 && strcmp (a->login, b->login) == 0
+    && strcmp (a->host, b->host) == 0 && strcmp (a->ip, b->ip) == 0;
+}
+
+/* a client seen as (tran, cpid) that no longer holds the slot, or still
+ * holds it as another user (a CAS logs its next client in place): keep its
  * identity from the window start, once */
 static void
 gone_note (int tran, int cpid)
 {
   TRAN_IDENT id;
-  int k;
+  int k, here;
 
-  if (tran < 1 || cpid < 0 || (view_identity (tran, &id, NULL) == 0 && id.cpid == cpid))
+  if (tran < 1 || cpid < 0)
     {
       return;
     }
+  here = view_identity (tran, &id, NULL) == 0 && id.cpid == cpid;
   for (k = 0; k < view.ngone; k++)
     {
       if (view.gone[k].idx == tran && view.gone[k].id.cpid == cpid)
@@ -260,7 +270,10 @@ gone_note (int tran, int cpid)
     {
       if (prev_ident[k].idx == tran && prev_ident[k].id.cpid == cpid)
 	{
-	  view_add_gone (tran, prev_ident[k].trid, &prev_ident[k].id);
+	  if (!here || !ident_same (&prev_ident[k].id, &id))
+	    {
+	      view_add_gone (tran, prev_ident[k].trid, &prev_ident[k].id);
+	    }
 	  return;
 	}
     }
@@ -598,7 +611,8 @@ view_identity (int tran_index, TRAN_IDENT * id, int32_t * trid)
 /* the identity to show for a client seen as (tran, cpid): 0 the slot's
  * current client (or cpid not known), 1 a client that has left the slot
  * (identity from the window start), 2 left and not identified (only the
- * pid in id->cpid), -1 none */
+ * pid in id->cpid), 3 the current client whose user changed in the window
+ * (view_identity_was gives the window start's), -1 none */
 int
 view_identity_seen (int tran, int cpid, TRAN_IDENT * id, int32_t * trid)
 {
@@ -606,7 +620,9 @@ view_identity_seen (int tran, int cpid, TRAN_IDENT * id, int32_t * trid)
 
   if (view_identity (tran, id, trid) == 0 && (cpid < 0 || id->cpid == cpid))
     {
-      return 0;
+      TRAN_IDENT was;
+
+      return cpid >= 0 && view_identity_was (tran, cpid, &was) == 0 ? 3 : 0;
     }
   if (tran < 1 || cpid < 0)
     {
@@ -627,6 +643,24 @@ view_identity_seen (int tran, int cpid, TRAN_IDENT * id, int32_t * trid)
   memset (id, 0, sizeof (*id));
   id->cpid = cpid;
   return 2;
+}
+
+/* the identity of (tran, cpid) at the window start, kept because the
+ * client left the slot or changed its user in the window: 0, or -1 */
+int
+view_identity_was (int tran, int cpid, TRAN_IDENT * was)
+{
+  int k;
+
+  for (k = 0; k < view.ngone; k++)
+    {
+      if (view.gone[k].idx == tran && view.gone[k].id.cpid == cpid)
+	{
+	  *was = view.gone[k].id;
+	  return 0;
+	}
+    }
+  return -1;
 }
 
 int

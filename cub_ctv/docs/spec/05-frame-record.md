@@ -77,7 +77,7 @@
 | `ntran` | `int` | 트랜잭션 디스크립터 수(가용 아니면 0) | 같음 · `F` tok8 |
 | `ident` | `VIEW_IDENT *` | 신원 배열, `idx` 오름차순(이진 탐색 전제). 힙, 용량 64 에서 2배씩 증가 | `view_add_ident` · `I` + 키프레임 병합 |
 | `nident`, `ident_cap` | `int` | 개수, 용량 | 같음 |
-| `gone` | `VIEW_IDENT *` | 구간에 목격됐으나 프레임 순간에는 그 슬롯을 떠난 클라이언트(`idx` = tran, `id.cpid` = 목격 pid). 직전 캡처의 신원 그대로. 순서 = 발견 순(정렬 없음). 힙, 용량 16 에서 2배씩 | `view_capture_gone`(§4.1a) · `J` |
+| `gone` | `VIEW_IDENT *` | 구간에 목격됐으나 프레임 순간에는 그 슬롯을 떠난 클라이언트, 또는 같은 pid 로 남았지만 사용자가 바뀐 클라이언트(`idx` = tran, `id.cpid` = 목격 pid). 직전 캡처의 신원 그대로. 순서 = 발견 순(정렬 없음). 힙, 용량 16 에서 2배씩 | `view_capture_gone`(§4.1a) · `J` |
 | `ngone`, `gone_cap` | `int` | 개수, 용량 | 같음. `view_capture_trans`·`rd_F` 가 `ngone = 0` |
 | `tid[VIEW_MAX_TIDS]`, `tid_slot[]`, `ntid` | `uint64_t`, `int` | 소유자 스레드 id(pthread_t) → 칸(모르면 −1) | `view_add_tid` · `T` |
 | `chain[VIEW_MAX_CHAINS]`, `nchain` | `VIEW_CHAIN` | 현재 대기 큐 머리별 체인 | `view_add_chain` · `Q` |
@@ -286,7 +286,7 @@
 
 1. `ngone = 0`.
 2. 차례로 `gone_note(tran, cpid)`: `st.act[0..nact)` 의 `(tran, cpid)`, CS `i < count` 의 `(seen_tran[i], seen_cpid[i])`, `k < nslot` 의 `(slot_tran[k], slot_cpid[k])`.
-3. `gone_note(tran, cpid)`: `tran < 1`, `cpid < 0`, 또는 `view_identity(tran)` 가 있고 그 `id.cpid == cpid`(현재 클라이언트)면 무시. `gone` 에 같은 `(idx, id.cpid)` 가 이미 있으면 무시. `prev_ident` 에서 `idx == tran && id.cpid == cpid` 인 첫 항목이 있으면 `view_add_gone(tran, trid, &id)`. 없으면 아무것도 남기지 않는다(렌더러는 pid 만 보임, `view_identity_seen` 2).
+3. `gone_note(tran, cpid)`: `tran < 1` 또는 `cpid < 0` 이면 무시. `here` = `view_identity(tran)` 가 있고 그 `id.cpid == cpid`(현재 클라이언트). `gone` 에 같은 `(idx, id.cpid)` 가 이미 있으면 무시. `prev_ident` 에서 `idx == tran && id.cpid == cpid` 인 첫 항목이 있으면, `!here` 이거나 여섯 문자열 중 하나라도 현재 신원과 다를 때(`ident_same`: 같은 슬롯·같은 pid 에서 사용자가 바뀜 — 연결을 유지한 CAS 가 다음 클라이언트를 다른 사용자로 받음) `view_add_gone(tran, trid, &id)`. 없으면 아무것도 남기지 않는다(렌더러는 pid 만 보임, `view_identity_seen` 2).
 4. 끝으로 이번 `view.ident` 를 `prev_ident` 로 복사(`prev_n = nident`; 용량은 `nident` 로 `realloc`, 실패하면 `prev_n = 0` 후 반환) — 다음 구간의 시작 신원.
 
 `view_add_gone(idx, trid, id)`: `ngone == gone_cap` 이면 용량 `gone_cap ? 2*gone_cap : 16` 으로 `realloc`(실패 시 "out of memory" 로 종료), 끝에 추가. 재생은 `J` 줄이 부른다.
@@ -363,7 +363,8 @@
 | `view_os_at(slot, cs)` | `slot`·`cs` 가 모두 같은 항목 포인터, 없으면 `NULL`. **상태 조회용**(그 CS 를 쥔 동안의 D/R/틱). 판독이 0 개인 항목(`samples == 0`)도 돌려준다 — 판독 수를 보이는 것은 부르는 쪽 몫 |
 | `resume_name(v)` | 코드 → 대기 사유 이름(언어 `use_ko` 반영): 3 page latch/페이지 래치, 5 job queue/작업 큐, 7·9·11 critical section/크리티컬 섹션, 13 connection queue/접속 큐, 15 class repr/클래스 표현, 17 lock/락, 19 log writer/로그 writer, 21 free buffer/빈 버퍼, 23 DWB queue/DWB 큐, 25 sleep/sleep, 26 concurrency slot/동시성 슬롯, 그 외 `""` |
 | `view_identity(tran, &id, &trid)` | `nident == 0` 이면 −1. `view.ident` 를 `idx` 로 이진 탐색(비교는 뺄셈 없이 `<`/`>`: 재생 값은 임의 int). 찾으면 `*id` 복사, `trid != NULL` 이면 `*trid`, 0 반환. 없으면 −1. **전제: `ident` 는 `idx` 오름차순** |
-| `view_identity_seen(tran, cpid, &id, &trid)` | (tran, cpid) 로 목격된 클라이언트에 보일 신원. `view_identity(tran)` 가 있고 `cpid < 0 \|\| id.cpid == cpid` 면 0(현재 클라이언트, 또는 pid 모름). 아니면 `tran < 1 \|\| cpid < 0` 이면 −1(없음). `gone` 에서 `idx == tran && id.cpid == cpid` 를 찾으면 그 신원·trid 로 1(떠난 클라이언트). 없으면 `*id` 를 0 으로 채우고 `id->cpid = cpid` 로 2(떠났고 신원 없음, pid 만). 2 일 때 `trid` 는 쓰지 않는다 |
+| `view_identity_seen(tran, cpid, &id, &trid)` | (tran, cpid) 로 목격된 클라이언트에 보일 신원. `view_identity(tran)` 가 있고 `cpid < 0 \|\| id.cpid == cpid` 면 0(현재 클라이언트, 또는 pid 모름). 아니면 `tran < 1 \|\| cpid < 0` 이면 −1(없음). 단 현재 클라이언트이면서 `gone` 에 같은 `(idx, cpid)` 가 있으면 3(구간 중 사용자가 바뀐 현재 클라이언트: `*id` 는 현재 신원, 구간 시작 신원은 `view_identity_was`). `gone` 에서 `idx == tran && id.cpid == cpid` 를 찾으면 그 신원·trid 로 1(떠난 클라이언트). 없으면 `*id` 를 0 으로 채우고 `id->cpid = cpid` 로 2(떠났고 신원 없음, pid 만). 2 일 때 `trid` 는 쓰지 않는다 |
+| `view_identity_was(tran, cpid, &was)` | `gone` 에서 `idx == tran && id.cpid == cpid` 인 첫 항목의 신원(구간 시작 신원)을 `*was` 에 넣고 0, 없으면 −1 |
 | `view_slot_of_tid(tid)` | `tid != 0` 이고 `view.tid[k] == tid` 인 첫 `k` 의 `tid_slot[k]`, 없으면 −1 |
 | `view_tran_of(slot)` | `view.slot[k] == slot` 인 첫 `k` 의 `slot_tran[k]`, 없으면 −1 |
 | `view_tran_cpid_of(slot)` | 같은 `k` 의 `slot_cpid[k]`, 없으면 −1 |
@@ -542,7 +543,7 @@ F … (프레임 2) …
 쓰기: `fprintf(f, "I %d %d %d", idx, trid, cpid)` + `rec_str` × 6 (info, user, program, login, host, ip; 각자 앞 공백) + `fputc('\n')`.
 읽기: 이 프레임에서 이미 읽은 마지막 `I` 의 idx 보다 tok1 이 **엄격히 커야** 한다(아니면 bad). `TRAN_IDENT` 를 0 으로 채우고 cpid, 6 문자열(각 64 B)을 넣어 `view_add_ident(idx, trid, &id)`.
 
-#### `J` — 슬롯을 떠난 클라이언트 (10/10)
+#### `J` — 슬롯을 떠났거나 사용자가 바뀐 클라이언트 (10/10)
 토큰은 `I` 와 같다(`rec_ident_line(f, tag, v)` 가 태그만 바꿔 씀): `J idx trid cpid info user program login host ip`. 쓰기: `rec_idents`(`K`/`I`/`X`) 직후 `view.gone[0..ngone)` 순으로 — 키프레임과 무관하게 매 프레임 그 프레임의 전부. 읽기(`rd_J`): `TRAN_IDENT` 를 0 으로 채우고 cpid, 6 문자열을 넣어 `view_add_gone(idx, trid, &id)`. 순서·범위·중복 검증 없음. 신원 병합(§7.2)에 참여하지 않는다.
 
 #### `X` — 사라진 신원 (2/2)

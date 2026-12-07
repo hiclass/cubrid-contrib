@@ -95,14 +95,21 @@ const char *detail_filter = NULL;	/* --detail NAME|IX, NULL = all */
 
 /* one transaction seen with client pid cpid as text: SHORT " user program"
  * / " system" (after a "tran N"), LABEL "tran N (program pid P)" / "engine
- * (system tran 0)"; a client that has left the slot is marked */
+ * (system tran 0)"; a client that has left the slot, or whose user changed
+ * in the window, is marked */
 char *
 tran_text (int tran, int cpid, int style, char *buf, size_t n)
 {
-  TRAN_IDENT id;
+  TRAN_IDENT id, was;
   int r = tran >= 1 ? view_identity_seen (tran, cpid, &id, NULL) : -1;
-  int have = r == 0 || r == 1;
-  const char *gone = r == 1 || r == 2 ? M (", disconnected", ", 접속 종료") : "";
+  int have = r == 0 || r == 1 || r == 3;
+  char gone[IDENT_LEN + 32];
+
+  snprintf (gone, sizeof (gone), "%s", r == 1 || r == 2 ? M (", disconnected", ", 접속 종료") : "");
+  if (r == 3 && view_identity_was (tran, cpid, &was) == 0)
+    {
+      snprintf (gone, sizeof (gone), M (", user was %s", ", 이전 사용자 %s"), was.user);
+    }
 
   if (style == TRAN_TEXT_SHORT)
     {
@@ -205,7 +212,7 @@ owner_block (int tran_index, int cpid, uint64_t owner_tid, uint64_t wq, int seen
 
   one[0] = l1[0] = l2[0] = '\0';
   r = tran_index >= 1 ? view_identity_seen (tran_index, cpid, &id, &trid) : -1;
-  if (r == 0 || r == 1)
+  if (r == 0 || r == 1 || r == 3)
     {
       have_id = 1;
     }
@@ -243,7 +250,7 @@ owner_block (int tran_index, int cpid, uint64_t owner_tid, uint64_t wq, int seen
 	  buf_cat (one, onen, &o, " thr=%d", THR_INDEX (thr));
 	  buf_cat (l1, l1n, &a, "  thr=%d", THR_INDEX (thr));
 	}
-      if (r == 0 && view.has_trid)
+      if ((r == 0 || r == 3) && view.has_trid)
 	{
 	  buf_cat (one, onen, &o, " trid=%d", trid);
 	  buf_cat (l1, l1n, &a, "  trid=%d", trid);
@@ -252,6 +259,16 @@ owner_block (int tran_index, int cpid, uint64_t owner_tid, uint64_t wq, int seen
 	{
 	  buf_cat (one, onen, &o, "%s", M (" disconnected", " 접속 종료"));
 	  buf_cat (l1, l1n, &a, "  %s", M ("disconnected", "접속 종료"));
+	}
+      else if (r == 3)
+	{
+	  TRAN_IDENT was;
+
+	  if (view_identity_was (tran_index, cpid, &was) == 0)
+	    {
+	      buf_cat (one, onen, &o, M (" user was %s", " 이전 사용자 %s"), was.user);
+	      buf_cat (l1, l1n, &a, M ("  user was %s", "  이전 사용자 %s"), was.user);
+	    }
 	}
       buf_cat (one, onen, &o, "]");
     }
