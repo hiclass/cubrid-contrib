@@ -897,7 +897,7 @@ tran_identity_mem (int tran_index, TRAN_IDENT * id, int32_t * trid)
 /* per-slot identity cache: per window the trid from its own gather and the
  * CLIENTIDS run in one gather, strings re-decoded only when trid or the CLIENTIDS bytes changed or the
  * entry aged out.  A new client in a slot starts a new transaction (a new
- * trid); a slot with a string in the heap is decoded every window (span_heap). */
+ * trid); a db user string in the heap is read again every window (user_moved). */
 #define IDENT_CACHE_TTL 3
 
 typedef struct
@@ -916,26 +916,24 @@ static int span_lo = 0, span_len = 0;	/* the CLIENTIDS run of a TDES */
 static int32_t *span_trid = NULL;	/* trid of each slot, this window */
 static unsigned char *span_trid_ok = NULL;
 
-/* a string kept in the heap (old ABI always, new ABI past the local buffer)
- * can change in place with its pointer and length: the bytes do not show it
- * (a CAS that stays connected logs the next client in as another user) */
+/* the db user of a live transaction is the one client string the engine
+ * changes in place (clientids::set_user: a CAS that stays connected logs
+ * the next client in as another user); kept in the heap (old ABI always,
+ * new ABI past the local buffer) it can change with its pointer and length,
+ * which the bytes do not show: read again, 1 when it is not the cached one */
 static int
-span_heap (const unsigned char *img)
+user_moved (const IDENT_CACHE * c, const unsigned char *img, uint64_t tdes)
 {
-  int k;
+  SPAN sp = { img, tdes + (uint64_t) span_lo, (size_t) span_len };
+  char now[IDENT_LEN];
+  int stride = tran_geom.cid_stride;
 
-  if (tran_geom.cid_stride == COW_STRIDE)
+  if (c->rc != 0 || (stride != COW_STRIDE && rd_u64 (img, (size_t) SSO_STRIDE + 8) <= SSO_LOCAL_MAX))
     {
-      return 1;
+      return 0;			/* in the bytes compared, or nothing decoded to compare */
     }
-  for (k = 0; k < CLIENTIDS_NSTR; k++)
-    {
-      if (rd_u64 (img, (size_t) k * SSO_STRIDE + 8) > SSO_LOCAL_MAX)
-	{
-	  return 1;
-	}
-    }
-  return 0;
+  return read_std_string (&sp, tdes + (uint64_t) span_lo + (uint64_t) stride, stride, now, sizeof (now)) != 0
+    || strcmp (now, c->id.user) != 0;
 }
 
 static int
@@ -1114,7 +1112,7 @@ tran_identity_cached (int tran_index, TRAN_IDENT * id, int32_t * trid)
   memcpy (key + 4, img, (size_t) span_len);
   keyn = 4 + (size_t) span_len;
   if (c->tdes == tdes && c->key != NULL && c->age < IDENT_CACHE_TTL
-      && memcmp (c->key, key, keyn) == 0 && !span_heap (img))
+      && memcmp (c->key, key, keyn) == 0 && !user_moved (c, img, tdes))
     {
       c->age++;
     }
