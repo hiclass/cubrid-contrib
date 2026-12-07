@@ -13,7 +13,12 @@
  *     the run ends the same
  *   5 another process takes the pid (its start time differs): the same
  *   6 an [r] record whose close fails at the end (a full disk, an NFS or
- *     quota error reported at close): said once, not dropped silently */
+ *     quota error reported at close): said once, not dropped silently
+ *   7 the server's memory grows by 64MB (its stat line changes in other
+ *     fields): the run goes on - only the start time tells a new process;
+ *     and proc_state_start gives field 22 of /proc/<pid>/stat, read here
+ *     independently, unchanged by such a growth */
+#include <sys/mman.h>
 #include "../src/ctv_live.c"
 #include <sys/wait.h>
 #include <sys/prctl.h>
@@ -86,6 +91,11 @@ __wrap_view_capture_trans (double dt)
     {
       g_reused = 1;
     }
+  if (c == 'M' && g_server > 0)
+    {
+      kill (g_server, SIGUSR1);
+      usleep (300000);		/* the 64MB mapped and touched */
+    }
   view.ts = 0;
   view.dt = dt;
   view.st.samples = 0;
@@ -94,6 +104,42 @@ __wrap_view_capture_trans (double dt)
   view.nident = 0;
   tran_refused = c == '-' ? "I-6 all_tdes not present now" : NULL;
   g_win++;
+}
+
+/* scene 7: the "server" maps and touches 64MB */
+static void
+grow (int sig)
+{
+  char *m = mmap (NULL, 64 << 20, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+
+  (void) sig;
+  if (m != MAP_FAILED)
+    {
+      memset (m, 1, 64 << 20);
+    }
+}
+
+/* field 22 (starttime) of /proc/<pid>/stat, counted here on its own */
+static unsigned long long
+stat_field22 (int pid)
+{
+  char path[64], buf[1024], *p;
+  FILE *f;
+  int k;
+
+  snprintf (path, sizeof (path), "/proc/%d/stat", pid);
+  if ((f = fopen (path, "r")) == NULL || fgets (buf, sizeof (buf), f) == NULL)
+    {
+      return 0;
+    }
+  fclose (f);
+  p = strrchr (buf, ')') + 2;	/* field 3, the state */
+  for (k = 3; k < 22 && p != NULL; k++)
+    {
+      p = strchr (p, ' ');
+      p = p != NULL ? p + 1 : NULL;
+    }
+  return p != NULL ? strtoull (p, NULL, 10) : 0;
 }
 
 /* runs the loop in a child: its stdout to out, its exit status back */
@@ -119,13 +165,16 @@ run (const char *script, char *out, size_t n)
       g_server = fork ();
       if (g_server == 0)
 	{
+	  signal (SIGUSR1, grow);
 	  /* not holding the pipe, and gone with the run (it ends by itself in
 	   * scene 5 with the "server" still there) */
 	  close (1);
 	  close (2);
 	  prctl (PR_SET_PDEATHSIG, SIGKILL);
-	  pause ();
-	  _exit (0);
+	  for (;;)
+	    {
+	      pause ();		/* a SIGUSR1 (scene 7) returns here: go on waiting */
+	    }
 	}
       memset (&h, 0, sizeof (h));
       h.pid = g_server;
@@ -207,6 +256,24 @@ main (void)
   rc = run ("TTRTT", out, sizeof (out));
   CHECK (rc == 1 && strstr (out, "target read failed (server gone?)") != NULL, "5: a reused pid: exit %d (want 1, server gone)", rc);
 
+  /* 7: memory grows, the same process */
+  rc = run ("TTMTT", out, sizeof (out));
+  CHECK (rc == 0 && strstr (out, "server gone") == NULL, "7: the server's memory grew and the run ended (exit %d)", rc);
+  {
+    char st;
+    unsigned long long s1 = 0, s2 = 0, f22 = stat_field22 (getpid ());
+    char *m;
+
+    CHECK (__real_proc_state_start (getpid (), &st, &s1) == 0 && s1 == f22 && f22 != 0,
+	   "7: proc_state_start gives %llu, field 22 (starttime) is %llu", s1, f22);
+    m = mmap (NULL, 64 << 20, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    CHECK (m != MAP_FAILED, "7: mmap");
+    memset (m, 1, 64 << 20);
+    CHECK (__real_proc_state_start (getpid (), &st, &s2) == 0 && s2 == s1,
+	   "7: the start time changed with 64MB more memory: %llu -> %llu", s1, s2);
+    munmap (m, 64 << 20);
+  }
+
   /* 6: the [r] record's close fails at the end of the run */
   {
     LIVE_RUN r;
@@ -231,6 +298,6 @@ main (void)
 	   "6: an [r] record that failed at close is not reported");
   }
   printf ("t32 PASS: --trans -i shows a table away (restart) and goes on, from the start too; "
-	  "only a server that ends (also as a zombie, or its pid reused) ends the run; an [r] record failing at close is said\n");
+	  "only a server that ends (also as a zombie, or its pid reused) ends the run, not one whose memory grows; an [r] record failing at close is said\n");
   return 0;
 }

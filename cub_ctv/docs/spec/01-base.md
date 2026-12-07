@@ -894,7 +894,7 @@ Linux 사실: `/proc/<pid>/comm` 은 실행 파일 이름(최대 15자) + `'\n'`
 
 ### 8.2a `int proc_state_start (int pid, char *state, unsigned long long *start)`
 
-`/proc/<pid>/stat` 을 `read_small`(1024) 로 읽어 마지막 `)` 뒤 `" "` 다음 글자를 `*state`, 거기서 공백으로 19칸 건너뛴 22번째 필드(starttime, 부팅 뒤 클록 틱)를 `*start` 에. 파일이 없거나 형식이 맞지 않으면 −1.
+`/proc/<pid>/stat` 을 `read_small`(1024) 로 읽어 마지막 `)` 뒤 `" "` 다음 글자를 `*state`, 상태 글자 뒤 공백(필드 4 앞)에서 시작해 공백을 18번 더 건너뛴 다음의 22번째 필드(starttime, 부팅 뒤 클록 틱)를 `*start` 에(19번이면 23번째 vsize 가 되어 메모리가 늘거나 줄 때마다 바뀐다). 파일이 없거나 형식이 맞지 않으면 −1.
 
 ### 8.3 `int list_servers (SERVER *out, int max)`
 

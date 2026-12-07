@@ -82,8 +82,9 @@ proc_state_start (int pid, char *state, unsigned long long *start)
       return -1;
     }
   *state = p[2];
-  /* field 22 (starttime) is the 20th after the name: skip 19 */
-  for (p += 3, k = 0; k < 19 && p != NULL; k++)
+  /* p + 3 is the space before field 4; each step reaches the space before
+   * the next field: 18 steps to the one before field 22 (starttime) */
+  for (p += 3, k = 0; k < 18 && p != NULL; k++)
     {
       p = strchr (p + 1, ' ');
     }
