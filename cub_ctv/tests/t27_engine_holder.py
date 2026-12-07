@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
-"""t27: what the verdict says of an engine holder it could not name (no server).
-The engine's daemons all run as tran 0.  When the thread seen holding the CS
-has no name read, or no single thread is known, the verdict names no daemon
-and gives no capacity row (one thread's share is not known)."""
+"""t27: what the verdict says of a system tran holder (no server).
+The engine's daemons all run as tran 0, and so does a client request worker
+while it registers a connecting client (logtb_assign_tran_index holds
+TRAN_TABLE as the system tran).  A holder named after the request worker
+pool ("transaction") is no daemon: not "not a session problem", no daemon
+capacity.  A holder with no name read, or no single thread known, is named
+neither: no capacity row either."""
 import os, pty, fcntl, termios, struct, time, select, re, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -64,7 +67,11 @@ def fail(m):
 WHO = {"en": "who", "ko": "누가"}
 CAP = {"en": "capacity", "ko": "처리량"}
 NAMED = {"en": "engine thread log-flush", "ko": "엔진 스레드 log-flush"}
-UNNAMED = {"en": "engine daemon (system tran)", "ko": "엔진 데몬 (system tran)"}
+UNNAMED = {"en": "engine thread (system tran)", "ko": "엔진 스레드 (system tran)"}
+WORKER = {"en": "request worker (system tran)", "ko": "요청 워커 (system tran)"}
+ACT = {"en": "action", "ko": "조치"}
+NOT_SESSION = ("not a session problem", "세션 조치 불필요")
+CONNECT = {"en": "check connections", "ko": "접속 빈도 확인"}
 GUESS = ("log flush daemon", "로그 플러시 데몬")
 
 as_is = record(lambda tok, line: line)
@@ -77,6 +84,8 @@ def drop_thr(tok, line):
         return " ".join(tok) + "\n"
     return line
 no_thr = record(drop_thr)
+# the holder is a request worker (its thread named after the pool)
+worker = record(lambda tok, line: line.replace(" log-flush ", " transaction ") if tok[0] == "O" and tok[1] == THR else line)
 try:
     for lang in ("en", "ko"):
         v = verdict(as_is, lang)
@@ -85,15 +94,19 @@ try:
         v = verdict(no_name, lang)
         if not v.get(WHO[lang], "").startswith(UNNAMED[lang]) or any(g in str(v) for g in GUESS):
             fail("%s: no name read, yet a daemon is named: %r" % (lang, v.get(WHO[lang])))
-        if CAP[lang] not in v:
-            fail("%s: one thread known, no capacity row" % lang)
+        if CAP[lang] in v or any(g in v.get(ACT[lang], "") for g in NOT_SESSION):
+            fail("%s: no name read, yet a daemon's capacity or action: %r" % (lang, v))
         v = verdict(no_thr, lang)
         if not v.get(WHO[lang], "").startswith(UNNAMED[lang]) or any(g in str(v) for g in GUESS):
             fail("%s: no thread known, yet a daemon is named: %r" % (lang, v.get(WHO[lang])))
         if CAP[lang] in v:
             fail("%s: no single thread known, yet a capacity row: %r" % (lang, v[CAP[lang]]))
+        v = verdict(worker, lang)
+        if not v.get(WHO[lang], "").startswith(WORKER[lang]) or CAP[lang] in v \
+           or any(g in v.get(ACT[lang], "") for g in NOT_SESSION) or CONNECT[lang] not in v.get(ACT[lang], ""):
+            fail("%s: a request worker holding as the system tran: %r" % (lang, v))
 finally:
-    for p in (as_is, no_name, no_thr):
+    for p in (as_is, no_name, no_thr, worker):
         os.unlink(p)
-print("t27 PASS: an engine holder with no name read is not called the log flush daemon;"
-      " no capacity row without a single thread (en/ko)")
+print("t27 PASS: a named daemon keeps its capacity row; a request worker (system tran) is no daemon:"
+      " connections, no capacity; no name read or no single thread: no daemon named, no capacity (en/ko)")

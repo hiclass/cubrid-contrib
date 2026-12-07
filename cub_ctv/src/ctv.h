@@ -490,6 +490,8 @@ typedef struct
 #define REC_SAMPLES_MAX    36010000	/* samples of a window: --hz max x
 					 * (--interval max + 1 s) */
 #define REC_KEYFRAME       60	/* every Nth frame carries every identity */
+#define REQ_POOL_NAME      "transaction"	/* the engine's client request worker pool:
+						 * its threads are named so */
 #define GMTOFF_MAX         89999	/* |UTC offset| a record may carry (s): a
 					 * POSIX TZ goes to 24:59:59 */
 #define REC_TS_MAX         253402300799L	/* last frame time a record may carry:
@@ -732,6 +734,7 @@ int cs_frame_rebased (const CS_ROW * rows, const CS_ROW * prev, int n);
 void cs_rates (const CS_ROW * c, const CS_ROW * p, int occ, int wai, int samples, double dt, int rebased, CS_RATES * r);
 void cs_figures (int i, double dt, CS_FIG * f);
 const char *daemon_name (int i);
+int holder_is_worker (int i);
 int holder_thread_of (int i, int *samples);
 int holder_slot_of (int i);
 void cs_figures_ranked (int count, double dt, CS_FIG * fig);

@@ -335,6 +335,15 @@ daemon_name (int i)
   return os != NULL ? os->comm : "";
 }
 
+/* the engine thread seen holding CS i most is a client request worker: it
+ * holds as the system tran while it registers a connecting client
+ * (logtb_assign_tran_index enters TRAN_TABLE so); no daemon */
+int
+holder_is_worker (int i)
+{
+  return strcmp (daemon_name (i), REQ_POOL_NAME) == 0;
+}
+
 /* the engine thread that held CS i most (tran 0), or -1; *samples = its
  * own sightings */
 int

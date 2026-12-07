@@ -202,15 +202,20 @@ print_verdict (FILE * out, const CS_FIG * top, const CS_FIG * second, int hz)
     {
       const char *dn = daemon_name (top->ix);
 
-      if (dn[0])
+      if (holder_is_worker (top->ix))
+	{
+	  snprintf (judge, sizeof (judge), "%s", M ("request worker (system tran)", "요청 워커 (system tran)"));
+	}
+      else if (dn[0])
 	{
 	  snprintf (judge, sizeof (judge), M ("engine thread %s", "엔진 스레드 %s"), dn);
 	}
       else
 	{
-	  /* every daemon runs as tran 0: without a name, none is named */
+	  /* daemons and a request worker registering a client run as tran 0:
+	   * without a name, neither is named */
 	  snprintf (judge, sizeof (judge), "%s",
-		    M ("engine daemon (system tran)", "엔진 데몬 (system tran)"));
+		    M ("engine thread (system tran)", "엔진 스레드 (system tran)"));
 	}
     }
   else if (v.holder > 0)
@@ -235,7 +240,8 @@ print_verdict (FILE * out, const CS_FIG * top, const CS_FIG * second, int hz)
 	}
       else
 	{
-	  snprintf (hb, sizeof (hb), "%s", dn[0] ? dn : M ("engine", "엔진"));
+	  snprintf (hb, sizeof (hb), "%s", holder_is_worker (top->ix) ? M ("request worker", "요청 워커")
+		    : dn[0] ? dn : M ("engine", "엔진"));
 	}
       snprintf (ev, sizeof (ev), M ("writer %s held %.0f%% of the window (occupied %.0f%%)",
 				    "writer %s 구간의 %.0f%% 보유 (점유 %.0f%%)"),
@@ -275,7 +281,8 @@ print_verdict (FILE * out, const CS_FIG * top, const CS_FIG * second, int hz)
 
   /* capacity, when one engine thread holds it: one thread saturates, not
    * several sharing the work */
-  if (v.one_thr && !v.readers_most)
+  /* a daemon's headroom: only for a thread named as a daemon */
+  if (v.one_thr && !v.readers_most && daemon_name (top->ix)[0] && !holder_is_worker (top->ix))
     {
       snprintf (judge, sizeof (judge), "%s", v.thr_pct >= 60
 		? M ("near the daemon's capacity", "데몬 처리 상한 근접")
@@ -331,11 +338,25 @@ print_verdict (FILE * out, const CS_FIG * top, const CS_FIG * second, int hz)
 				    "점유 %.0f%% 중 writer 보유 %.0f%%, 나머지는 reader"),
 		top->occ_pct, v.writers_pct);
     }
-  else if (v.holder == 0)
+  else if (v.holder == 0 && holder_is_worker (top->ix))
+    {
+      snprintf (judge, sizeof (judge), "%s", M ("request in system tran -> check connections",
+						"system tran 으로 요청 처리 -> 접속 빈도 확인"));
+      snprintf (ev, sizeof (ev), "%s", M ("holder is a request worker, not a daemon",
+					  "쥔 쪽은 데몬이 아닌 요청 워커"));
+    }
+  else if (v.holder == 0 && daemon_name (top->ix)[0])
     {
       snprintf (judge, sizeof (judge), "%s", M ("not a session problem -> look at the engine side",
 						"세션 조치 불필요 -> 엔진 쪽을 볼 것"));
       snprintf (ev, sizeof (ev), "%s", M ("holder is an engine daemon", "쥔 쪽이 엔진 데몬"));
+    }
+  else if (v.holder == 0)
+    {
+      snprintf (judge, sizeof (judge), "%s", M ("see the engine side and the connection rate",
+						"엔진 쪽과 접속 빈도를 볼 것"));
+      snprintf (ev, sizeof (ev), "%s", M ("unnamed system tran thread: daemon or worker",
+					  "이름 모를 system tran 스레드: 데몬 또는 요청 워커"));
     }
   else if (v.holder > 0)
     {
@@ -812,7 +833,11 @@ screen_summary (const CS_LAYOUT * lo, double dt, int hz,
 	{
 	  holder = -2;		/* readers most of the time (see the verdict) */
 	}
-      if (holder == 0 && daemon_name (f->ix)[0])
+      if (holder == 0 && holder_is_worker (f->ix))
+	{
+	  snprintf (who, sizeof (whos[i]), "%s", M ("request worker", "요청 워커"));
+	}
+      else if (holder == 0 && daemon_name (f->ix)[0])
 	{
 	  snprintf (who, sizeof (whos[i]), M ("engine %s", "엔진 %s"), daemon_name (f->ix));
 	}

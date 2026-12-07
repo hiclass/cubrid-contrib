@@ -43,7 +43,7 @@ typedef struct sync_critical_section
   THREAD_ENTRY *waiting_writers_queue;  /* writer 대기 줄 (스레드 엔트리 연결 리스트, FIFO) */
   THREAD_ENTRY *waiting_promoters_queue;/* reader→writer 승격 대기 줄 */
   thread_id_t owner;                    /* writer 로 쥔 스레드 */
-  int tran_index;                       /* writer 로 쥔 트랜잭션 번호 (0 = 엔진 데몬) */
+  int tran_index;                       /* writer 로 쥔 트랜잭션 번호 (0 = system tran: 엔진 데몬, 접속 등록 중인 요청 워커) */
   SYNC_STATS *stats;                    /* 누적 통계 */
 } SYNC_CRITICAL_SECTION;
 ```
@@ -148,7 +148,11 @@ writer 가 reader 로 내려가거나(demote), reader 가 writer 로 올라가�
 어느 모드든 cub_ctv 화면에서 LOG 의 소유자가 `system`(트랜잭션 0, 엔진 데몬)으로 길게 보이는 것이 정상이다 — 대개
 로그 플러시다. 체크포인트·아카이브 로그 삭제·페이지 플러시(WAL 보장) 데몬도 트랜잭션 0 으로 LOG 를 쥐므로, 어느
 데몬인지는 소유자 블록의 스레드 이름(`system log-flush` 등)으로 가린다. 이름을 읽지 못한 구간은 판정의 `누가` 가
-`엔진 데몬 (system tran)` 으로만 나온다.
+`엔진 스레드 (system tran)` 으로만 나온다(데몬인지 요청 워커인지 적지 않음).
+
+접속하는 클라이언트를 등록하는 요청 워커도 트랜잭션 0 으로 TRAN_TABLE 을 쥔다(`logtb_assign_tran_index` 가
+`LOG_SET_CURRENT_TRAN_INDEX(0)` 뒤 `TR_TABLE_CS_ENTER`). 엔진은 요청 워커 스레드에 풀 이름 `transaction` 을 붙이므로,
+그 이름이면 판정의 `누가` 는 `요청 워커 (system tran)`, `조치` 는 접속 빈도이고 데몬 `처리량` 행은 내지 않는다.
 
 ### 3.5 통계 (`SYNC_STATS`) — 숫자의 정확한 뜻
 
@@ -310,6 +314,6 @@ CT_OID_TABLE 을 쥔 채 카탈로그 페이지를 고정하려다 디스크 읽
 | 대기 큐 (wq) | writer 가 줄을 서는 스레드 엔트리 연결 리스트. FIFO |
 | 재진입 | 이미 쥔 스레드가 같은 CS 에 다시 들어가는 것 |
 | 강등 / 승격 | writer→reader / reader→writer 전환. HA 모드의 로그 플러시가 사용 |
-| system (tran 0) | 클라이언트가 아닌 엔진 데몬 스레드의 트랜잭션 번호 |
+| system (tran 0) | 엔진 데몬 스레드의 트랜잭션 번호. 접속 등록 중인 요청 워커(스레드 이름 `transaction`)도 잠시 이 번호로 돈다 |
 | 획득 지연 | 진입을 시도한 순간부터 들어가기까지 기다린 시간. 통계의 `elapsed` |
 | 점유율 (occ%) | cub_ctv 가 100Hz 로 본 샘플 중 CS 가 잡혀 있던 비율 |
