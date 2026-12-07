@@ -698,6 +698,7 @@ SET/WEAK --field_reject(fields_drop)-------------> NONE (+ off 를 기각 목록
 | `int thr_index_of_tid_mem(uint64_t tid)` | `thr_sorted == NULL ∨ tid == 0 ∨ thr_nsorted == 0` → −1; 아니면 m_id 로 bsearch | 슬롯 / −1. 인자 tid 는 pthread_t(m_id) 값(CS owner 필드 등) |
 | `int thr_slot_live(int k)` | `thr_ids != NULL ∧ thr_ids[k] != 0` | 0/1 |
 | `int thr_tid_of(int slot)` | §7.2 | OS tid / 0 |
+| `int thr_slot_is(int slot, uint64_t owner)` | §7.2 | 1 = 표가 그 칸을 이 스레드로 보는 것이 맞음(또는 가릴 수 없음: tid 칸 없음, 그 칸 tid 모름, 판독 실패), 0 = `owner + off_tid` 의 지금 tid 가 `thr_tids[slot]` 와 다름(glibc 가 끝난 스레드의 pthread_t 를 새 스레드에 줌). 0 이면 `thr_ntasks = -1`, `thr_ids_at = 0` 으로 다음 갱신에서 표를 다시 만든다. 판독 4바이트 1회 |
 
 슬롯→tran_index 조회 함수(`thr_tran_of`)는 이 모듈에 없다. 대기 홉의 tran_index 는 `thr_waiters_mem` 의 `tran[]` 출력으로 같은 판독에서 얻고, 슬롯→tran 질의는 프레임 모듈(`view_tran_of`)이 그 값으로 답한다.
 

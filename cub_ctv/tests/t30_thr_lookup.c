@@ -9,6 +9,10 @@
  *     nowhere
  *   3 a pthread id used again by a thread in another slot: after the
  *     tables are rebuilt the owner is that slot's thread
+ *   4 the same before the rebuild: slot 10's thread (tid 1010) ended and
+ *     glibc gave its pthread id to a new thread in slot 12 (tid 1012); the
+ *     tables still say slot 10, but the thread's tid now is not slot 10's:
+ *     its holds are not slot 10's (no thread) until the rebuild
  * Target reads are replaced (ld --wrap). */
 #include "../src/ctv_sampler.c"
 
@@ -18,6 +22,14 @@ static double g_now = 100.0;
 static unsigned g_gen = 1;
 static int g_slot_of_x = -1;	/* slot of OWNER_X in the tables */
 static int g_tid_of[32];	/* OS tid of a slot */
+static int g_x_tid;		/* OS tid inside OWNER_X now (0: cannot tell) */
+
+int
+__wrap_thr_slot_is (int slot, uint64_t owner)
+{
+  (void) owner;
+  return g_x_tid == 0 || (slot >= 0 && slot < 32 && g_tid_of[slot] == g_x_tid);
+}
 
 double
 __wrap_mono_s (void)
@@ -191,10 +203,25 @@ main (void)
 	 "3: holds as slot 10 %d, as slot 12 %d (want 10 and 10)", held (w, 10), held (w, 12));
   o = os_of (w, 12);
   CHECK (o != NULL && o->tid == 1012 && o->samples == 10, "3: readings of slot 12: %d (want 10)", o != NULL ? o->samples : -1);
+
+  /* 4: the tables still say slot 10; the thread's tid is 1012 (slot 12's) */
+  live_win_reset (w, lo.count);
+  g_slot_of_x = 10;
+  g_x_tid = 1012;
+  g_gen++;
+  run (w, 10);
+  g_slot_of_x = 12;
+  g_gen++;
+  run (w, 10);
+  CHECK (held (w, 10) == 0 && held (w, -1) == 10 && held (w, 12) == 10,
+	 "4: a reused pthread id before the rebuild: as slot 10 %d, no thread %d, slot 12 %d (want 0, 10, 10)",
+	 held (w, 10), held (w, -1), held (w, 12));
+  CHECK (os_of (w, 10) == NULL, "4: slot 10 (a finished thread) given readings");
+  g_x_tid = 0;
   if (!bad)
     {
       printf ("t30 PASS: an owner found once the thread tables know it; a slot taken by another thread "
-	      "keeps its entry apart; a thread id used again follows the tables\n");
+	      "keeps its entry apart; a thread id used again follows the tables, and before they follow it is no thread, not the finished one\n");
     }
   return bad;
 }

@@ -1247,7 +1247,7 @@ blob 은 직전 `mem_read` 로 읽은 CS 배열 전체 이미지. 먼저 `os_blo
 4. `held`:
    1. `cpid = client_pid(tran)` (§11.2a).
    2. `tran >= 1 || (tran == 0 && seen_tran[i] < 0)` → `seen_tran[i] = tran`, `seen_cpid[i] = cpid`, `seen_owner[i] = owner` (클라이언트 tran 우선, 엔진은 아직 없을 때만).
-   3. owner == 0 이면 k = -1. 아니면 `owner != own_last[i]` 일 때만 `own_last = owner`, `own_slot = thr_index_of_tid_mem(owner)` 갱신, `k = own_slot[i]`.
+   3. owner == 0 이면 k = -1. 아니면 `owner != own_last[i]` 일 때만 `own_last = owner`, `own_slot = thr_index_of_tid_mem(owner)` 갱신 — 그 칸이 있고 `thr_slot_is(own_slot, owner) == 0` 이면(그 pthread 안의 지금 tid 가 표의 그 칸 tid 와 다름: 끝난 스레드의 pthread id 를 새 스레드가 받음) `own_slot = -1` — , `k = own_slot[i]`.
    4. `act_add(w, i, ACT_HELD, tran, k, cpid)`.
    5. `k >= 0` 이면 `os_sample(w, lo, k, i, owner)` (그 스레드가 CS i 를 쥔 표본으로 센다).
 5. `wr != 0 || ww != 0`:

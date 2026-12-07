@@ -307,6 +307,8 @@ MVCC 이전 버전을 읽는 경우는 LOG 를 reader 로 지난다).
 | `tests/t38_chain_moved.sh` | 걷는 사이 큐 머리가 바뀐 대기 체인은 버림(남의 대기자를 이 CS 체인으로 세지 않음) | **불필요** |
 | `tests/t39_text_paths.sh` | 외부 문자열(기록의 모든 문자열 칸, 서버 argv, 스레드 이름, 신원, CS 이름)의 제어문자가 화면·출력에 날것으로 나가지 않음 | **불필요** |
 | `tests/t40_die_winch.py` | 전체 화면에서 `die()` 의 터미널 복원, 크기 변경(SIGWINCH) 뒤 새 크기에 맞춤 | **불필요** |
+| `tests/t41_thr_count_short.sh` | 기동 중 엔트리 개수가 적게 잡혀도 그 뒤 칸의 스레드는 미확보(다른 스레드로 붙지 않음); 재사용된 pthread id 는 칸의 tid 로 가림 | **불필요** |
+| `tests/t42_os_table_full.sh` | OS 상태 표(128쌍)가 찬 구간: 나머지는 미확보, 다른 쌍의 상태가 붙지 않음 | **불필요** |
 | `tests/fuzz_full.sh` | 퍼저 전체 실행(ASan + UBSan, 씨앗 3개 × 60,000개, 약 20분). 푸시 전과 기록 판독부를 바꿀 때 | **불필요** |
 | `tests/check_msg_pairs.py` | 한/영 메시지 쌍의 printf 지시자 동일성(정적) | 불필요 |
 | `tests/sanitize.sh` | 서버가 필요 없는 테스트 전부를 ASan + UBSan 빌드(실행 파일과 테스트 프로그램 모두)로 다시 실행. 종료 코드 2 = 런타임 미설치로 실행 못 함 | **불필요** |

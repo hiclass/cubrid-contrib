@@ -767,6 +767,7 @@ int thr_next_static (const unsigned char *img, int off);
 /* ctv_thr.c: thread entries - the entry array, its probed fields' life, m_id/tid tables, wait chains */
 int thr_slot_live (int k);
 int thr_tid_of (int slot);
+int thr_slot_is (int slot, uint64_t owner);
 int thr_wait_counts (int *cnt, int *live, int reader_cap);
 void thr_probe (uint64_t manager_sym, int pid);
 void thr_cache_refresh (void);

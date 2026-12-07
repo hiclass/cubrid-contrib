@@ -113,6 +113,8 @@
 | `tests/t38_chain_moved.sh` | 걷기 뒤 큐 머리 재확인 | 불필요 |
 | `tests/t39_text_paths.sh` | 외부 문자열 정화 경로 전부 | 불필요 |
 | `tests/t40_die_winch.py` | die() 복원, SIGWINCH | 불필요 |
+| `tests/t41_thr_count_short.sh` | 짧게 센 엔트리 개수, `thr_slot_is` | 불필요 |
+| `tests/t42_os_table_full.sh` | OS 상태 표가 찬 구간 | 불필요 |
 | `tests/fuzz_full.sh` | 퍼저 전체 실행(회귀 밖: 푸시 전, 기록 판독부 변경 시) | 불필요 |
 | `tests/sanitize.sh` | 서버가 필요 없는 시험 전부를 ASan + UBSan 빌드로 재실행 | 불필요 |
 | `tests/t2_show_compare.py` | 엔진 `SHOW CRITICAL SECTIONS` 값이 전후 판독 사이 + 자기영향 0 | 필요 |

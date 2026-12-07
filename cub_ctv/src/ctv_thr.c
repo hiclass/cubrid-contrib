@@ -326,6 +326,27 @@ thr_tid_of (int slot)
   return thr_tids != NULL && slot >= 0 && slot < thr_geom.count ? thr_tids[slot] : 0;
 }
 
+/* the tables still name this thread for the slot: the OS tid inside the
+ * thread now (owner = its pthread_t) is the slot's in the tables.  glibc
+ * gives a finished thread's pthread_t to a new one: until the tables are
+ * rebuilt that id would resolve to the finished thread's slot.  On a
+ * mismatch the tables are rebuilt at the next refresh; 1 when it cannot be
+ * told (no tid field, tid not known, not readable) */
+int
+thr_slot_is (int slot, uint64_t owner)
+{
+  int32_t tid;
+
+  if (!thr_geom.has_tid || thr_tids == NULL || slot < 0 || slot >= thr_geom.count || thr_tids[slot] == 0
+      || mem_read (owner + (uint64_t) thr_geom.off_tid, &tid, 4) != 0 || tid == thr_tids[slot])
+    {
+      return 1;
+    }
+  thr_ntasks = -1;		/* the next refresh rebuilds the tables */
+  thr_ids_at = 0;
+  return 0;
+}
+
 /* I-19: next_wait_thrd follows resume_status.  A candidate offset holds 0
  * or a pointer to another entry in every entry of the image; it is fixed
  * when exactly one candidate shows such a pointer in the image, or alone

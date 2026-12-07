@@ -396,6 +396,10 @@ live_accumulate (LIVE_WIN * w, const CS_LAYOUT * lo)
 #endif
 		  w->own_last[i] = owner;
 		  w->own_slot[i] = thr_index_of_tid_mem (owner);
+		  if (w->own_slot[i] >= 0 && !thr_slot_is (w->own_slot[i], owner))
+		    {
+		      w->own_slot[i] = -1;	/* a pthread id given again: not known until the rebuild */
+		    }
 #ifdef CTV_VERIFY
 		  if (verify_regen[i] && was_owner == 0)
 		    {
