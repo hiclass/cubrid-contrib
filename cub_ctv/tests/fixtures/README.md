@@ -6,7 +6,19 @@
 | `demodb-live.rec` | 라이브 기록 9프레임 (0.5초 구간, LOG 경합 부하 중) |
 | `*.golden` | 위 기록을 재생한 출력(t5·t13 이 바이트 비교) |
 
-기록 방법과 골든 갱신은 `docs/build.md` 의 "픽스처 갱신" 을 따른다.
+## 픽스처 갱신
+
+`cub_ctv/` 에서 `./build.sh` 로 빌드한 뒤, 경합 부하를 거는 동안 두 기록을 만들고 골든을 다시 만든다.
+
+```sh
+tests/demo_contention.sh <db> 45 6 1,2,9 &                                # 경합 부하 45초
+./cub_ctv <db> --record tests/fixtures/demodb-snapshot.rec                 # 스냅샷 1장
+./cub_ctv <db> -i --interval 0.5 --record tests/fixtures/demodb-live.rec   # 약 5초 뒤 Ctrl-C
+tests/t5_replay.sh --update                                                # 재생 골든 6개
+tests/t13_verdict.sh --update                                              # 판정 골든
+```
+
+기록에는 클라이언트 사용자·호스트·IP 가 들어 있으므로 공개 가능한 서버에서 기록한다.
 
 ## 이 기록의 값 가운데 수집값으로 인용할 수 없는 것
 
