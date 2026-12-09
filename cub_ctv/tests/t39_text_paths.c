@@ -9,15 +9,15 @@
 
 #define CHECK(c, ...) do { if (!(c)) { printf ("t39 FAIL: " __VA_ARGS__); printf ("\n"); return 1; } } while (0)
 
-static volatile int g_tid, g_go;
+static int g_tid, g_go;	/* shared with the named thread: atomic loads and stores */
 
 static void *
 named (void *arg)
 {
   (void) arg;
   pthread_setname_np (pthread_self (), "\x1b[31mT\x07\xc2\x9b");
-  g_tid = (int) syscall (SYS_gettid);
-  while (!g_go)
+  __atomic_store_n (&g_tid, (int) syscall (SYS_gettid), __ATOMIC_SEQ_CST);
+  while (!__atomic_load_n (&g_go, __ATOMIC_SEQ_CST))
     {
       usleep (1000);
     }
@@ -53,14 +53,15 @@ main (void)
   CHECK (mem_open (getpid ()) == 0, "cannot read this process");
   /* 1 */
   pthread_create (&th, NULL, named, NULL);
-  while (g_tid == 0)
+  while (__atomic_load_n (&g_tid, __ATOMIC_SEQ_CST) == 0)
     {
       usleep (1000);
     }
   usleep (20000);
-  CHECK (os_task_comm (getpid (), g_tid, comm, sizeof (comm)) == 0, "thread name not read");
+  CHECK (os_task_comm (getpid (), __atomic_load_n (&g_tid, __ATOMIC_SEQ_CST), comm, sizeof (comm)) == 0,
+	 "thread name not read");
   CHECK (!has_control (comm), "a thread name with controls shown as is: '%s'", comm);
-  g_go = 1;
+  __atomic_store_n (&g_go, 1, __ATOMIC_SEQ_CST);
   pthread_join (th, NULL);
   /* 2: slot 1, new ABI strings in the local buffer, the user with an escape */
   {
