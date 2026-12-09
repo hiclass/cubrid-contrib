@@ -2,7 +2,7 @@
  *   1 bidirectional controls (U+061C, U+200E-200F, U+202A-202E,
  *     U+2066-2069) are not printable: a client-chosen program or host name
  *     cannot reorder what is shown around it
- *   2 utf8_cols of every code point, written for the script to compare
+ *   2 utf8_cols of every code point from U+0000, written for the script to compare
  *     with Python's unicodedata (wide = 2, combining / zero width = 0)
  *   3 buf_cat: once a piece is cut, nothing more is appended after it */
 #include "ctv.h"
@@ -71,7 +71,7 @@ main (int argc, char **argv)
   f = fopen (argv[1], "w");
   CHECK (f != NULL, "cannot write %s", argv[1]);
   fprintf (f, "%s\n", CTV_WIDTH_UNICODE);
-  for (cp = 0x300; cp < 0x110000; cp++)
+  for (cp = 0; cp < 0x110000; cp++)
     {
       int n;
 
