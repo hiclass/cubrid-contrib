@@ -11,7 +11,7 @@ as the CUBRID engine and this repository.
 -----------------
 
 이 저장소는 CUBRID 엔진 소스나 헤더 사본을 포함하지 않습니다. 대상 서버가 매핑한
-libcubrid.so 의 심볼 테이블과 런타임 불변식 프로빙(PR.md 의 원장 I-0~I-20)으로
+libcubrid.so 의 심볼 테이블과 런타임 불변식 프로빙(docs/architecture.md 의 원장 I-0~I-20)으로
 구조를 해석합니다. 자체 프로브 없이 유도하는 항목은 다음과 같습니다.
 
   - CS 의 rwlock trio(stats-96), owner(-16), 대기 큐(-32/-24): 교차검증(I-4) 통과 시에만 사용

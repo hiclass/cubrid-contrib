@@ -26,7 +26,7 @@
  *
  * No CUBRID header is used: symbols come from the target's mapped
  * libcubrid.so and structure offsets are probed by runtime invariants
- * (I-0..I-20, ledger in PR.md).  Derived without a probe of their own: the
+ * (I-0..I-20, ledger in docs/architecture.md).  Derived without a probe of their own: the
  * CS fields around stats (rwlock trio, owner and queues cross-checked; tran
  * unchecked), the SYNC_STATS counter offsets (fixed; type and name
  * checked), entry.tran_index and the pool chunk tail.  A probe that fails

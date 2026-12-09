@@ -18,7 +18,7 @@
 
 /*
  * ctv.h - shared types, constants, globals and prototypes of cub_ctv.
- * Invariant ids (I-0..I-20) refer to the ledger in PR.md.
+ * Invariant ids (I-0..I-20) refer to the ledger in docs/architecture.md.
  */
 
 #ifndef _CTV_H_
