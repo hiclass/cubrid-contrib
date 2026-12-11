@@ -508,10 +508,12 @@ clock_iso (char *buf, size_t n)
   time_t t = (time_t) (view.ts + (view.has_tz ? view.gmtoff : 0));
   long a = view.gmtoff < 0 ? -view.gmtoff : view.gmtoff;
   struct tm tmv;
-  char ymd[32];
+  char ymd[80];
 
   gmtime_r (&t, &tmv);
-  strftime (ymd, sizeof (ymd), "%Y-%m-%dT%H:%M:%S", &tmv);
+  /* not strftime %Y: musl writes year 10000 as "+10000" */
+  snprintf (ymd, sizeof (ymd), "%d-%02d-%02dT%02d:%02d:%02d", tmv.tm_year + 1900, tmv.tm_mon + 1, tmv.tm_mday,
+	    tmv.tm_hour, tmv.tm_min, tmv.tm_sec);
   if (view.has_tz)
     {
       int k = snprintf (buf, n, "%s%c%02ld:%02ld", ymd, view.gmtoff < 0 ? '-' : '+', a / 3600, a % 3600 / 60);

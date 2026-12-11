@@ -4,7 +4,7 @@
 **트랜잭션·스레드 신원**을 서버에 접속하지 않고 보여주는 단독 도구.
 `/proc/<pid>/maps` 와 대상 메모리 읽기(`/proc/<pid>/mem` pread, 여러 작은 범위는 `process_vm_readv` — 둘 다 같은 ptrace 읽기 권한·읽기 전용)만 사용한다 — 락 0, ptrace attach 0, SQL 접속 0.
 
-- 정적 바이너리 1개(`./build.sh`, 약 1.2MB). CUBRID 설치·라이브러리·배포판 무관.
+- 정적 바이너리 1개(`./build.sh`, musl 로 약 270KB). CUBRID 설치·라이브러리·배포판 무관, CentOS 6(커널 2.6.32)에서도 실행.
 - CUBRID 헤더를 하드코딩하지 않는다. 심볼은 대상이 매핑한 libcubrid.so에서, 구조 기하는 런타임
   불변식으로 결정하며, 검증에 실패하면 **거부하거나 해당 정보만 강등**한다. 검증된 위치에서 고정 거리로
   유도하는 오프셋 몇 개는 §9 유도식 항목에 열거한다.
@@ -42,10 +42,11 @@
 ## 1. 빌드
 
 ```bash
-./build.sh          # → ./cub_ctv (glibc 정적 링크; 불가 환경이면 동적 빌드로 폴백, --dynamic 이면 동적)
+./build.sh          # → ./cub_ctv (musl-gcc 가 있으면 musl 정적 링크, 없으면 glibc 정적 링크)
 ```
 
-요구: gcc, glibc-static(정적 빌드 시). 외부 라이브러리 없음.
+요구: gcc 와 musl-gcc(권장) 또는 glibc-static. 외부 라이브러리 없음. musl 로 빌드한 바이너리는 커널 2.6.32(CentOS 6)
+이상에서, glibc 정적 바이너리는 커널 3.2 이상에서 실행된다. musl 설치와 그 밖의 빌드 인자는 `docs/build.md`.
 
 ## 2. 사용
 
