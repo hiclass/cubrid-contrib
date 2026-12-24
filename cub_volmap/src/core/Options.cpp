@@ -174,6 +174,10 @@ namespace cub_volmap
       }
   }
 
+#ifndef VOLMAP_VERSION
+#define VOLMAP_VERSION "0.7"
+#endif
+
   void OptionParser::printUsage (const char *argv0)
   {
     const char *prog = (argv0 != nullptr && argv0[0] != '\0') ? argv0 : "cub_volmap";
@@ -182,9 +186,12 @@ namespace cub_volmap
       {
 	prog = slash + 1;
       }
+    std::fprintf (stderr, "cub_volmap %s (supported volumes: %s)\n", VOLMAP_VERSION,
+		  VolumeLayoutDetector::supportedRangeString ().c_str ());
     std::fprintf (
       stderr,
       "usage: %s [OPTIONS] database-name|vinf-path|volume-file\n"
+      "\n"
       "  -o, --output-file=FILE   write output to FILE\n"
       "  -w, --width=N            grid columns (default: terminal width, max 240)\n"
       "      --wide               use 136 columns (140 snapped to 8) - batch only\n"
@@ -216,9 +223,6 @@ namespace cub_volmap
 
   void OptionParser::printVersion ()
   {
-#ifndef VOLMAP_VERSION
-#define VOLMAP_VERSION "0.7"
-#endif
 #ifndef VOLMAP_HEADER_REF
 #define VOLMAP_HEADER_REF "unknown"
 #endif
