@@ -125,7 +125,7 @@ SRCS="$ROOT/src/core/Options.cpp $ROOT/src/core/FormatUtil.cpp $ROOT/src/core/Da
 $ROOT/src/storage/VolumeLayout.cpp $ROOT/src/storage/FdCache.cpp $ROOT/src/storage/Volume.cpp \
 $ROOT/src/storage/FileEntry.cpp $ROOT/src/storage/FileRegistry.cpp $ROOT/src/storage/VolumeRepository.cpp \
 $ROOT/src/storage/BufferPoolSnapshot.cpp $ROOT/src/storage/FileDiscovery.cpp $ROOT/src/storage/DeepScanner.cpp \
-$ROOT/src/storage/RecordInspector.cpp"
+$ROOT/src/storage/RecordInspector.cpp $ROOT/src/monitor/DiskIoMonitor.cpp"
 
 g++ -std=gnu++17 -O1 -DVOLMAP_STANDALONE -D_FILE_OFFSET_BITS=64 $INC "$TMP/probe.cpp" $SRCS -pthread -o "$TMP/probe"
 "$TMP/probe" unit_hdr _ _
