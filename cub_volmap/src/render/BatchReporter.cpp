@@ -242,7 +242,7 @@ namespace cub_volmap
       }
 
     const std::string &rel = vols_.logInfo ().release;
-    std::fprintf (fp, "\n%sCUBRID VOLUME MAP%s  cub_volmap %s\n\n  run: %s\n",
+    std::fprintf (fp, "\n%sCUBRID VOLUME MAP%s  %s, %s\n\n",
 		  opts_.plain ? "" : ansi::kBold, opts_.plain ? "" : ansi::kReset, OptionParser::toolVersion (), ts);
     std::fprintf (fp, "  instance: %s, release %s, volumes %d, files %d, total %s%s\n",
 		  opts_.dbName.empty () ? "?" : opts_.dbName.c_str (), rel.empty () ? "unknown" : rel.c_str (),
