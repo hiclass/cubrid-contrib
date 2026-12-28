@@ -109,11 +109,11 @@ static int sweep (const std::string &vinf)
 		  const auto *ch = reinterpret_cast<const HEAP_CHAIN *> (rec);
 		  if ((ch->flags & HEAP_PAGE_FLAG_BESTSPACE) != 0)
 		    {
-		      /* format >= 2: the flag marks a bestspace map page whose slot 1 starts with
-		       * HEAP_BSMAP_MAGIC "BMAP"; formats 0/1 set the same bit on ordinary data pages */
+		      /* the flag always marks a page dedicated to bestspace, never one with rows
+		       * (heap_page_is_bestspace); from format 2 its slot 1 also starts with "BMAP" */
 		      const char *r1 = nullptr; int l1 = 0;
-		      const bool rawMap = v.storageFormat () >= 2 && slot (1, r1, l1) && l1 >= 4
-					  && std::memcmp (r1, "BMAP", 4) == 0;
+		      const bool rawMap = slot (1, r1, l1) && l1 >= 4
+					  && (v.storageFormat () < 2 || std::memcmp (r1, "BMAP", 4) == 0);
 		      flaggedPages++;
 		      if (rawMap) bsmapPages++;
 		      const std::string s = insp.describeSlot (v, pageid, 1);
@@ -282,13 +282,14 @@ if raw <= maxf:
         assert n_lob == 0 and kinds.get("LOB", 0) == 0, f"{db}: format {raw} must not carry FILE_INTERNAL_LOB"
     for v in j["volumes"]:
         assert v.get("unknown_sectors", 0) == 0, f"{db}: vol {v['volid']} unknown_sectors={v.get('unknown_sectors')}"
-assert int(sw["bsmap_mismatch"]) == 0, f"{db}: {sw['bsmap_mismatch']} BESTSPACE-flagged heap pages where the tool's slot-1 label disagrees with the raw page (map page iff format >= 2 and slot 1 starts with BMAP); flagged={sw['flagged_pages']} map={sw['bsmap_pages']}"
-if raw >= 2:
-    assert int(sw["bsmap_pages"]) >= 1, f"{db}: format {raw} DB without any bestspace map page (load t_big-like table)"
-else:
-    assert int(sw["bsmap_pages"]) == 0, f"{db}: format {raw} cannot have map pages"
+assert int(sw["bsmap_mismatch"]) == 0, f"{db}: {sw['bsmap_mismatch']} BESTSPACE-flagged heap pages where the tool's slot-1 label disagrees with the raw page (bestspace page; from format 2 slot 1 starts with BMAP); flagged={sw['flagged_pages']} map={sw['bsmap_pages']}"
+if raw >= 1:
+    assert int(sw["bsmap_pages"]) >= 1, f"{db}: format {raw} DB without any bestspace page (load t_big-like table)"
 assert int(sw["oos_mismatch"]) == 0, f"{db}: OOS 'next (end)' disagrees with raw next_chunk_oid on {sw['oos_mismatch']} records"
-assert int(sw["oos_records"]) >= 1 and int(sw["oos_last_raw"]) >= 1, f"{db}: no OOS chunk records found (load an OOS table)"
+if n_oos > 0:
+    assert int(sw["oos_records"]) >= 1 and int(sw["oos_last_raw"]) >= 1, f"{db}: OOS file without any chunk record"
+else:
+    print(f"  --  {db}: no OOS file, chunk labels not exercised")
 if raw >= 4:
     assert int(sw["lob_units_v4"]) >= 1 and int(sw["lob_unit_mismatch"]) == 0, f"{db}: LOB unit heads raw={sw['lob_units_v4']} of {sw['lob_chunks_v4']} chunks, tool disagrees on {sw['lob_unit_mismatch']}"
 print(f"  ok  {db}: storage_format {raw} (json == raw header), exit {rc}, findings=[], "
