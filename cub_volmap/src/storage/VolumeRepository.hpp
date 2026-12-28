@@ -102,6 +102,7 @@ namespace cub_volmap
       void eraseNonTempSkip (int volid);
       void recordNonTempSkip (const SkippedVolume &sk);
       void eraseChainNotesForVol (int volid);
+      void readConfTempPath (bool relocated);
       void appendChainNoteUnique (const std::string &note);
       void walkNoVinfChain (Volume *lastPerm, const VolIdFilter *filter, bool quiet, bool &changedOut);
       bool resolveVinfEntryPath (const VinfEntry &e, std::string &resolvedOut, bool &usedStoredFallbackOut) const;

@@ -85,6 +85,8 @@ cub_volmap [옵션] <database-name | vinf-path | volume-file>
       --temp-path=DIR  temp 볼륨을 이 디렉터리에서도 찾는다 (기본: cubrid.conf 의 temp_volume_path, 없으면 DB 디렉터리)
                        DIR 을 열 수 없으면 오류를 출력하고 종료코드 1. cubrid.conf 의 temp_volume_path 를 열 수 없으면 stderr 경고와 함께
                        `SKIPPED VOLUMES` / JSON `skipped_volumes` 에 `[temp dir]`(listed_volid -1) 항목으로 남기고 종료코드 3 (`-V` 와 무관)
+                       다른 디렉터리로 옮긴 사본을 열면 cubrid.conf 의 temp_volume_path 는 원본의 경로이므로 쓰지 않고
+                       chain_notes 에 `temp_volume_path of the original not used: <dir>` 를 남긴다. --temp-path 는 사본에서도 따른다
       --version        도구 버전과 빌드에 쓰인 엔진 헤더 출처(커밋 해시·버전·경로) 출력
   -h, --help           도움말
   -i, --interactive    전체화면 브라우저

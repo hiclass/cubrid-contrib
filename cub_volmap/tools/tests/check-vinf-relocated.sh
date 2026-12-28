@@ -300,4 +300,30 @@ assert srv.get("state") == "not_running" and not srv.get("pid") and srv.get("log
 print("  ok  5d: relocated copy with no _lgat anywhere + same-name cub_server -> chain note, not_running, no pid")
 PY
 
+# --- Case 6: temp_volume_path from cubrid.conf belongs to the original, not to the copy ---
+OTMP="$TMP/orig_temp"
+mkdir -p "$OTMP"
+dd if=/dev/zero of="$OTMP/${DB_NAME}_t32766" bs=16384 count=1 status=none
+printf '[common]\ntemp_volume_path=%s\n' "$OTMP" > "$TMP/cubrid.conf"
+python3 - "$BIN" "$TMP/cubrid.conf" "$OTMP" "$ORIG" "$COPY1" "$DB_NAME" <<'PY'
+import json, os, subprocess, sys
+BIN, conf, otmp, orig, copy, db = sys.argv[1:7]
+env = dict(os.environ, CUBRID_CONF_FILE=conf)
+def run(*a):
+    p = subprocess.run([BIN, "--format=json", *a], capture_output=True, text=True, env=env)
+    return p.returncode, json.loads(p.stdout)
+def uses(j):
+    return any(x["path"].startswith(otmp + "/") for x in j["volumes"] + j["skipped_volumes"])
+note = "temp_volume_path of the original not used: " + otmp
+rc, j = run(f"{orig}/{db}_vinf")
+assert uses(j) and note not in j["chain_notes"], f"original must use temp_volume_path: {j['skipped_volumes']}"
+for what, arg in (("vinf", f"{copy}/{db}_vinf"), ("volume file", f"{copy}/{db}")):
+    rc, j = run(arg)
+    assert not uses(j), f"copy opened by {what} scanned the original's temp directory: {j['skipped_volumes']}"
+    assert rc == 0 and note in j["chain_notes"], f"{what}: rc={rc} {j['chain_notes']}"
+rc, j = run("--temp-path", otmp, f"{copy}/{db}_vinf")
+assert uses(j) and note not in j["chain_notes"], "--temp-path must be honoured on a copy"
+print("  ok  6: conf temp_volume_path ignored (and noted) on a copy, kept for the original; --temp-path honoured")
+PY
+
 echo "-> PASS"

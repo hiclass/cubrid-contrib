@@ -489,7 +489,7 @@ namespace cub_volmap
 	  }
 	else
 	  {
-	    (void) DatabaseConfig::readTempVolumePath (dbName_, tempPath_);
+	    readConfTempPath (isVolumeRelocated (startPath, startHdr.volFullname));
 	  }
 
 	layout_ = VolumeLayoutDetector::probeVolume (startPath);
@@ -605,7 +605,7 @@ namespace cub_volmap
       }
     else
       {
-	(void) DatabaseConfig::readTempVolumePath (dbName_, tempPath_);
+	readConfTempPath (vinfRelocated_);
       }
 
     bool foundActiveLogEntry = false;
@@ -955,6 +955,17 @@ namespace cub_volmap
 					 return note.compare (0, brokenPrefix.size (), brokenPrefix) == 0;
 				       }),
 		       chainNotes_.end ());
+  }
+
+  /* cubrid.conf names the original's temp directory, so a relocated copy must not scan it. */
+  void VolumeRepository::readConfTempPath (bool relocated)
+  {
+    if (DatabaseConfig::readTempVolumePath (dbName_, tempPath_) && relocated
+	&& !FormatUtil::sameDir (tempPath_.c_str (), baseDir_.c_str ()))
+      {
+	appendChainNoteUnique ("temp_volume_path of the original not used: " + tempPath_);
+	tempPath_.clear ();
+      }
   }
 
   void VolumeRepository::appendChainNoteUnique (const std::string &note)
