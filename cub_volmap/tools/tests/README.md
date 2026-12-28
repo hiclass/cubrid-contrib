@@ -11,7 +11,7 @@ root (`cub_volmap/`). Everything compiles against `src/` and the vendored
 | `check-chain-break.sh <dir>` | directory holding `lbvdb` and `lbvdb_x001` | No-vinf chain walk: broken/missing/recovered volumes in `skipped_volumes`, exit codes |
 | `check-tracker.sh <db_vinf>` | any offline DB | Tracker walk vs. first-page probe give the same files/sectors/findings |
 | `check-options.sh [db]` | registered DB (`lbvdb` default) | Option parsing, exit codes, `-i` conflicts, `--warn-idle` |
-| `check-stdout.sh <db_vinf>` | any offline DB | ANSI codes only on a terminal; none in a file, a pipe or JSON |
+| `check-stdout.sh <db_vinf>` | any offline DB | ANSI codes only on a terminal; none in a file, a pipe or JSON; exit 1 when a write fails |
 | `check-storage-format.sh <db_vinf>` | any offline DB | Slot, LOB, OOS and bestspace decoding match values computed independently from the same DB |
 | `check-vinf-relocated.sh <dir>` | directory holding `lbvdb` | A copied `_vinf` opens the copy: chain notes, server state, temp path |
 | `check-refresh-fs.sh <db_vinf>` | offline DB, root (mounts a ramfs in a private namespace) | Refresh short-circuit is used only on verified local filesystems |

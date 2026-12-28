@@ -14,7 +14,7 @@
 #  See the License for the specific language governing permissions and
 #  limitations under the License.
 #
-# check-stdout.sh - stdout handling: ANSI codes only on a terminal.
+# check-stdout.sh - stdout handling: ANSI codes only on a terminal, exit 1 when a write fails.
 #
 # Usage: sh tools/tests/check-stdout.sh <db_vinf>
 set -eu
@@ -64,6 +64,15 @@ for name, args in (("(none)", []), ("--plain", ["--plain"]), ("--format=json", [
         ok = len(out) > 0 and (n > 0) == want
         bad += not ok
         print(f"  {'ok  ' if ok else 'FAIL'} {name:14s} {where:8s} control characters {n} ({'expected' if want else 'want 0'})")
+for name, args in (("--version", ["--version"]), ("--help", ["--help"]), ("(none)", [DB]), ("--format=json", ["--format=json", DB])):
+    fd = "stderr" if name == "--help" else "stdout"        # usage goes to stderr
+    for what, shell in (("/dev/full", "> /dev/full"), ("closed", ">&-"), ("/dev/null", "> /dev/null")):
+        redir = ("2" if fd == "stderr" else "") + shell
+        rc = subprocess.run(["sh", "-c", 'exec "$0" "$@" ' + redir, BIN] + args,
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode
+        want = 0 if what == "/dev/null" else 1
+        bad += rc != want
+        print(f"  {'ok  ' if rc == want else 'FAIL'} {name:14s} {fd} {what:9s} exit {rc} (want {want})")
 sys.exit(1 if bad else 0)
 PY
 echo "-> PASS"

@@ -58,11 +58,16 @@ namespace cub_volmap
     if (ps == ParseStatus::Help)
       {
 	OptionParser::printUsage (argv[0]);
-	return EXIT_SUCCESS;
+	return std::ferror (stderr) != 0 ? EXIT_FAILURE : EXIT_SUCCESS;
       }
     if (ps == ParseStatus::Version)
       {
 	OptionParser::printVersion ();
+	if (std::ferror (stdout) != 0 || std::fflush (stdout) != 0)
+	  {
+	    std::fprintf (stderr, "volmap: error writing output\n");
+	    return EXIT_FAILURE;
+	  }
 	return EXIT_SUCCESS;
       }
     if (ps == ParseStatus::Error)

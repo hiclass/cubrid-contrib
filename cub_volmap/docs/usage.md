@@ -314,7 +314,7 @@ cub_volmap --plain --check -B cbench.bcb cbench         # 볼륨별 buf/unflushe
 cub_volmap /path/to/olddb_vinf                          # 서버 없는 장비에서 10.x 백업 볼륨 분석 (이동된 _vinf 는 같은 디렉터리 파일 우선)
 ```
 
-- **결과 저장**: 도구는 어떤 파일도 만들거나 쓰지 않는다. 결과는 표준 출력으로만 나오므로 `> 파일` 로 저장한다(터미널이 아니면 색·제어 문자는 자동으로 빠진다). `sudo cub_volmap ... > 파일` 에서 파일을 여는 것은 `sudo` 가 아니라 호출한 셸이므로 저장은 호출한 계정의 권한으로 일어난다.
+- **결과 저장**: 도구는 어떤 파일도 만들거나 쓰지 않는다. 결과는 표준 출력으로만 나오므로 `> 파일` 로 저장한다(터미널이 아니면 `--plain` 과 같은 출력이 되어 색·제어 문자와 특수 문자가 빠진다). 쓰기에 실패하면(디스크 가득 참 등) 종료코드 1 로 끝난다(`--version`·`--help` 포함). `| head` 처럼 읽는 쪽이 먼저 닫으면 `SIGPIPE` 로 끝나 셸에는 141 로 보인다. `sudo cub_volmap ... > 파일` 에서 파일을 여는 것은 `sudo` 가 아니라 호출한 셸이므로 저장은 호출한 계정의 권한으로 일어난다.
 - **이동된 `_vinf` 처리**: 연 `_vinf` 의 디렉터리가 내부 `-5` 항목의 디렉터리와 다르면(다른 장비·디렉터리로 복사된 백업 등) `chain_notes` 에 `vinf relocated: <원래 디렉터리> -> <연 디렉터리>` 를 남기고, 각 볼륨·`_lgat` 를 ① 연 `_vinf` 옆의 같은 이름 파일 우선, ② 없으면 `_vinf` 에 적힌 저장 경로(있을 때만 `chain_notes` 표시; `_lgat` 이 저장 경로에서 열리고 잠겨 있으면 `server.state` 는 `"running_unverified"`, 잠겨 있지 않으면 `"not_running"`), ③ 둘 다 없으면 볼륨은 `skipped_volumes` 에, `_lgat` 는 `chain_notes` 에 `active log not found: <경로>` 로 기록한다(`_lgat` 부재만으로는 종료코드가 바뀌지 않음). 서버 판정(`_lgat` 잠금·`/proc/<pid>/fd` 대조)은 항상 ①②로 고른 `_lgat` 에 대해 하며, 이동된 `_vinf` 에서는 원본 서버의 PID·I/O·유틸리티 상태를 사본에 귀속하지 않는다(`log_lock_pid` 와 `chain_notes`·`state_detail` 로만 알린다).
 
 ## 6. 화면이 깨질 때 (Troubleshooting)
