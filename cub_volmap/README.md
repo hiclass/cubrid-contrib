@@ -92,6 +92,7 @@ Exit codes: `0` clean, `1` usage/open error (including ambiguous DB name), `2` f
 
 ```sh
 sh tools/update-headers.sh --check           # compare vendored headers + mirrored struct sources vs develop (no writes)
+                                             #   exit 0 = match, 2 = differences, 3 = baseline unavailable, struct sources not compared
 sh tools/update-headers.sh --update --build  # update headers + HEADER_SOURCE.txt and verify build
 sh tools/smoke-test.sh [db-or-volume-file]   # offline build + CLI smoke check
 git add third_party/cubrid_headers && git commit

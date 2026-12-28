@@ -185,6 +185,7 @@ done
 
 if [ "$MODE" = "check" ]; then
   STRUCT_DIFF=0
+  STRUCT_UNVERIFIED=0
   if [ -n "$OLD_SHA" ] && [ "$OLD_SHA" != "$COMMIT_SHA" ]; then
     if [ -n "${SRC:-}" ]; then
       if git -C "$SRC" cat-file -e "$OLD_SHA^{commit}" 2>/dev/null; then
@@ -197,11 +198,13 @@ if [ "$MODE" = "check" ]; then
           fi
         done
       else
-        echo "note: baseline commit $OLD_SHA not in local SRC; compare STRUCT_COPY_SOURCES manually vs $COMMIT_SHA"
+        echo "UNVERIFIED: baseline commit $OLD_SHA not in local SRC; struct-copy sources could not be compared vs $COMMIT_SHA"
+        STRUCT_UNVERIFIED=1
       fi
     else
       if ! curl -fsSL "$RAW_REPO/$OLD_SHA/src/base/porting.h" -o /dev/null 2>/dev/null; then
-        echo "note: baseline commit $OLD_SHA not reachable on $RAW_REPO; compare STRUCT_COPY_SOURCES manually vs $COMMIT_SHA"
+        echo "UNVERIFIED: baseline commit $OLD_SHA not reachable on $RAW_REPO; struct-copy sources could not be compared vs $COMMIT_SHA"
+        STRUCT_UNVERIFIED=1
       else
         mkdir -p "$TMP/old_struct" "$TMP/new_struct"
         for s in $STRUCT_SOURCES; do
@@ -218,19 +221,27 @@ if [ "$MODE" = "check" ]; then
           elif [ "$has_old" -ne "$has_new" ]; then
             echo "STRUCT SOURCE ADDED/REMOVED between $OLD_SHA and $COMMIT_SHA: $s"
             STRUCT_DIFF=1
+          else
+            echo "UNVERIFIED: could not fetch $s at $OLD_SHA and $COMMIT_SHA from $RAW_REPO"
+            STRUCT_UNVERIFIED=1
           fi
         done
       fi
     fi
   fi
 
-  if [ "$DIFF_FOUND" -eq 0 ] && [ "$STRUCT_DIFF" -eq 0 ]; then
+  # exit 0 = match, 2 = differences found, 3 = struct-copy sources could not be compared (not a match)
+  if [ "$DIFF_FOUND" -eq 0 ] && [ "$STRUCT_DIFF" -eq 0 ] && [ "$STRUCT_UNVERIFIED" -eq 0 ]; then
     echo "headers and struct-copy sources match vendored baseline ($COMMIT_SHA)"
     exit 0
   fi
   [ "$DIFF_FOUND" -ne 0 ] && echo "header differences found vs vendored tree" >&2
   [ "$STRUCT_DIFF" -ne 0 ] && echo "struct-copy upstream source differences found (manual review of src/ondisk/storage_ondisk_layout.hpp required)" >&2
-  exit 2
+  if [ "$DIFF_FOUND" -ne 0 ] || [ "$STRUCT_DIFF" -ne 0 ]; then
+    exit 2
+  fi
+  echo "headers match but struct-copy sources were not compared (exit 3)" >&2
+  exit 3
 fi
 
 for h in $HEADERS; do

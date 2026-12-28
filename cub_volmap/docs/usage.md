@@ -381,6 +381,7 @@ sh tools/release.sh 0.7 --publish    # gh 인증 상태에서 초안(draft) 릴�
 
 ```sh
 sh tools/update-headers.sh --check           # latest develop (또는 REF=<태그|해시> / SRC=<경로>) 와 차이 확인
+                                             #   종료코드 0 = 일치, 2 = 헤더 또는 구조체 소스 차이, 3 = 기준 커밋을 구할 수 없어 구조체 소스를 비교하지 못함(일치 아님)
 sh tools/update-headers.sh --update --build  # 헤더·HEADER_SOURCE.txt 갱신 및 빌드 확인 (SRC 미커밋 수정 시 거부)
 sh tools/smoke-test.sh [db|volume-file]      # 오프라인 빌드·--version·--help·--plain·JSON 검증
 git add third_party/cubrid_headers && git commit
