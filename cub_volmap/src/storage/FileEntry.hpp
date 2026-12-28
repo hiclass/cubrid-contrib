@@ -54,12 +54,19 @@ namespace cub_volmap
     uint64_t bitmap = 0;
   };
 
+  struct TablePageRef
+  {
+    VPID vpid{-1, -1};
+    uint64_t lsa = 0;
+  };
+
   /* Represents one discovered CUBRID storage file and its cached sector list. */
   struct FileEntry
   {
     VFID vfid{-1, -1};
     uint64_t hdrLsa = 0;
     std::vector<SectorRef> sects;
+    std::vector<TablePageRef> tablePages; // file table pages after the header page
 
     FILE_TYPE ftype = FILE_UNKNOWN_TYPE;
     OID classOid{-1, -1, -1};

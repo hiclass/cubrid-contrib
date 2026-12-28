@@ -276,6 +276,7 @@ namespace cub_volmap
     dst.vfid = src.vfid;
     dst.hdrLsa = src.hdrLsa;
     dst.sects = src.sects;
+    dst.tablePages = src.tablePages;
     dst.ftype = src.ftype;
     dst.classOid = src.classOid;
     dst.nPageTotal = src.nPageTotal;
@@ -418,6 +419,7 @@ namespace cub_volmap
 	  }
 	r.vfid = s.vfid;
 	r.hdrLsa = s.hdrLsa;
+	r.tablePages = s.tablePages;
 	if (sectsCopied[wi])
 	  {
 	    r.sects.swap (nextSects[wi]);

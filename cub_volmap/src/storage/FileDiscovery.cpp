@@ -325,10 +325,34 @@ namespace cub_volmap
 	  {
 	    return false;
 	  }
+	const uint64_t tableLsa = LsaUtil::headerLsaForCache (cur.data ());
+	if (tableLsa == 0)
+	  {
+	    sawSkippedVol = true;
+	  }
+	files_.writeAt (fileIdx).tablePages.push_back (TablePageRef{next, tableLsa});
 	curPageId = next.pageid;
 	offset = 0;
       }
     return false;
+  }
+
+  /* A chained table page can reach the disk after the header page: compare its LSA too. */
+  bool FileDiscovery::tablePagesUnchanged (const FileEntry &f)
+  {
+    for (const auto &tp : f.tablePages)
+      {
+	Volume *vol = vols_.findByVolId (tp.vpid.volid);
+	FILEIO_PAGE_RESERVED pr;
+	if (vol == nullptr
+	    || vol->readRaw (&pr, sizeof (pr), static_cast<off_t> (tp.vpid.pageid) * vol->ioPageSize ())
+		 != static_cast<ssize_t> (sizeof (pr))
+	    || std::memcmp (&pr.lsa, &tp.lsa, sizeof (tp.lsa)) != 0)
+	  {
+	    return false;
+	  }
+      }
+    return true;
   }
 
   int FileDiscovery::tryFileHeader (Volume &vol, PAGEID pageid, const char *iopage)
@@ -360,6 +384,7 @@ namespace cub_volmap
       }
     FileEntry &f = files_.writeAt (idx);
     f.sects.clear ();
+    f.tablePages.clear ();
     f.sectorsSeen = 0;
     f.allocPages = 0;
     f.refreshedGen = rfEpoch_;
@@ -1900,7 +1925,7 @@ namespace cub_volmap
 	  {
 	    uint64_t lsaNow = 0;
 	    std::memcpy (&lsaNow, &pr.lsa, sizeof (lsaNow));
-	    if (lsaNow == f.hdrLsa)
+	    if (lsaNow == f.hdrLsa && tablePagesUnchanged (f))
 	      {
 		reapplySects (f, fi, true);
 		rfCached_++;
@@ -1965,6 +1990,7 @@ namespace cub_volmap
 	f.allocPages = 0;
 	f.sectorsSeen = 0;
 	f.sects.clear ();
+	f.tablePages.clear ();
 
 	bool complete = true;
 	if (fhead->offset_to_partial_ftab >= 0)

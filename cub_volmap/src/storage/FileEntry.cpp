@@ -73,6 +73,7 @@ namespace cub_volmap
   {
     sectorsSeen = 0;
     sects.clear ();
+    tablePages.clear ();
     hdrLsa = 0;
     allocPages = 0;
     nPageTotal = 0;

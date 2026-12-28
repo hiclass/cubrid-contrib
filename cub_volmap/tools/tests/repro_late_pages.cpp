@@ -14,8 +14,8 @@
  *  limitations under the License.
  */
 
-/* repro_late_pages.cpp - a refresh must pick up a sector table page that reaches the disk after the
- * file header page (the header LSA does not change again). */
+/* repro_late_pages.cpp - a refresh must pick up a sector table page or a chained file table page
+ * that reaches the disk after the file header page (the header LSA does not change again). */
 
 #include "core/Options.hpp"
 #include "ondisk/CubridHeaders.hpp"
@@ -172,6 +172,14 @@ namespace
     put (path, page.data (), page.size (), static_cast<off_t> (sect) * kSectNPages * kPgSz);
   }
 
+  void writeTablePage (const std::string &path, int pageid, const std::vector<int> &sects, int lsaPage)
+  {
+    std::vector<char> page (kPgSz, 0);
+    stamp (page.data (), pageid, lsaPage);
+    (void) fillTable (page.data () + userAreaOffset (), sects, VPID{-1, -1});
+    put (path, page.data (), page.size (), static_cast<off_t> (pageid) * kPgSz);
+  }
+
   struct Viewer
   {
     VolumeRepository vols;
@@ -226,7 +234,28 @@ int main ()
     okBlock ("sector table page written after the file header (log and mtime unchanged)");
   }
 
-  /* 2. Files 1 and 3 both list sector 2; file 1 gives it up later. */
+  /* 2. The table continues on page 65, which reaches the disk after the header. */
+  {
+    writeVol (vol, 0x07);
+    writeFile (vol, 1, {1}, 10, VPID{65, 0});
+    writeTablePage (vol, 65, {}, 9);
+    ageMtime (vol);
+    Viewer v (vinf);
+    CHECK (v.disc.refresh () && v.ownerOf (2) == "?", "sector 2 is not listed yet");
+    writeTablePage (vol, 65, {2}, 10);
+    struct timespec now{};
+    clock_gettime (CLOCK_REALTIME, &now);
+    const struct timespec ts[2] = {{now.tv_sec - 3, 0}, {now.tv_sec - 3, 0}};
+    (void) utimensat (AT_FDCWD, vol.c_str (), ts, 0);
+    CHECK (v.disc.refresh () && !v.disc.lastRefreshShortCircuited (), "a written volume is not short-circuited");
+    CHECK (v.ownerOf (2) == "1", "sector 2 belongs to file 1 once the chained table page has it");
+    const struct timespec t2[2] = {{now.tv_sec - 2, 0}, {now.tv_sec - 2, 0}};
+    (void) utimensat (AT_FDCWD, vol.c_str (), t2, 0);
+    CHECK (v.disc.refresh () && v.disc.lastRefreshWalked () == 0, "an unchanged chained table stays cached");
+    okBlock ("chained file table page written after the file header");
+  }
+
+  /* 3. Files 1 and 3 both list sector 2; file 1 gives it up later. */
   {
     writeVol (vol, 0x0f);
     writeFile (vol, 1, {1, 2}, 10);
@@ -246,7 +275,7 @@ int main ()
     okBlock ("sector released by the other file later");
   }
 
-  /* 3. Real damage: the sector never becomes reserved. Read again each time, reported once. */
+  /* 4. Real damage: the sector never becomes reserved. Read again each time, reported once. */
   {
     writeVol (vol, 0x03);
     writeFile (vol, 1, {1, 2}, 10);
