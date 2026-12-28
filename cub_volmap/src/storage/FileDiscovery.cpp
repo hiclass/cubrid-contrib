@@ -1100,10 +1100,6 @@ namespace cub_volmap
       {
 	return fullPass (prevHadSkipped_ ? FullPass::SkippedVolume : FullPass::FirstRefresh);
       }
-    if (prevHadSkipped_)
-      {
-	return fullPass (FullPass::SkippedVolume);
-      }
     if (!(preLsa_ == prevLogLsa_) || preSig_ != prevVolSig_)
       {
 	return fullPass (FullPass::Changed);
