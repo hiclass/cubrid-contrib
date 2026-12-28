@@ -144,11 +144,13 @@ int main (void) {
   const char *r = getenv ("LOCK_READY");
   int fd = open (p, O_RDWR);
   if (fd < 0) return 2;
-  struct flock fl;
-  memset (&fl, 0, sizeof (fl));
-  fl.l_type = F_WRLCK;
-  fl.l_whence = SEEK_SET;
-  if (fcntl (fd, F_SETLK, &fl) != 0) return 3;
+  if (getenv ("LOCK_NONE") == NULL) {
+    struct flock fl;
+    memset (&fl, 0, sizeof (fl));
+    fl.l_type = F_WRLCK;
+    fl.l_whence = SEEK_SET;
+    if (fcntl (fd, F_SETLK, &fl) != 0) return 3;
+  }
   int rfd = open (r, O_WRONLY | O_CREAT | O_TRUNC, 0644);
   if (rfd >= 0) { (void)!write (rfd, "1", 1); close (rfd); }
   sleep (30);
@@ -198,7 +200,7 @@ wait "$SRV_PID" 2>/dev/null || true
 trap 'rm -rf "$TMP"' EXIT
 
 [ "$RC4" -eq 0 ] || { echo "FAIL 4: expected rc=0, got $RC4 (stderr=$(cat "$TMP/c4.err"))" >&2; exit 1; }
-python3 - "$J4" "$ORIG" "$DB_NAME" <<'PY'
+python3 - "$J4" "$ORIG" "$DB_NAME" "$SRV_PID" <<'PY'
 import json, sys
 j = json.loads(sys.argv[1])
 orig, db = sys.argv[2], sys.argv[3]
@@ -207,7 +209,103 @@ assert f"active log opened from stored path {orig}/{db}_lgat" in notes, notes
 srv = j.get("server", {})
 assert srv.get("state") == "running_unverified", f"expected running_unverified, got {srv}"
 assert "stored path" in (srv.get("state_detail") or ""), f"unexpected state_detail: {srv}"
-print("  ok  4: separated _lgat falls back to stored path, server.state=running_unverified")
+srv_pid = srv.get("pid")
+assert not srv_pid, f"lock holder of the stored-path log must not be attributed to the copy: {srv}"
+assert srv.get("log_lock_pid") == int(sys.argv[4]), f"log_lock_pid should name the stored-path lock holder: {srv}"
+print("  ok  4: separated _lgat falls back to stored path, server.state=running_unverified, pid not attributed")
+PY
+
+# --- Case 5: original locked (running) and the copy HAS its own _lgat beside it ---
+# Cases 1-4 never combined a lock holder with a copy that has _lgat beside it, which is
+# why the stored-path lock lookup went unnoticed.
+start_srv() {  # $1 = lock target, $2 = ready file, $3 = pid file, $4 = "lock" | "open"
+  rm -f "$2"
+  if [ "$4" = open ]; then export LOCK_NONE=1; else unset LOCK_NONE; fi
+  LOCK_TARGET="$1" LOCK_READY="$2" python3 -c '
+import os, subprocess, sys, time
+exe, db, ready = sys.argv[1], sys.argv[2], sys.argv[3]
+p = subprocess.Popen(["cub_server", db], executable=exe)
+for _ in range(100):
+    if os.path.exists(ready): break
+    time.sleep(0.02)
+print(p.pid)
+' "$TMP/lock_srv" "$DB_NAME" "$2" > "$3"
+  unset LOCK_NONE
+  sleep 0.1
+}
+COPY5="$TMP/copy5"
+mkdir -p "$COPY5"
+cp -a "$ORIG/." "$COPY5/"
+start_srv "$ORIG/${DB_NAME}_lgat" "$TMP/c5.ready" "$TMP/c5.pid" lock
+SRV_PID=$(cat "$TMP/c5.pid")
+trap 'kill "$SRV_PID" 2>/dev/null || true; rm -rf "$TMP"' EXIT
+set +e
+J5=$("$BIN" --plain --check --format=json "$COPY5/${DB_NAME}_vinf" 2>"$TMP/c5.err")
+RC5=$?
+set -e
+kill "$SRV_PID" 2>/dev/null || true
+wait "$SRV_PID" 2>/dev/null || true
+[ "$RC5" -eq 0 ] || { echo "FAIL 5a: expected rc=0, got $RC5 (stderr=$(cat "$TMP/c5.err"))" >&2; exit 1; }
+python3 - "$J5" "$SRV_PID" <<'PY'
+import json, sys
+j = json.loads(sys.argv[1])
+srv = j.get("server", {})
+assert srv.get("state") == "not_running", f"copy with its own unlocked _lgat must be not_running, got {srv}"
+assert not srv.get("pid") and srv.get("log_lock_pid") == 0, f"original's lock holder leaked into the copy: {srv}"
+assert "stored path" not in "\n".join(j["chain_notes"]).replace("vol 1 opened", ""), j["chain_notes"]
+print("  ok  5a: original locked + _lgat beside the copy -> not_running, log_lock_pid=0, no pid")
+PY
+
+# 5b: original running with file_lock=no (holds _lgat open, no fcntl lock): fd/inode match
+# must be against the copy's _lgat, so the copy still reads not_running.
+start_srv "$ORIG/${DB_NAME}_lgat" "$TMP/c5b.ready" "$TMP/c5b.pid" open
+SRV_PID=$(cat "$TMP/c5b.pid")
+trap 'kill "$SRV_PID" 2>/dev/null || true; rm -rf "$TMP"' EXIT
+set +e
+J5B=$("$BIN" --plain --check --format=json "$COPY5/${DB_NAME}_vinf" 2>"$TMP/c5b.err")
+RC5B=$?
+set -e
+kill "$SRV_PID" 2>/dev/null || true
+wait "$SRV_PID" 2>/dev/null || true
+[ "$RC5B" -eq 0 ] || { echo "FAIL 5b: expected rc=0, got $RC5B" >&2; exit 1; }
+python3 - "$J5B" <<'PY'
+import json, sys
+srv = json.loads(sys.argv[1]).get("server", {})
+assert srv.get("state") == "not_running" and not srv.get("pid"), f"file_lock=no original leaked into the copy: {srv}"
+print("  ok  5b: original open without lock (file_lock=no) + _lgat beside the copy -> not_running")
+PY
+
+# 5c: original stopped (no lock holder) and _lgat beside the copy.
+J5C=$("$BIN" --plain --check --format=json "$COPY5/${DB_NAME}_vinf")
+python3 - "$J5C" <<'PY'
+import json, sys
+srv = json.loads(sys.argv[1]).get("server", {})
+assert srv.get("state") == "not_running" and srv.get("log_lock_pid") == 0, srv
+print("  ok  5c: original stopped + _lgat beside the copy -> not_running")
+PY
+# 5d: relocated copy whose _lgat exists nowhere (stored dir gone too) while a same-name
+# cub_server runs: no log to test against, so the name-only fallback must not attribute it.
+COPY5D="$TMP/copy5d"
+mkdir -p "$COPY5D"
+cp -a "$ORIG/." "$COPY5D/"
+rm -f "$COPY5D/${DB_NAME}_lgat"
+sed -i "s|$ORIG|$TMP/gone|g" "$COPY5D/${DB_NAME}_vinf"
+start_srv "$ORIG/${DB_NAME}_lgat" "$TMP/c5d.ready" "$TMP/c5d.pid" lock
+SRV_PID=$(cat "$TMP/c5d.pid")
+trap 'kill "$SRV_PID" 2>/dev/null || true; rm -rf "$TMP"' EXIT
+set +e
+J5D=$("$BIN" --plain --check --format=json "$COPY5D/${DB_NAME}_vinf" 2>"$TMP/c5d.err")
+RC5D=$?
+set -e
+kill "$SRV_PID" 2>/dev/null || true
+wait "$SRV_PID" 2>/dev/null || true
+trap 'rm -rf "$TMP"' EXIT
+[ "$RC5D" -eq 0 ] || { echo "FAIL 5d: expected rc=0, got $RC5D ($(cat "$TMP/c5d.err"))" >&2; exit 1; }
+python3 - "$J5D" <<'PY'
+import json, sys
+srv = json.loads(sys.argv[1]).get("server", {})
+assert srv.get("state") == "not_running" and not srv.get("pid") and srv.get("log_lock_pid") == -1, f"same-name server attributed to a copy with no active log: {srv}"
+print("  ok  5d: relocated copy with no _lgat anywhere + same-name cub_server -> not_running, no pid")
 PY
 
 echo "-> PASS"

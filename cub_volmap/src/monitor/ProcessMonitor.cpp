@@ -565,11 +565,12 @@ namespace cub_volmap
   } // namespace
 
   void ProcessMonitor::scan (const std::string &dbName, const std::string &vinfPath, const std::string &dbRelease,
-			     const std::string &activeLogPath, bool activeLogFromStoredPath)
+			     const std::string &activeLogPath, bool activeLogFromStoredPath, bool vinfRelocated)
   {
     ProcessSnapshot np;
     np.sampledAt = std::time (nullptr);
     np.activeLogFromStoredPath = activeLogFromStoredPath;
+    np.vinfRelocated = vinfRelocated;
 
     DIR *d = opendir ("/proc");
     if (d == nullptr || dbName.empty ())
@@ -709,10 +710,12 @@ namespace cub_volmap
      * instances sharing the same DB name are attributed accurately (and offline
      * copies with an unlocked _lgat never borrow another instance's PID). */
     np.logLockPid = -1;
-    std::string lgPath;
-    if (!DatabaseConfig::findPathInVinf (vinfPath, kActiveLogVolId, lgPath))
+    /* The resolved path comes first: for a relocated _vinf it is the copy's own _lgat,
+     * while the path stored inside the _vinf still names the original's. */
+    std::string lgPath = activeLogPath;
+    if (lgPath.empty ())
       {
-	lgPath = activeLogPath;
+	(void) DatabaseConfig::findPathInVinf (vinfPath, kActiveLogVolId, lgPath);
       }
     struct stat lgSt{};
     bool haveLgStat = false;
@@ -790,8 +793,9 @@ namespace cub_volmap
 	    lastFdMatchedPid_ = sawFdDenied ? 0 : np.serverPid;
 	  }
       }
-    else if (np.logLockPid < 0 && !serverCands.empty ())
+    else if (np.logLockPid < 0 && !serverCands.empty () && !vinfRelocated)
       {
+	/* no active log to test against: name-only attribution, never for a relocated copy */
 	np.serverPid = serverCands[0].pid;
 	serverStarttime = serverCands[0].starttime;
       }
@@ -801,19 +805,26 @@ namespace cub_volmap
 	np.procRestricted = true;
       }
 
+    if (activeLogFromStoredPath)
+      {
+	/* The lock holder belongs to the original DB, not to this relocated copy:
+	 * keep logLockPid for the state text, but attribute no pid, I/O or utility. */
+	np.serverPid = 0;
+	np.serverRegistered = 0;
+	lastRegPid_ = 0;
+	lastRegResult_ = 0;
+	regAge_ = 0;
+      }
+    if (vinfRelocated)
+      {
+	np.util.clear ();
+	np.utilPid = 0;
+	np.utilElapsed = 0;
+      }
     if (np.serverPid > 0)
       {
 	np.serverElapsed = readProcessElapsed (np.serverPid);
-	if (activeLogFromStoredPath)
-	  {
-	    np.serverRegistered = -1;
-	    lastRegPid_ = 0;
-	    lastRegResult_ = 0;
-	    regAge_ = 0;
-	  }
-	else
-	  {
-	    int maj = 0, min = 0;
+	int maj = 0, min = 0;
 	    if (std::sscanf (dbRelease.c_str (), "%d.%d", &maj, &min) == 2 && (maj > 11 || (maj == 11 && min >= 1)))
 	      {
 		/* Reuse /proc/<pid>/net/unix result for 10 ticks when the same server PID is confirmed registered;
@@ -840,7 +851,6 @@ namespace cub_volmap
 		lastRegResult_ = 0;
 		regAge_ = 0;
 	      }
-	  }
       }
     else
       {
@@ -867,6 +877,13 @@ namespace cub_volmap
       {
 	std::snprintf (out, sizeof (out), "unknown (/proc hidepid or permission restricted)");
       }
+    else if (snap_.activeLogFromStoredPath && snap_.logLockPid > 0)
+      {
+	std::snprintf (out, sizeof (out),
+		       "running, unverified (relocated vinf: the active log at its stored path is locked by pid %ld;"
+		       " that process is not attributed to this copy)",
+		       static_cast<long> (snap_.logLockPid));
+      }
     else if (snap_.serverPid > 0 && snap_.serverRegistered == 1)
       {
 	std::snprintf (out, sizeof (out), "running (cub_server pid %ld%s)",
@@ -879,10 +896,8 @@ namespace cub_volmap
 			 : (snap_.logLockPid == 0)	       ? "the active log is not locked"
 							       : "active log lock unverified";
 	std::snprintf (out, sizeof (out),
-		       "running, unverified (cub_server pid %ld%s; %s; %s)",
-		       static_cast<long> (snap_.serverPid), up, lk,
-		       snap_.activeLogFromStoredPath ? "active log opened from stored path of relocated vinf"
-						     : "registration with cub_master is unverified");
+		       "running, unverified (cub_server pid %ld%s; %s; registration with cub_master is unverified)",
+		       static_cast<long> (snap_.serverPid), up, lk);
       }
     else if (snap_.serverPid > 0)
       {
@@ -913,16 +928,16 @@ namespace cub_volmap
       {
 	return "/proc hidepid or permission restricted";
       }
+    if (snap_.activeLogFromStoredPath && snap_.logLockPid > 0)
+      {
+	return "active log opened from stored path of relocated vinf; its lock holder is not attributed to this copy";
+      }
     if (snap_.serverPid > 0 && snap_.serverRegistered == 1)
       {
 	return "";
       }
     if (snap_.serverPid > 0 && snap_.serverRegistered == -1)
       {
-	if (snap_.activeLogFromStoredPath)
-	  {
-	    return "active log opened from stored path of relocated vinf";
-	  }
 	return "registration with cub_master is unverified (<11.1 or /proc/<pid>/net/unix unreadable)";
       }
     if (snap_.serverPid > 0)
@@ -941,6 +956,10 @@ namespace cub_volmap
     if (!snap_.scanned || snap_.procRestricted)
       {
 	return "unknown";
+      }
+    if (snap_.activeLogFromStoredPath && snap_.logLockPid > 0)
+      {
+	return "running_unverified";
       }
     if (snap_.serverPid > 0 && snap_.serverRegistered == 1)
       {

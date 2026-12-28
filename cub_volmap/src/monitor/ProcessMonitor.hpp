@@ -31,6 +31,7 @@ namespace cub_volmap
     bool scanned = false;
     bool procRestricted = false;
     bool activeLogFromStoredPath = false;
+    bool vinfRelocated = false;
     pid_t serverPid = 0;
     int serverRegistered = 0; // 1 registered, 0 not, -1 not observable (<11.1)
     pid_t logLockPid = -1;    // holder of active log write lock, 0 nobody, -1 unchecked
@@ -48,7 +49,8 @@ namespace cub_volmap
   {
     public:
       void scan (const std::string &dbName, const std::string &vinfPath, const std::string &dbRelease,
-		 const std::string &activeLogPath = "", bool activeLogFromStoredPath = false);
+		 const std::string &activeLogPath = "", bool activeLogFromStoredPath = false,
+		 bool vinfRelocated = false);
 
       const ProcessSnapshot &snapshot () const noexcept { return snap_; }
 

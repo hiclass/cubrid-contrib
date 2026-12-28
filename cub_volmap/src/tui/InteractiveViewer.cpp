@@ -1977,7 +1977,7 @@ namespace cub_volmap
     const std::string prevState = proc_.serverStateName ();
     const std::string prevUtil = proc_.snapshot ().util;
     proc_.scan (opts_.dbName, vols_.vinfPath (), vols_.logInfo ().release, vols_.activeLogPath (),
-		vols_.activeLogFromStoredPath ());
+		vols_.activeLogFromStoredPath (), vols_.vinfRelocated ());
     bool newHold = false;
     if (gate)
       {
@@ -2075,7 +2075,7 @@ namespace cub_volmap
   {
     refreshLiveDiagnostics ();
     proc_.scan (opts_.dbName, vols_.vinfPath (), vols_.logInfo ().release, vols_.activeLogPath (),
-		vols_.activeLogFromStoredPath ());
+		vols_.activeLogFromStoredPath (), vols_.vinfRelocated ());
     std::vector<std::string> lines;
     lines.emplace_back ("=== Server & Monitor Status ===");
     if (vols_.hasUnsupportedSelected (opts_.volFilter))
@@ -2599,7 +2599,7 @@ namespace cub_volmap
     const std::string prevSrv = proc_.serverStateName ();
     const std::string prevUtil = proc_.snapshot ().util;
     proc_.scan (opts_.dbName, vols_.vinfPath (), vols_.logInfo ().release, vols_.activeLogPath (),
-		vols_.activeLogFromStoredPath ());
+		vols_.activeLogFromStoredPath (), vols_.vinfRelocated ());
     bool newHold = false;
     if (gate)
       {

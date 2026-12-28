@@ -292,9 +292,9 @@ JSON 최상위에는 정수 필드 `"schema_version": 1` 이 포함된다.
 | `server.state` | 나오는 조건 | `server.state_detail` |
 |---|---|---|
 | `"running"` | `cub_server` PID 를 확인했고 `/proc/<pid>/net/unix` 에서 `NSpid` 기준 `cub_master` 등록 소켓(`cubrid_tcp_setup_server<nspid>`)이 보임 (11.1+) | `null` |
-| `"running_unverified"` | `cub_server` PID 를 확인했으나 릴리스가 11.1 미만이거나 `/proc/<pid>/status`·`/proc/<pid>/net/unix` 를 읽을 수 없거나 이동된 `_vinf` 가 저장 경로의 원본 로그를 열었음 | `"registration with cub_master is unverified (<11.1 or /proc/<pid>/net/unix unreadable)"` 또는 `"active log opened from stored path of relocated vinf"` |
+| `"running_unverified"` | `cub_server` PID 를 확인했으나 릴리스가 11.1 미만이거나 `/proc/<pid>/status`·`/proc/<pid>/net/unix` 를 읽을 수 없음. 또는 이동된 `_vinf` 옆에 `_lgat` 가 없어 저장 경로의 원본 로그를 열었는데 그 로그가 잠겨 있음(원본이 실행 중) — 이때 `pid` 는 `0`, `registered` 는 `null`, `log_lock_pid` 만 원본 로그의 잠금 보유 PID 를 적고, 그 프로세스의 I/O·유틸리티 상태는 이 사본에 귀속하지 않는다 | `"registration with cub_master is unverified (<11.1 or /proc/<pid>/net/unix unreadable)"` 또는 `"active log opened from stored path of relocated vinf; its lock holder is not attributed to this copy"` |
 | `"not_registered"` | `cub_server` PID 를 확인했으나(11.1+) `/proc/<pid>/net/unix` 에 등록 소켓이 없음 (기동·복구 중이거나 마스터 미실행) | `"not registered with cub_master (recovering, or master not running)"` |
-| `"not_running"` | 해당 DB 의 `cub_server` 프로세스가 없음 (`_lgat` 미잠금·`/proc/<pid>/fd` 미일치 포함) | 정상 종료 시 `null`, 비정상 종료(`is_shutdown == 0`) 시 `"not shut down cleanly: restart recovery has not run (or runs elsewhere)"` |
+| `"not_running"` | 해당 DB 의 `cub_server` 프로세스가 없음 (`_lgat` 미잠금·`/proc/<pid>/fd` 미일치 포함). 이동된 `_vinf` 옆에 `_lgat` 가 있는 사본은 원본 서버가 떠 있어도 사본의 `_lgat` 로 판정하므로 여기에 든다 | 정상 종료 시 `null`, 비정상 종료(`is_shutdown == 0`) 시 `"not shut down cleanly: restart recovery has not run (or runs elsewhere)"` |
 | `"unknown"` | `/proc` 을 읽을 수 없거나, 비-root 환경에서 `hidepid=1`/`2`·권한 제한으로 후보를 확인할 수 없거나, 미잠금 `_lgat` 에 대해 `/proc/<pid>/fd` 권한이 거부됨 | `"/proc not readable"` 또는 `"/proc hidepid or permission restricted"` |
 
 - **stdout 은 JSON 문서만 담는다.** 볼륨 열기 실패·레이아웃 판별 경고·`-B` 로드 실패·`--deep` 스킵 안내 같은 진단 메시지는 stderr 로만 나간다
@@ -320,7 +320,7 @@ cub_volmap --plain --check -B cbench.bcb cbench         # 볼륨별 buf/unflushe
 cub_volmap /path/to/olddb_vinf                          # 서버 없는 장비에서 10.x 백업 볼륨 분석 (이동된 _vinf 는 같은 디렉터리 파일 우선)
 ```
 
-- **이동된 `_vinf` 처리**: 연 `_vinf` 의 디렉터리가 내부 `-5` 항목의 디렉터리와 다르면(다른 장비·디렉터리로 복사된 백업 등) `chain_notes` 에 `vinf relocated: <원래 디렉터리> -> <연 디렉터리>` 를 남기고, 각 볼륨·`_lgat` 를 ① 연 `_vinf` 옆의 같은 이름 파일 우선, ② 없으면 `_vinf` 에 적힌 저장 경로(있을 때만 `chain_notes` 표시; `_lgat` 이 저장 경로에서 열리면 `server.state` 는 `"running_unverified"`), ③ 둘 다 없으면 `skipped_volumes` 에 기록한다. `-o` 덮어쓰기 보호는 복사본과 살아 있는 원본 경로 모두에 적용된다(삭제된 원본 디렉터리는 `-o` 를 막지 않음).
+- **이동된 `_vinf` 처리**: 연 `_vinf` 의 디렉터리가 내부 `-5` 항목의 디렉터리와 다르면(다른 장비·디렉터리로 복사된 백업 등) `chain_notes` 에 `vinf relocated: <원래 디렉터리> -> <연 디렉터리>` 를 남기고, 각 볼륨·`_lgat` 를 ① 연 `_vinf` 옆의 같은 이름 파일 우선, ② 없으면 `_vinf` 에 적힌 저장 경로(있을 때만 `chain_notes` 표시; `_lgat` 이 저장 경로에서 열리고 잠겨 있으면 `server.state` 는 `"running_unverified"`, 잠겨 있지 않으면 `"not_running"`), ③ 둘 다 없으면 `skipped_volumes` 에 기록한다. 서버 판정(`_lgat` 잠금·`/proc/<pid>/fd` 대조)은 항상 ①②로 고른 `_lgat` 에 대해 하며, 이동된 `_vinf` 에서는 원본 서버의 PID·I/O·유틸리티 상태를 사본에 귀속하지 않는다(`log_lock_pid` 와 `chain_notes`·`state_detail` 로만 알린다). `-o` 덮어쓰기 보호는 복사본과 살아 있는 원본 경로 모두에 적용된다(삭제된 원본 디렉터리는 `-o` 를 막지 않음).
 
 ## 6. 화면이 깨질 때 (Troubleshooting)
 
