@@ -63,7 +63,7 @@ namespace cub_volmap
   {
     const std::string st = proc_.serverStateDescription (vols_.logInfo ().shutdownState);
     const bool cleanStop = vols_.logInfo ().shutdownState == 1 && proc_.snapshot ().serverPid <= 0;
-    std::fprintf (fp, "  server: %s%s\n", st.c_str (), cleanStop ? ", log shut down cleanly" : "");
+    std::fprintf (fp, "  process: %s%s\n", st.c_str (), cleanStop ? ", log shut down cleanly" : "");
     const auto &ps = proc_.snapshot ();
     if (!ps.util.empty ())
       {

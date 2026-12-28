@@ -2014,7 +2014,7 @@ namespace cub_volmap
       {
 	lines.emplace_back ("  warning: " + vols_.unsupportedBannerSelected (opts_.volFilter));
       }
-    lines.emplace_back ("  server: " + proc_.serverStateDescription (vols_.logInfo ().shutdownState));
+    lines.emplace_back ("  process: " + proc_.serverStateDescription (vols_.logInfo ().shutdownState));
     if (io_.state () == 1)
       {
 	char ib[128];

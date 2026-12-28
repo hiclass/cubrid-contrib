@@ -111,7 +111,7 @@ cub_volmap [옵션] <database-name | vinf-path | volume-file>
 ### 옆에서 도는 것의 감지 (/proc 만 읽는다)
 
 서버에는 아무것도 묻지 않고, 리눅스가 공개하는 두 가지 — 프로세스 명령줄과 소켓 표 — 로
-이 DB 옆에서 무엇이 도는지 본다. 결과는 배치 출력 머리(`server:`·`maintenance:`·`disk:` 줄)와
+이 DB 옆에서 무엇이 도는지 본다. 결과는 배치 출력 머리(`process:`·`maintenance:`·`disk:` 줄)와
 JSON(`server`·`maintenance`·`disk`)에 적히고, 인터랙티브에서는 2행 헤더에 표시된다.
 
 | 신호 | 어떻게 아는가 | 인터랙티브·게이트 동작 |
@@ -120,7 +120,7 @@ JSON(`server`·`maintenance`·`disk`)에 적히고, 인터랙티브에서는 2�
 | 유틸리티 실행 중 (`backupdb`·`restoredb`·`checkdb`·`compactdb`·`vacuumdb`·`loaddb`·`unloaddb`·`addvoldb`·`optimizedb`·`copydb`·`deletedb`·`renamedb`·`diagdb`) | `cubrid`/`cub_admin <유틸> … <db>` 명령줄(각 유틸리티가 값을 받는 옵션의 인자만 건너뛰고 위치 인자가 DB 이름과 정확히 일치하거나 `<db>@<host>` 형태일 때만 매칭 — 예: `loaddb -u demodb otherdb` 오탐 방지, `compactdb -d demodb`·`restoredb -p demodb`·`checkdb demodb@localhost` 감지). 어느 계정이든 읽을 수 있다. 엔진은 "백업 중"을 메모리에만 두고 로그 헤더에 적지 않으므로 이 프로세스가 서버 밖의 유일한 표시다 | `gateActive` 일 때 헤더에 `⏸ backupdb running (pid, 경과) - scan/refresh paused, r = continue` 를 띄우고 초기 스캔과 자동 새로고침을 멈춘다. `r` 을 누르면 그 실행이 끝날 때까지 무시하고 계속한다. 끝나면 1초 안에 알아채고 스스로 재개한다 |
 | 서버 마스터 미등록 | `cub_server <db>` 프로세스는 있는데 해당 서버의 네임스페이스 `/proc/<pid>/net/unix` 에 `NSpid` 기준 `cubrid_tcp_setup_server<nspid>` 가 없다. 서버는 `boot_restart_server`(재시작 복구 포함)를 마친 뒤에야 `css_init` 으로 마스터에 등록하고 이 소켓을 열며, 파일은 지워지지만 이름은 서버가 사는 동안 소켓 표에 남는다. **11.1 이상만** — 그 전 릴리스는 이 소켓 이름이 임시 난수(CBRD-23914 이전)라 등록을 볼 수 없다. 로그의 릴리스가 11.1 미만이면 이 판정을 쓰지 않고 `running, unverified` 로 적으며 멈추지 않는다(`/proc/<pid>/status` 또는 `/proc/<pid>/net/unix` 를 읽을 수 없는 환경에서도 `running_unverified` 로 처리해 오탐 일시정지를 막는다) | `gateActive` 일 때만 `⏸ cub_server not registered with cub_master (recovering, or master not running)` 로 멈춘다 (마스터 없이 뜬 고아 서버도 동일) |
 | 서버가 DB 를 열고 있는가 | 액티브 로그(`_lgat`)의 fcntl 쓰기 락을 `F_GETLK` 로 본다 — 락을 잡지 않고 보유자 pid 만 돌려준다. 보유자가 `cub_server` 면 그 서버를 귀속한다. 잠겨 있지 않거나(`file_lock=no`) `_lgat` 을 열지 못했으면 `/proc/<pid>/fd` 의 장치·inode 가 연 `_lgat` 또는 영구 볼륨과 같은 `cub_server` 만 귀속하고, 이름만 같은 서버는 귀속하지 않는다. 권한 부족(`EACCES`/`EPERM`)으로 대조할 수 없으면 `not_running` 대신 `unknown` 이다. 모든 릴리스가 로그 초기화 때(복구보다 먼저) 락을 잡으므로 기동·복구·실행 중 어느 단계인지는 가리지 않는다 | `server:` 줄과 JSON `log_lock_pid` |
-| 서버 상태 | `server:` 줄의 상태는 `running`(등록 확인) / `not_registered`(마스터 미등록 — 복구 중이거나 마스터 미실행) / `running_unverified`(릴리스가 11.1 미만이거나 알 수 없음, 또는 `/proc/<pid>/status`·`/proc/<pid>/net/unix` 읽기 불가) / `not_running` / `unknown`(`/proc` 읽기 불가 또는 비-root 환경의 `hidepid=1`/`2`·권한 제한으로 `cub_server` 미발견 또는 `/proc/<pid>/fd` 대조 불가 시). 프로세스가 없을 때는 로그 헤더의 `is_shutdown` 으로 정상 종료와 복구 전을 덧붙인다 | `server:` 줄, JSON `server.state`·`server.state_detail` |
+| 서버 상태 | `process:` 줄(대화형 볼륨 줄에서는 `server:`)의 상태는 `running`(등록 확인) / `not_registered`(마스터 미등록 — 복구 중이거나 마스터 미실행) / `running_unverified`(릴리스가 11.1 미만이거나 알 수 없음, 또는 `/proc/<pid>/status`·`/proc/<pid>/net/unix` 읽기 불가) / `not_running` / `unknown`(`/proc` 읽기 불가 또는 비-root 환경의 `hidepid=1`/`2`·권한 제한으로 `cub_server` 미발견 또는 `/proc/<pid>/fd` 대조 불가 시). 프로세스가 없을 때는 로그 헤더의 `is_shutdown` 으로 정상 종료와 복구 전을 덧붙인다 | `server:` 줄, JSON `server.state`·`server.state_detail` |
 | 디스크 혼잡 | `-V` 로 선택한 첫 볼륨(미지정 시 볼륨 0)이 놓인 블록 장치의 `/proc/diskstats`(누구나 읽음; `realpath()` + 최상위 마운트 판별): 1초 간격 표본으로 busy%(요청이 걸려 있던 시간 비율)·처리량. 서버 자신의 I/O 는 `/proc/<cub_server pid>/io` 를 읽을 수 있는 계정(소유자·root)에서만. 읽기 오류 시 혼잡 상태를 초기화하며 일시 오류는 다음 주기에 자동 복구한다 | `isBusy()` 는 `/proc/<pid>/io` 판독 가능 시 **서버 I/O ≥ `10 MB/s`** 기준(미판독+서버 실행 중일 때만 장치 `util ≥ 80%` 폴백, 서버 미실행 시 `false`). busy 시 헤더에 `disk sdb busy 97%`(블록 장치 미확인 시 `server X.X MB/s busy`)를 띄우고 점진 스캔 슬라이스를 `1024`→`128` 섹터(프리페치 0, `--io-limit` 적용, 200ms 쉼)로 줄이며 자동 새로고침 틱도 양보한다 |
 
 이 신호들은 정보일 뿐 인증된 것이 아니다. 같은 호스트의 어느 계정이든 `cub_server <db>` 같은 명령줄이나 그 소켓 이름을 흉내 낼 수 있고, 그러면 표시와 멈춤이 따라간다(`r` 로 넘어가면 된다). 메모리나 파일에는 영향이 없다.
@@ -133,7 +133,7 @@ JSON(`server`·`maintenance`·`disk`)에 적히고, 인터랙티브에서는 2�
 - 11.1 미만 서버의 기동·복구 중과 실행 중의 구분. 등록 소켓에 pid 가 없어 볼 수 없고, 로그 락은 복구 전에 잡히므로 단계를 가리지 못한다.
 - 서버가 스스로 하는 일: vacuum, 체크포인트, 더티 페이지 플러시. 디스크 혼잡으로만 간접적으로 보인다.
 - 다른 호스트에서 도는 백업·유틸리티(공유 스토리지, HA). 이 호스트의 `/proc` 에 없다.
-- `/proc` 이 `hidepid=1`/`2` 또는 권한 제한으로 마운트된 비-root 환경에서 다른 계정의 `cub_server` 를 찾지 못하면 `server:` 줄과 JSON `server.state` 를 `unknown` 으로 구분한다(`holdReason()`·`--deep` 스킵·종료코드는 변하지 않음).
+- `/proc` 이 `hidepid=1`/`2` 또는 권한 제한으로 마운트된 비-root 환경에서 다른 계정의 `cub_server` 를 찾지 못하면 `process:` 줄과 JSON `server.state` 를 `unknown` 으로 구분한다(`holdReason()`·`--deep` 스킵·종료코드는 변하지 않음).
 - 컨테이너 안에서 `/proc/diskstats` 는 호스트 전체 값이다. 볼륨이 놓인 디스크의 혼잡이라는 점은 같다.
 - 오버레이 같은 가상 파일시스템 위의 볼륨은 블록 장치(`device`/`busy_pct`/`mb_s`)를 찾지 못하지만, `/proc/<cub_server pid>/io` 를 읽을 수 있으면 JSON `{"device": null, "busy_pct": null, "mb_s": null, "server_mb_s": X.X}` 로 서버 I/O 는 계속 표시한다(읽을 수 없으면 `null`). 배치의 `disk:` 줄은 장치 값이 있을 때만 나온다.
 - 유틸리티가 어느 단계에 있는지(백업의 진행률 등). 프로세스의 존재와 경과 시간만 안다.
@@ -141,7 +141,7 @@ JSON(`server`·`maintenance`·`disk`)에 적히고, 인터랙티브에서는 2�
 **배치 출력의 머리글** (`--plain`·리다이렉션·파이프 공통):
 
 - 제목 줄에는 이 도구의 버전, `run:` 에는 실행 시각, `instance:` 에는 DB 이름·엔진 릴리스(활성 로그 헤더에서 읽음)·볼륨 수·파일 수·전체 크기·저장 형식과 페이지 합계를 적는다.
-- `server:` 줄에 로그의 종료 상태를 함께 적는다. 서버가 없고 로그가 정상 종료면 `log shut down cleanly`, 정상 종료가 아니면 `restart recovery has not run` 이 붙는다. 뒤의 경우 로그에만 있는 변경이 볼륨에 없을 수 있고, 재시작 때 이중 쓰기 버퍼로 교체될 찢어진 페이지가 남아 있을 수 있다. 서버가 실행 중일 때도 볼륨이 로그보다 뒤처져 있을 수 있다.
+- `process:` 줄에 로그의 종료 상태를 함께 적는다. 서버가 없고 로그가 정상 종료면 `log shut down cleanly`, 정상 종료가 아니면 `restart recovery has not run` 이 붙는다. 뒤의 경우 로그에만 있는 변경이 볼륨에 없을 수 있고, 재시작 때 이중 쓰기 버퍼로 교체될 찢어진 페이지가 남아 있을 수 있다. 서버가 실행 중일 때도 볼륨이 로그보다 뒤처져 있을 수 있다.
 - `log:` 줄은 활성 로그를 읽지 못했거나 종료 상태를 판정하지 못했을 때만 나온다.
 - `storage format N` 은 볼륨 헤더의 저장 형식 번호다(3절 표). 모든 볼륨이 같으면 요약 줄에 한 번만, 섞여 있거나 미지원 형식이 있으면 볼륨마다 적는다.
 - 볼륨마다 `[vol 볼륨 ID]` 옆에 실제로 읽은 파일의 절대 경로를 적고(심볼릭 링크는 풀어서), 그 끝에 볼륨 크기를 적는다.
