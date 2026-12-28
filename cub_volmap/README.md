@@ -50,7 +50,7 @@ Additional regression check scripts in `tools/`:
 - `tools/check-readonly.sh [db_vinf]` — no write-capable call in `src/`, and (with a database and `strace`) no file opened for writing in batch or interactive runs
 - `tools/check-heap-slots.sh` — verifies `PAGE_HEAP` slot 0 / bestspace map dead stats, slot labels, and `[OOS]` gating
 - `tools/check-version-detect.sh` — verifies `_lgat` release validation, fallback guards, and v10.0 `BelowMin` handling
-- `tools/check-proc-monitor.sh` — verifies per-utility value-option parsing and `_lgat` `F_GETLK` server PID matching
+- `tools/check-proc-monitor.sh [db-dir]` — verifies per-utility value-option parsing and `_lgat` `F_GETLK` server PID matching
 - `tools/check-diskio.sh` — verifies `/proc/diskstats` error clearing, transient recovery, PID-change reset, and overlayfs `/proc/<pid>/io` sampling
 - `tools/check-build-warnings.sh` — verifies both dev (`g++`) and release (`clang++`) builds emit 0 warnings
 - `tools/tests/` — synthetic-volume reproducers for the review fixes (`check-repros.sh`, ASan/UBSan/TSan), sanitizer runs of the binary, chain-break / tracker / option / bufmap checks; see `tools/tests/README.md`

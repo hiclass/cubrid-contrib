@@ -17,8 +17,12 @@
 # check-proc-monitor.sh - verify per-utility value-option parsing (P1-10) and
 #                         active log F_GETLK pid matching (P1-11) in ProcessMonitor.
 #
-# Usage: sh tools/check-proc-monitor.sh
+# Usage: [CUBRID=/path/to/installation] sh tools/check-proc-monitor.sh [db-dir]
+#   CUBRID   runs a real server on a database the check creates itself (skipped without it)
+#   db-dir   directory of a stopped database <db>/<db>_vinf, copied for the namespace check
 set -eu
+
+NSDB_DIR=${1:-}
 
 SELF=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$SELF/.." && pwd)
@@ -296,7 +300,7 @@ eval "set -- $VOLMAP_CXXFLAGS_Q $VOLMAP_INC_Q"
 "$TMP/test_procmon" "$TMP/sleeper" "$TMP/lock_sleeper" "$TMP"
 
 # Real cub_server file_lock=no verification (3 cases: live server, offline copy, unprivileged user).
-CUBRID_HOME=${CUBRID:-/root/CUBRID}
+CUBRID_HOME=${CUBRID:-/nonexistent}
 VOLMAP_BIN=${BIN:-$ROOT/cub_volmap}
 if [ -x "$CUBRID_HOME/bin/cubrid" ] && [ -x "$CUBRID_HOME/bin/cub_server" ] && [ -x "$VOLMAP_BIN" ]; then
   RTMP=$(mktemp -d "${TMPDIR:-/tmp}/volmap-procmon-real.XXXXXX")
@@ -476,15 +480,16 @@ int main (void) {
 }
 EOF
   "$CC" -O1 "$NTMP/ns_srv.c" -o "$NTMP/ns_srv"
-  # Copy lbvdb if present for a real 11.5 DB with _lgat
-  if [ -f /root/CUBRID-1150_3038/databases/lbvdb/lbvdb_vinf ]; then
+  # A copy of the given database (11.1+: its server registers with cub_master)
+  NSDB=$(basename "${NSDB_DIR:-none}")
+  if [ -n "$NSDB_DIR" ] && [ -f "$NSDB_DIR/${NSDB}_vinf" ]; then
     mkdir -p "$NTMP/db"
-    cp -a /root/CUBRID-1150_3038/databases/lbvdb/. "$NTMP/db/"
-    for f in "$NTMP/db"/lbvdb*; do
-      nf="$NTMP/db/r4nsdb${f#$NTMP/db/lbvdb}"
+    cp -a "$NSDB_DIR"/. "$NTMP/db/"
+    for f in "$NTMP/db/$NSDB"*; do
+      nf="$NTMP/db/r4nsdb${f#"$NTMP/db/$NSDB"}"
       [ "$f" = "$nf" ] || mv "$f" "$nf"
     done
-    sed -i "s|/root/CUBRID-1150_3038/databases/lbvdb/lbvdb|$NTMP/db/r4nsdb|g" "$NTMP/db/r4nsdb_vinf"
+    sed -i "s|$NSDB_DIR/$NSDB|$NTMP/db/r4nsdb|g" "$NTMP/db/r4nsdb_vinf"
     LOCK_TARGET="$NTMP/db/r4nsdb_lgat" READY_FILE="$NTMP/ready" SOCK_DIR="$NTMP" \
       unshare -p -f -n --mount-proc python3 -c 'import os,sys; os.execv(sys.argv[1], ["cub_server", "r4nsdb"])' "$NTMP/ns_srv" &
     NS_PID=$!
@@ -503,7 +508,7 @@ PY
     NS_PID=""
     trap 'rm -rf "$TMP"' EXIT
   else
-    echo "  SKIP  R4 cross-ns check (lbvdb fixture missing)"
+    echo "  SKIP  R4 cross-ns check (no db-dir given)"
   fi
 else
   echo "  SKIP  R4 cross-ns check (unshare unavailable)"

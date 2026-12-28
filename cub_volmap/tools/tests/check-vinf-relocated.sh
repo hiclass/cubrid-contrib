@@ -25,7 +25,8 @@ set -eu
 SELF=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$SELF/../.." && pwd)
 BIN=${BIN:-$ROOT/cub_volmap}
-DB_DIR=${1:-/root/CUBRID-1150_3038/databases/lbvdb}
+[ $# -ge 1 ] || { echo "usage: sh tools/tests/check-vinf-relocated.sh <db-dir>" >&2; exit 64; }
+DB_DIR=${1%/}
 DB_NAME=$(basename "$DB_DIR")
 CC=${CC:-cc}
 
