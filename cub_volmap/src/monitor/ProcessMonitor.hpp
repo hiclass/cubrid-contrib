@@ -41,9 +41,9 @@ namespace cub_volmap
     time_t sampledAt = 0;
   };
 
-  /* Reads /proc/<pid>/cmdline, /proc/<pid>/stat, /proc/net/unix, and active log fcntl F_GETLK
-   * without ever contacting cub_server. Caches per-(pid, starttime) cmdline classifications to avoid
-   * repeatedly touching target mm->mmap_lock across ticks. */
+  /* Reads /proc/<pid>/cmdline, /proc/<pid>/stat, /proc/<pid>/status, /proc/<pid>/net/unix,
+   * and active log fcntl F_GETLK without ever contacting cub_server. Caches per-(pid, starttime)
+   * cmdline classifications to avoid repeatedly touching target mm->mmap_lock across ticks. */
   class ProcessMonitor
   {
     public:

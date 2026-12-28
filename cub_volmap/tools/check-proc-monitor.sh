@@ -424,4 +424,88 @@ PY
 else
   echo "  SKIP  real file_lock=no cub_server check (CUBRID or cub_volmap binary missing)"
 fi
+
+# R4: cross PID+net namespace server registration check (/proc/<pid>/net/unix + last NSpid)
+if [ -x "$VOLMAP_BIN" ] && command -v unshare >/dev/null 2>&1 \
+   && unshare -p -f -n --mount-proc /bin/true >/dev/null 2>&1; then
+  NTMP=$(mktemp -d "${TMPDIR:-/tmp}/volmap-r4-ns.XXXXXX")
+  NS_PID=""
+  cleanup_ns() {
+    [ -n "$NS_PID" ] && kill "$NS_PID" 2>/dev/null || true
+    for hp in $(pgrep -f '^cub_server r4nsdb$' 2>/dev/null || true); do
+      kill "$hp" 2>/dev/null || true
+    done
+    [ -n "$NS_PID" ] && wait "$NS_PID" 2>/dev/null || true
+    rm -rf "$NTMP"
+  }
+  trap 'cleanup_ns; rm -rf "$TMP"' EXIT
+
+  cat > "$NTMP/ns_srv.c" <<'EOF'
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <unistd.h>
+int main (void) {
+  const char *lg = getenv ("LOCK_TARGET");
+  const char *ready = getenv ("READY_FILE");
+  const char *sockdir = getenv ("SOCK_DIR");
+  int lfd = open (lg, O_RDWR | O_CREAT, 0644);
+  if (lfd < 0) return 2;
+  struct flock fl;
+  memset (&fl, 0, sizeof (fl));
+  fl.l_type = F_WRLCK;
+  fl.l_whence = SEEK_SET;
+  if (fcntl (lfd, F_SETLK, &fl) != 0) return 3;
+  int sfd = socket (AF_UNIX, SOCK_STREAM, 0);
+  if (sfd < 0) return 4;
+  struct sockaddr_un addr;
+  memset (&addr, 0, sizeof (addr));
+  addr.sun_family = AF_UNIX;
+  snprintf (addr.sun_path, sizeof (addr.sun_path), "%s/cubrid_tcp_setup_server%ld", sockdir, (long) getpid ());
+  unlink (addr.sun_path);
+  if (bind (sfd, (struct sockaddr *) &addr, sizeof (addr)) != 0) return 5;
+  if (listen (sfd, 1) != 0) return 6;
+  unlink (addr.sun_path);
+  FILE *rf = fopen (ready, "w");
+  if (rf) { fprintf (rf, "%ld\n", (long) getpid ()); fclose (rf); }
+  sleep (30);
+  return 0;
+}
+EOF
+  "$CC" -O1 "$NTMP/ns_srv.c" -o "$NTMP/ns_srv"
+  # Copy lbvdb if present for a real 11.5 DB with _lgat
+  if [ -f /root/CUBRID-1150_3038/databases/lbvdb/lbvdb_vinf ]; then
+    mkdir -p "$NTMP/db"
+    cp -a /root/CUBRID-1150_3038/databases/lbvdb/. "$NTMP/db/"
+    for f in "$NTMP/db"/lbvdb*; do
+      nf="$NTMP/db/r4nsdb${f#$NTMP/db/lbvdb}"
+      [ "$f" = "$nf" ] || mv "$f" "$nf"
+    done
+    sed -i "s|/root/CUBRID-1150_3038/databases/lbvdb/lbvdb|$NTMP/db/r4nsdb|g" "$NTMP/db/r4nsdb_vinf"
+    LOCK_TARGET="$NTMP/db/r4nsdb_lgat" READY_FILE="$NTMP/ready" SOCK_DIR="$NTMP" \
+      unshare -p -f -n --mount-proc python3 -c 'import os,sys; os.execv(sys.argv[1], ["cub_server", "r4nsdb"])' "$NTMP/ns_srv" &
+    NS_PID=$!
+    for _ in $(seq 1 100); do [ -s "$NTMP/ready" ] && break; sleep 0.02; done
+    [ -s "$NTMP/ready" ] || { echo "FAIL R4: ns_srv did not become ready" >&2; exit 1; }
+    "$VOLMAP_BIN" --format=json "$NTMP/db/r4nsdb_vinf" > "$NTMP/r4.json"
+    python3 - "$NTMP/r4.json" <<'PY'
+import json, sys
+s = json.load(open(sys.argv[1]))["server"]
+assert s["state"] == "running", f"R4 expected running in cross-ns, got {s}"
+assert s["registered"] is True, f"R4 expected registered=True, got {s}"
+assert s["state_detail"] is None, f"R4 expected state_detail=None, got {s}"
+print(f"  ok  R4 cross PID+net namespace cub_server pid={s['pid']} state=running registered=True")
+PY
+    cleanup_ns
+    NS_PID=""
+    trap 'rm -rf "$TMP"' EXIT
+  else
+    echo "  SKIP  R4 cross-ns check (lbvdb fixture missing)"
+  fi
+else
+  echo "  SKIP  R4 cross-ns check (unshare unavailable)"
+fi
 echo "-> PASS"

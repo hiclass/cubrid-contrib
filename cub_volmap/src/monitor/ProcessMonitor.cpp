@@ -219,15 +219,89 @@ namespace cub_volmap
     return static_cast<long> (uptime - static_cast<double> (start) / static_cast<double> (sysconf (_SC_CLK_TCK)));
   }
 
+  namespace
+  {
+    bool readLastNsPid (pid_t pid, long &nsPidOut)
+    {
+      char path[64];
+      std::snprintf (path, sizeof (path), "/proc/%ld/status", static_cast<long> (pid));
+      FILE *f = std::fopen (path, "r");
+      if (f == nullptr)
+	{
+	  return false;
+	}
+      char line[512];
+      bool foundLine = false;
+      long lastPid = -1;
+      bool valid = true;
+      while (std::fgets (line, sizeof (line), f) != nullptr)
+	{
+	  if (std::strncmp (line, "NSpid:", 6) == 0)
+	    {
+	      foundLine = true;
+	      const char *p = line + 6;
+	      bool any = false;
+	      while (*p != '\0')
+		{
+		  while (*p == ' ' || *p == '\t')
+		    {
+		      p++;
+		    }
+		  if (*p == '\0' || *p == '\n')
+		    {
+		      break;
+		    }
+		  char *end = nullptr;
+		  errno = 0;
+		  const long v = std::strtol (p, &end, 10);
+		  if (errno != 0 || end == p || v <= 0 || (*end != ' ' && *end != '\t' && *end != '\n' && *end != '\0'))
+		    {
+		      valid = false;
+		      break;
+		    }
+		  lastPid = v;
+		  any = true;
+		  p = end;
+		}
+	      if (!any)
+		{
+		  valid = false;
+		}
+	      break;
+	    }
+	}
+      std::fclose (f);
+      if (!foundLine)
+	{
+	  /* Older kernels (< 4.1) do not expose NSpid: in /proc/<pid>/status; fall back to host PID. */
+	  nsPidOut = static_cast<long> (pid);
+	  return true;
+	}
+      if (!valid || lastPid <= 0)
+	{
+	  return false;
+	}
+      nsPidOut = lastPid;
+      return true;
+    }
+  } // namespace
+
   int ProcessMonitor::isServerRegistered (pid_t pid)
   {
-    FILE *f = std::fopen ("/proc/net/unix", "r");
+    long nsPid = -1;
+    if (!readLastNsPid (pid, nsPid))
+      {
+	return -1;
+      }
+    char path[64];
+    std::snprintf (path, sizeof (path), "/proc/%ld/net/unix", static_cast<long> (pid));
+    FILE *f = std::fopen (path, "r");
     if (f == nullptr)
       {
 	return -1;
       }
     char want[64], line[1024];
-    std::snprintf (want, sizeof (want), "cubrid_tcp_setup_server%ld", static_cast<long> (pid));
+    std::snprintf (want, sizeof (want), "cubrid_tcp_setup_server%ld", nsPid);
     const size_t wl = std::strlen (want);
     bool found = false;
     while (!found && std::fgets (line, sizeof (line), f) != nullptr)
@@ -742,7 +816,7 @@ namespace cub_volmap
 	    int maj = 0, min = 0;
 	    if (std::sscanf (dbRelease.c_str (), "%d.%d", &maj, &min) == 2 && (maj > 11 || (maj == 11 && min >= 1)))
 	      {
-		/* Reuse /proc/net/unix result for 10 ticks when the same server PID is confirmed registered;
+		/* Reuse /proc/<pid>/net/unix result for 10 ticks when the same server PID is confirmed registered;
 		 * always re-check every tick when unverified/not_registered so recovery completion is noticed quickly. */
 		if (np.serverPid == lastRegPid_ && serverStarttime >= 0 && serverStarttime == lastRegStarttime_
 		    && lastRegResult_ == 1 && regAge_ < 9)
@@ -849,7 +923,7 @@ namespace cub_volmap
 	  {
 	    return "active log opened from stored path of relocated vinf";
 	  }
-	return "registration with cub_master is unverified (<11.1 or /proc/net/unix unreadable)";
+	return "registration with cub_master is unverified (<11.1 or /proc/<pid>/net/unix unreadable)";
       }
     if (snap_.serverPid > 0)
       {
