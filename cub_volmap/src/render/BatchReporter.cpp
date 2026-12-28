@@ -18,6 +18,7 @@
 #include "core/FormatUtil.hpp"
 #include "render/CellModel.hpp"
 
+#include <cstring>
 #include <ctime>
 
 namespace cub_volmap
@@ -39,11 +40,12 @@ namespace cub_volmap
       }
     else if (lg.shutdownState == 0)
       {
-	std::fprintf (fp,
-		      "  log: release %s, NOT shut down cleanly - the server is running, or it stopped without a clean"
-		      " shutdown and restart recovery has not run: volumes may lack changes that are only in the log, and"
-		      " may hold torn pages that restart replaces from the double write buffer\n",
-		      lg.release.c_str ());
+	/* An open log is normal while a server runs; the server line says so. */
+	const char *why = proc_.snapshot ().serverPid > 0 ? ""
+			  : (std::strcmp (proc_.serverStateName (), "unknown") == 0)
+			    ? ", not shut down cleanly (or a server is still running)"
+			    : ", not shut down cleanly (restart recovery needed)";
+	std::fprintf (fp, "  log: release %s%s\n", lg.release.c_str (), why);
       }
     else if (vols_.vinfPath ().empty () && !lg.found)
       {
@@ -84,48 +86,31 @@ namespace cub_volmap
 	  }
 	std::fprintf (fp, "\n");
       }
-    else if (io_.hasServerIo ())
-      {
-	std::fprintf (fp, "  disk: unavailable; cub_server %.1f MB/s\n", io_.serverMbPerSec ());
-      }
   }
 
   void BatchReporter::printDiscovery (FILE *fp) const
   {
-    int untracked = 0, deleted = 0;
-    for (int k = 0; k < files_.count (); k++)
-      {
-	const FileEntry &f = files_[k];
-	if (f.isTombstone ())
-	  {
-	    continue;
-	  }
-	const Volume *fv = vols_.findByVolId (f.vfid.volid);
-	const bool isTempFile = (f.ftype == FILE_TEMP || f.ftype == FILE_QUERY_AREA || (fv != nullptr && fv->isTempPurpose ()));
-	if (!isTempFile && f.tracked == 0)
-	  {
-	    untracked++;
-	  }
-	if (f.tracked == 2)
-	  {
-	    deleted++;
-	  }
-      }
     if (discovery_.trackerState () == 1)
       {
-	std::fprintf (fp, "  files: %d listed in the file tracker", discovery_.filesTracked ());
-	if (deleted > 0)
+	/* Normal case prints nothing: the file count is in the title line. */
+	int untracked = 0;
+	for (int k = 0; k < files_.count (); k++)
 	  {
-	    std::fprintf (fp, " (%d marked deleted, sectors freed by vacuum later)", deleted);
+	    const FileEntry &f = files_[k];
+	    if (f.isTombstone () || f.tracked != 0)
+	      {
+		continue;
+	      }
+	    const Volume *fv = vols_.findByVolId (f.vfid.volid);
+	    if (f.ftype != FILE_TEMP && f.ftype != FILE_QUERY_AREA && (fv == nullptr || !fv->isTempPurpose ()))
+	      {
+		untracked++;
+	      }
 	  }
-	std::fprintf (fp, "; %ld sector%s probed for the rest", discovery_.probeSectors (),
-		      discovery_.probeSectors () == 1 ? "" : "s");
 	if (untracked > 0)
 	  {
-	    std::fprintf (fp, ", %d file%s found that the tracker does not list", untracked,
-			  untracked == 1 ? "" : "s");
+	    std::fprintf (fp, "  files: %d found that the file tracker does not list\n", untracked);
 	  }
-	std::fprintf (fp, "\n");
       }
     else if (discovery_.trackerState () == -1)
       {
@@ -301,10 +286,9 @@ namespace cub_volmap
 	    std::snprintf (exclNote, sizeof (exclNote), "  [excludes %d volume(s) with untrusted sector table]",
 			   untrustedStabVols);
 	  }
-	std::fprintf (fp, "  pages %lld reserved / %lld allocated  (idle %s = %.2f%%)%s%s\n",
+	std::fprintf (fp, "  pages %lld reserved / %lld allocated  (idle %s = %.2f%%)%s\n",
 		      static_cast<long long> (totalReservedPages), static_cast<long long> (totalAllocPages),
 		      FormatUtil::humanBytes (idlep * psz).c_str (), ip,
-		      (ip >= 50.0) ? "  [high idle is normal on small databases: files round up to 1MB sectors]" : "",
 		      exclNote);
       }
     std::fprintf (fp, "\n");
@@ -314,7 +298,6 @@ namespace cub_volmap
       {
 	std::fprintf (fp,
 		      "LEGEND  data @ 0 8   index / \\ X   catalog + = *   system $   temp ~\n"
-		      "        (same kind cycles its family per FILE - a character change inside one family = file boundary)\n"
 		      "        _ reserved-empty   . unreserved   # volume metadata   ? unknown owner\n\n");
       }
     else

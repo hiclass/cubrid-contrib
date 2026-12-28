@@ -136,8 +136,15 @@ JSON(`server`·`maintenance`·`disk`)에 적히고, 인터랙티브에서는 2�
 - 다른 호스트에서 도는 백업·유틸리티(공유 스토리지, HA). 이 호스트의 `/proc` 에 없다.
 - `/proc` 이 `hidepid=1`/`2` 또는 권한 제한으로 마운트된 비-root 환경에서 다른 계정의 `cub_server` 를 찾지 못하면 `server:` 줄과 JSON `server.state` 를 `unknown` 으로 구분한다(`holdReason()`·`--deep` 스킵·종료코드는 변하지 않음).
 - 컨테이너 안에서 `/proc/diskstats` 는 호스트 전체 값이다. 볼륨이 놓인 디스크의 혼잡이라는 점은 같다.
-- 오버레이 같은 가상 파일시스템 위의 볼륨은 블록 장치(`device`/`busy_pct`/`mb_s`)를 찾지 못하지만, `/proc/<cub_server pid>/io` 를 읽을 수 있으면 배치 `disk: unavailable; cub_server X.X MB/s` 및 JSON `{"device": null, "busy_pct": null, "mb_s": null, "server_mb_s": X.X}` 로 서버 I/O 는 계속 표시한다(읽을 수 없으면 `disk:` 줄 생략 / JSON `null`).
+- 오버레이 같은 가상 파일시스템 위의 볼륨은 블록 장치(`device`/`busy_pct`/`mb_s`)를 찾지 못하지만, `/proc/<cub_server pid>/io` 를 읽을 수 있으면 JSON `{"device": null, "busy_pct": null, "mb_s": null, "server_mb_s": X.X}` 로 서버 I/O 는 계속 표시한다(읽을 수 없으면 `null`). 배치의 `disk:` 줄은 장치 값이 있을 때만 나온다.
 - 유틸리티가 어느 단계에 있는지(백업의 진행률 등). 프로세스의 존재와 경과 시간만 안다.
+
+**배치 출력의 머리글** (`--plain`·리다이렉션·파이프 공통):
+
+- `log:` 줄의 `not shut down cleanly (restart recovery needed)` 는 서버가 없는데 로그가 정상 종료로 표시되지 않은 상태다. 복구가 돌지 않았으므로 로그에만 있는 변경이 볼륨에 없을 수 있고, 재시작 때 이중 쓰기 버퍼로 교체될 찢어진 페이지가 남아 있을 수 있다. 서버가 실행 중이면 로그가 열려 있는 것이 정상이라 릴리스만 적는다(이때도 볼륨이 로그보다 뒤처져 있을 수 있다).
+- `files:` 줄은 트래커를 읽지 못했거나, `--no-tracker` 이거나, 트래커에 없는 파일을 찾았을 때만 나온다.
+- 작은 DB 에서 `idle` 비율이 높은 것은 정상이다. 파일마다 1MB 섹터 단위로 예약한다.
+- `--plain` 지도에서 같은 종류 안의 글자 변화(`@`→`0`→`8`)는 파일 경계를 뜻한다.
 
 화면: 1행 범례 / 2행 `[n/N]` 볼륨 헤더 / 3행 공백 / 4행~ **라운드 프레임 지도** — 상단 테두리 우측에 할당 통계(pages/idle/owner switches), 하단 테두리 우측에 볼륨 파일 경로가 inset으로 / 하단 인스펙션 2줄 + 키 목록 /
 하단 상태바 3줄. 한 볼륨 = 한 화면.
