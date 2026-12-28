@@ -453,8 +453,8 @@ namespace cub_volmap
     const int reclen = fetchClassRecord (f.classOid, rec.data (), static_cast<int> (rec.size ()));
     char needle[48];
     const int nlen = std::snprintf (needle, sizeof (needle), "%d|%d|%d",
-				    static_cast<int> (f.vfid.volid), static_cast<int> (f.vfid.fileid),
-				    static_cast<int> (f.rootPage));
+				    static_cast<int> (f.indexBtid.vfid.volid), static_cast<int> (f.indexBtid.vfid.fileid),
+				    static_cast<int> (f.indexBtid.root_pageid));
 
     long best = -1;
     for (int i = 0; reclen > 0 && i + nlen < reclen; i++)

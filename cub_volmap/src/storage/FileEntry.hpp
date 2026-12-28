@@ -81,6 +81,7 @@ namespace cub_volmap
     int sectorsSeen = 0;
     int64_t timeCreation = 0;
     PAGEID rootPage = -1;
+    BTID indexBtid{{-1, -1}, -1}; // index the file belongs to: itself, or the owner of an overflow key file
 
     std::string className; // "" = unresolved, "?" = failed (UI thread only)
     std::string indexName; // "" = unresolved, "?" = failed (UI thread only)

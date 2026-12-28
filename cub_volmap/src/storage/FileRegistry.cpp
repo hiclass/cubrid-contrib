@@ -288,6 +288,7 @@ namespace cub_volmap
     dst.sectorsSeen = src.sectorsSeen;
     dst.timeCreation = src.timeCreation;
     dst.rootPage = src.rootPage;
+    dst.indexBtid = src.indexBtid;
     /* Never read src.className or src.indexName here (UI thread owns them); bump/copy descGen only. */
     dst.className.clear ();
     dst.indexName.clear ();
@@ -436,6 +437,7 @@ namespace cub_volmap
 	r.sectorsSeen = s.sectorsSeen;
 	r.timeCreation = s.timeCreation;
 	r.rootPage = s.rootPage;
+	r.indexBtid = s.indexBtid;
 	r.className.clear ();
 	r.indexName.clear ();
 	r.classNameGen = 0;

@@ -60,6 +60,15 @@ namespace cub_volmap
 	      ? static_cast<FILE_TYPE> (rawType) : FILE_UNKNOWN_TYPE;
     timeCreation = fhead.time_creation;
     rootPage = fhead.vpid_sticky_first.pageid;
+    if (rawType == static_cast<INT32> (FILE_BTREE_OVERFLOW_KEY))
+      {
+	indexBtid = fhead.descriptor.btree_key_overflow.btid;
+      }
+    else
+      {
+	indexBtid.vfid = vfid;
+	indexBtid.root_pageid = rootPage;
+      }
     nPageTotal = fhead.n_page_total;
     nPageUser = fhead.n_page_user;
     nPageFtab = fhead.n_page_ftab;
