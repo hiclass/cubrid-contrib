@@ -19,14 +19,15 @@
 /*
  * storage_ondisk_layout.hpp - on-disk layout structures shared by storage managers and inspection utilities
  *
- * Baseline CUBRID commit: b983c7b38676e1e2191b2881a6f4a74aa8053345 (11.5.0, see third_party/cubrid_headers/HEADER_SOURCE.txt)
+ * Baseline CUBRID commit: 2c4acd1ba214fa4884830804b74f8d9571d23086 (11.5.0, see third_party/cubrid_headers/HEADER_SOURCE.txt)
  * Upstream source files mirrored here:
  *   - src/storage/file_manager.h  (FILE_TYPE, FILE_*_DES, FILE_DESCRIPTORS, FILE_TABLESPACE, FILE_PARTIAL_SECTOR)
  *   - src/storage/slotted_page.h  (SPAGE_HEADER, SPAGE_SLOT)
  *   - src/storage/disk_manager.c  (DISK_VOLUME_HEADER, DISK_RECV_LINK_PERM_VOLUME)
  *   - src/storage/file_manager.c  (FILE_HEADER, FILE_EXTENSIBLE_DATA)
  *   - src/storage/heap_file.c     (HEAP_CHAIN, HEAP_PAGE_FLAG_BESTSPACE)
- *   - src/storage/oos_file.hpp    (OOS_RECORD_HEADER)
+ *   - src/storage/oos_file.hpp    (OOS_RECORD_HEADER, format 3+)
+ *   - src/storage/internal_lob_unit.hpp (INTERNAL_LOB_UNIT_* layout, format 4+)
  *
  * These definitions are copied verbatim so read-only utilities can interpret volume files without a full engine build.
  * No behavioral change is intended.
@@ -60,6 +61,7 @@ typedef enum
   FILE_QUERY_AREA,
   FILE_TEMP,
   FILE_OOS,
+  FILE_INTERNAL_LOB,
   FILE_UNKNOWN_TYPE,
   FILE_LAST = FILE_UNKNOWN_TYPE
 } FILE_TYPE;
@@ -333,8 +335,9 @@ struct file_extensible_data
 /* OOS record chunk header (from src/storage/oos_file.hpp)              */
 /************************************************************************/
 
-typedef struct oos_record_header OOS_RECORD_HEADER;
-struct oos_record_header
+/* Storage formats 1 and 2 (pre-CBRD-26780): 32-bit total_data_length. */
+typedef struct oos_record_header_v1 OOS_RECORD_HEADER_V1;
+struct oos_record_header_v1
 {
   int total_data_length;	/* total length of user data across all chunks (excluding OOS headers) */
   int chunk_index;		/* 0-based index of this chunk in the chain */
@@ -342,6 +345,63 @@ struct oos_record_header
   LOG_LSA next_chunk_stamp;	/* identity stamp of the next chunk, or NULL_LSA if this is the last */
   LOG_LSA identity_stamp;	/* identity stamp of this chunk */
 };
+static_assert (sizeof (OOS_RECORD_HEADER_V1) == 32, "OOS_RECORD_HEADER_V1 on-disk size must be 32 bytes");
+
+/* Storage formats 3 and 4 (2c4acd1ba214, CBRD-26780+): 64-bit total_data_length. */
+typedef struct oos_record_header OOS_RECORD_HEADER;
+struct oos_record_header
+{
+  INT64 total_data_length;	/* total length of user data across all chunks (excluding OOS headers);
+				 * for internal LOB chains, uncompressed value length */
+  int chunk_index;		/* 0 at head; internal LOB chains skip indexes unused by compressed units */
+  OID next_chunk_oid;		/* OID of next chunk, or NULL OID if this is the last */
+  LOG_LSA next_chunk_stamp;	/* identity stamp of the next chunk, or NULL_LSA if this is the last */
+  LOG_LSA identity_stamp;	/* identity stamp of this chunk */
+};
+static_assert (sizeof (OOS_RECORD_HEADER) == 40, "OOS_RECORD_HEADER on-disk size must be 40 bytes");
+static_assert (offsetof (OOS_RECORD_HEADER, next_chunk_oid) == 12, "OOS_RECORD_HEADER::next_chunk_oid offset must be 12");
+
+/************************************************************************/
+/* Internal LOB unit header (from src/storage/internal_lob_unit.hpp)    */
+/************************************************************************/
+
+static constexpr int kInternalLobUnitChunks = 8;
+static constexpr int kInternalLobUnitHeaderSize = 8;
+static constexpr std::uint32_t kInternalLobUnitCompressedFlag = 0x80000000u;
+
+struct InternalLobUnitHeader
+{
+  int storedLength = 0;
+  int plainLength = 0;
+  bool compressed = false;
+};
+
+inline std::uint32_t readInternalLobBe32 (const unsigned char *p) noexcept
+{
+  return (static_cast<std::uint32_t> (p[0]) << 24) | (static_cast<std::uint32_t> (p[1]) << 16)
+	 | (static_cast<std::uint32_t> (p[2]) << 8) | static_cast<std::uint32_t> (p[3]);
+}
+
+inline bool parseInternalLobUnitHeader (const char *buf, std::size_t avail, InternalLobUnitHeader &out) noexcept
+{
+  if (avail < static_cast<std::size_t> (kInternalLobUnitHeaderSize))
+    {
+      return false;
+    }
+  const auto *p = reinterpret_cast<const unsigned char *> (buf);
+  const std::uint32_t word = readInternalLobBe32 (p);
+  out.compressed = (word & kInternalLobUnitCompressedFlag) != 0;
+  const std::uint32_t storedU = word & ~kInternalLobUnitCompressedFlag;
+  const std::uint32_t plainU = readInternalLobBe32 (p + 4);
+  if (storedU == 0 || plainU == 0 || storedU > static_cast<std::uint32_t> (INT32_MAX)
+      || plainU > static_cast<std::uint32_t> (INT32_MAX))
+    {
+      return false;
+    }
+  out.storedLength = static_cast<int> (storedU);
+  out.plainLength = static_cast<int> (plainU);
+  return out.compressed ? (out.storedLength < out.plainLength) : (out.storedLength == out.plainLength);
+}
 
 /************************************************************************/
 /* Heap page chain header (from src/storage/heap_file.c)                */

@@ -1938,28 +1938,50 @@ namespace cub_volmap
 			   static_cast<int> (vol.volId ()), page, slotid,
 			   static_cast<unsigned> (sl->record_length), static_cast<unsigned> (sl->offset_to_record));
 	  }
-	else if (isPageOos (pr->ptype)
-		 && sl->record_length >= static_cast<unsigned> (sizeof (OOS_RECORD_HEADER))
-		 && static_cast<int> (sl->offset_to_record) + static_cast<int> (sizeof (OOS_RECORD_HEADER)) <= vol.userSize ())
+	else if (isPageOos (pr->ptype))
 	  {
-	    OOS_RECORD_HEADER oh;
-	    std::memcpy (&oh, iopage.data () + prv + sl->offset_to_record, sizeof (oh));
-	    char nxt[48];
-	    if (OID_ISNULL (&oh.next_chunk_oid))
+	    const bool v3 = hasOosV3Header (vol.storageFormat ());
+	    const size_t hdrSz = v3 ? sizeof (OOS_RECORD_HEADER) : sizeof (OOS_RECORD_HEADER_V1);
+	    if (sl->record_length >= static_cast<unsigned> (hdrSz)
+		&& static_cast<int> (sl->offset_to_record) + static_cast<int> (hdrSz) <= vol.userSize ())
 	      {
-		std::snprintf (nxt, sizeof (nxt), "next (end)");
+		int64_t totalLen = 0;
+		int chunkIdx = 0;
+		OID nextOid{};
+		if (v3)
+		  {
+		    OOS_RECORD_HEADER oh;
+		    std::memcpy (&oh, iopage.data () + prv + sl->offset_to_record, sizeof (oh));
+		    totalLen = oh.total_data_length;
+		    chunkIdx = oh.chunk_index;
+		    nextOid = oh.next_chunk_oid;
+		  }
+		else
+		  {
+		    OOS_RECORD_HEADER_V1 oh;
+		    std::memcpy (&oh, iopage.data () + prv + sl->offset_to_record, sizeof (oh));
+		    totalLen = oh.total_data_length;
+		    chunkIdx = oh.chunk_index;
+		    nextOid = oh.next_chunk_oid;
+		  }
+		char nxt[48];
+		if (OID_ISNULL (&nextOid))
+		  {
+		    std::snprintf (nxt, sizeof (nxt), "next (end)");
+		  }
+		else
+		  {
+		    std::snprintf (nxt, sizeof (nxt), "next %d|%d|%d",
+				   static_cast<int> (nextOid.volid),
+				   static_cast<int> (nextOid.pageid),
+				   static_cast<int> (nextOid.slotid));
+		  }
+		std::snprintf (out, sizeof (out),
+			       "OID %d|%ld|%ld  OOS chunk #%d  total %lldB  %s  len %uB  off %uB",
+			       static_cast<int> (vol.volId ()), page, slotid, chunkIdx,
+			       static_cast<long long> (totalLen), nxt,
+			       static_cast<unsigned> (sl->record_length), static_cast<unsigned> (sl->offset_to_record));
 	      }
-	    else
-	      {
-		std::snprintf (nxt, sizeof (nxt), "next %d|%d|%d",
-			       static_cast<int> (oh.next_chunk_oid.volid),
-			       static_cast<int> (oh.next_chunk_oid.pageid),
-			       static_cast<int> (oh.next_chunk_oid.slotid));
-	      }
-	    std::snprintf (out, sizeof (out),
-			   "OID %d|%ld|%ld  OOS chunk #%d  total %dB  %s  len %uB  off %uB",
-			   static_cast<int> (vol.volId ()), page, slotid, oh.chunk_index, oh.total_data_length, nxt,
-			   static_cast<unsigned> (sl->record_length), static_cast<unsigned> (sl->offset_to_record));
 	  }
 	else if (pr->ptype == PAGE_CATALOG && (sl->record_type == REC_HOME || sl->record_type == REC_NEWHOME))
 	  {
@@ -2072,27 +2094,48 @@ namespace cub_volmap
 	std::snprintf (out, sizeof (out), "OID %d|%ld|%ld\nOOS header (OOS_HDR_STATS)",
 		       static_cast<int> (vol.volId ()), page, slotid);
       }
-    else if (isPageOos (pr->ptype)
-	     && sl->record_length >= static_cast<unsigned> (sizeof (OOS_RECORD_HEADER))
-	&& static_cast<int> (sl->offset_to_record) + static_cast<int> (sizeof (OOS_RECORD_HEADER)) <= vol.userSize ())
+    else if (isPageOos (pr->ptype))
       {
-	OOS_RECORD_HEADER oh;
-	std::memcpy (&oh, iopage.data () + prv + sl->offset_to_record, sizeof (oh));
-	char nxt[48];
-	if (OID_ISNULL (&oh.next_chunk_oid))
+	const bool v3 = hasOosV3Header (vol.storageFormat ());
+	const size_t hdrSz = v3 ? sizeof (OOS_RECORD_HEADER) : sizeof (OOS_RECORD_HEADER_V1);
+	if (sl->record_length >= static_cast<unsigned> (hdrSz)
+	    && static_cast<int> (sl->offset_to_record) + static_cast<int> (hdrSz) <= vol.userSize ())
 	  {
-	    std::snprintf (nxt, sizeof (nxt), "next (end)");
+	    int64_t totalLen = 0;
+	    int chunkIdx = 0;
+	    OID nextOid{};
+	    if (v3)
+	      {
+		OOS_RECORD_HEADER oh;
+		std::memcpy (&oh, iopage.data () + prv + sl->offset_to_record, sizeof (oh));
+		totalLen = oh.total_data_length;
+		chunkIdx = oh.chunk_index;
+		nextOid = oh.next_chunk_oid;
+	      }
+	    else
+	      {
+		OOS_RECORD_HEADER_V1 oh;
+		std::memcpy (&oh, iopage.data () + prv + sl->offset_to_record, sizeof (oh));
+		totalLen = oh.total_data_length;
+		chunkIdx = oh.chunk_index;
+		nextOid = oh.next_chunk_oid;
+	      }
+	    char nxt[48];
+	    if (OID_ISNULL (&nextOid))
+	      {
+		std::snprintf (nxt, sizeof (nxt), "next (end)");
+	      }
+	    else
+	      {
+		std::snprintf (nxt, sizeof (nxt), "next %d|%d|%d",
+			       static_cast<int> (nextOid.volid),
+			       static_cast<int> (nextOid.pageid),
+			       static_cast<int> (nextOid.slotid));
+	      }
+	    std::snprintf (out, sizeof (out), "OID %d|%ld|%ld\nOOS chunk #%d  total %lldB  %s",
+			   static_cast<int> (vol.volId ()), page, slotid,
+			   chunkIdx, static_cast<long long> (totalLen), nxt);
 	  }
-	else
-	  {
-	    std::snprintf (nxt, sizeof (nxt), "next %d|%d|%d",
-			   static_cast<int> (oh.next_chunk_oid.volid),
-			   static_cast<int> (oh.next_chunk_oid.pageid),
-			   static_cast<int> (oh.next_chunk_oid.slotid));
-	  }
-	std::snprintf (out, sizeof (out), "OID %d|%ld|%ld\nOOS chunk #%d  total %dB  %s",
-		       static_cast<int> (vol.volId ()), page, slotid,
-		       oh.chunk_index, oh.total_data_length, nxt);
       }
     else if (pr->ptype == PAGE_CATALOG && (sl->record_type == REC_HOME || sl->record_type == REC_NEWHOME))
       {

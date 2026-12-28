@@ -72,7 +72,8 @@ namespace cub_volmap
   inline int fileTypeLimitForFormat (int storageFormat) noexcept
   {
     (void) storageFormat;
-    return static_cast<int> (FILE_LAST);
+    /* Keep format 0-2 behavior identical in M1-b (reject type >= FILE_INTERNAL_LOB = 14). */
+    return static_cast<int> (FILE_INTERNAL_LOB);
   }
 
   inline bool hasOosV3Header (int storageFormat) noexcept
