@@ -47,7 +47,6 @@ sh tools/smoke-test.sh /path/to/<db>/<db>
 ```
 
 Additional regression check scripts in `tools/`:
-- `tools/check-output-guard.sh` — verifies `-o` refuses overwriting DB files, symlinks/hardlinks, and block devices
 - `tools/check-heap-slots.sh` — verifies `PAGE_HEAP` slot 0 / bestspace map dead stats, slot labels, and `[OOS]` gating
 - `tools/check-version-detect.sh` — verifies `_lgat` release validation, fallback guards, and v10.0 `BelowMin` handling
 - `tools/check-proc-monitor.sh` — verifies per-utility value-option parsing and `_lgat` `F_GETLK` server PID matching
@@ -65,7 +64,7 @@ Accepts a database name, `*_vinf` path, or volume file path directly (without `v
 cub_volmap --check --plain <db>              # batch map + structural findings (exit 2 if any)
 cub_volmap -i <db>                           # interactive TUI browser
 cub_volmap -i -m -B bcb.dump <db>           # OS page cache (-m) + buffer pool (-B) overlay
-cub_volmap --format=json <db> -o out.json    # schema v1 JSON output
+cub_volmap --format=json <db> > out.json     # schema v1 JSON output
 cub_volmap --plain /path/to/<db>/<db>        # open directly from a volume file
 ```
 
@@ -76,7 +75,7 @@ cub_volmap --plain /path/to/<db>/<db>        # open directly from a volume file
 | `-V, --volume=N[,N...]` | Restrict view, findings, `--warn-idle`, and unsupported-version warnings/exit 3 to selected volume IDs |
 | `-m, -B FILE, --deep, --io-limit=N` | OS `mincore` residency, optional buffer-pool overlay (`cub_top --bcb-dump`, pending in PR #7; standalone without `cub_top`), full-space density/forwarding scan, self read-rate cap in MB/s (default `0` = unlimited) |
 | `--check, --warn-idle=PCT` | Integrity findings report (`exit 2`), permanent-volume idle threshold alert |
-| `--format=json, --plain, -o` | JSON v1 output, ASCII no-ANSI output, write output to file |
+| `--format=json, --plain` | JSON v1 output, ASCII no-ANSI output; there is no output-file option, redirect stdout to save (`> FILE`) |
 | `--version, -h, --help` | Print version/header origin or CLI usage |
 
 Exit codes: `0` clean, `1` usage/open error (including ambiguous DB name), `2` findings present, `3` incomplete/unsupported-version view (out-of-range version opened best-effort, or volume skipped), `130`/`143` batch `--deep` interrupted by `SIGINT`/`SIGTERM`. Full reference (Korean): [docs/usage.md](docs/usage.md).

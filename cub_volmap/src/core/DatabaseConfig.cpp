@@ -623,22 +623,6 @@ namespace cub_volmap
     return readConfParam (resolveCubridConfPath (), dbName, "temp_volume_path", pathOut);
   }
 
-  bool DatabaseConfig::readTdeKeysFilePath (const std::string &dbName, std::string &pathOut)
-  {
-    return readConfParam (resolveCubridConfPath (), dbName, "tde_keys_file_path", pathOut);
-  }
-
-  bool DatabaseConfig::readHaCopyLogBase (const std::string &dbName, std::string &pathOut)
-  {
-    pathOut.clear ();
-    const char *root = std::getenv ("CUBRID");
-    if (root == nullptr || root[0] == '\0')
-      {
-	return false;
-      }
-    return readConfParam (std::string (root) + "/conf/cubrid_ha.conf", dbName, "ha_copy_log_base", pathOut);
-  }
-
   namespace
   {
     bool isValidCubridRelease (const char *s, size_t len) noexcept

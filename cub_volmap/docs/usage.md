@@ -48,7 +48,7 @@ cub_volmap [옵션] <database-name | vinf-path | volume-file>
 
 > `-w`·`-r`·`--wide` 는 배치 출력을 위한 것이다. 인터랙티브(`-i`)에서 함께 주더라도
 > 오류로 막지는 않으며, 화면 크기에 맞춘 자동 배치가 우선한다. 반대로 배치 전용 출력·검사 옵션인
-> `-o`/`--output-file`·`--format=json`·`--check`·`--warn-idle` 을 `-i` 와 함께 주면 오류를 출력하고 종료코드 1 로 종료한다(`-i --deep` 은 L0 del/dead 집계를 위해 허용).
+> `--format=json`·`--check`·`--warn-idle` 을 `-i` 와 함께 주면 오류를 출력하고 종료코드 1 로 종료한다(`-i --deep` 은 L0 del/dead 집계를 위해 허용).
 
 ```
   -V, --volume=N[,N]   지정 볼륨만 출력. 볼륨별 소견(findings)과 --check/--warn-idle 종료코드, 범위 밖 버전 경고(`WARNING`/`warning:`/`notes[]`/`-i` 배너)·종료코드 3 도 지정 볼륨 기준
@@ -87,14 +87,6 @@ cub_volmap [옵션] <database-name | vinf-path | volume-file>
                        `SKIPPED VOLUMES` / JSON `skipped_volumes` 에 `[temp dir]`(listed_volid -1) 항목으로 남기고 종료코드 3 (`-V` 와 무관)
       --version        도구 버전과 빌드에 쓰인 엔진 헤더 출처(커밋 해시·버전·경로) 출력
   -h, --help           도움말
-  -o, --output-file=F  파일 저장 (자동 plain; DB 열기·`-V`·탐색·`--deep` 검증 성공 뒤 `O_TRUNC` 없이 열어 `fstat` 재검증 후 일반 파일만 절단한다.
-                       거부 조건(모두 종료코드 1, 기존 파일 미절단·미생성):
-                       ① `-V` 필터와 무관하게 DB 에 속한 파일·예약 파일명(볼륨·`_vinf`·`_bkvinf`·`_lginf`·`_lgat`·`_dwb`·`_lgar*`·`_t<숫자>`·`_x<숫자>`·`_keys`·`_bk<숫자>*`·`*__lock`, 대소문자 무시) — `baseDir`·분리 로그 디렉터리·`temp_volume_path`/`--temp-path`·`tde_keys_file_path`·`ha_copy_log_base/<db>_*` 포함
-                       ② 입력 인자·`-B` 스냅샷·`databases.txt` 와 같은 `(dev, ino)` (상대경로·심볼릭/하드 링크·부모 디렉터리 링크·댕글링 링크 대상 포함)
-                       ③ 블록 장치, 디렉터리, 빈 경로, 끝의 `/`
-                       ④ 보호 대상 `vinf` 읽기 실패 또는 비-권한 디렉터리/`stat` 실패(fail-closed). 단, 목록/stat 이 `EACCES`/`EPERM` 인 보호 디렉터리가 있을 때는 (a) 심볼릭 링크를 모두 푼 출력 부모 디렉터리가 어떤 보호 디렉터리도 아니고(목록 미확인 보호 디렉터리 안으로의 출력은 파일명과 무관하게 전부 거부), (b) 기존 출력 파일이 있으면 링크 수가 1(`st_nlink == 1`)이며, (c) 열어 둔 볼륨·`_vinf`·`_lgat` 장치·inode 대조를 모두 통과하는 경우에만 미확인 디렉터리 경고와 함께 `-o` 를 허용한다.
-                       오류 문구 예: `volmap: refusing to overwrite input/database file ...`, `volmap: refusing to overwrite/create database file ... in protected directory ...`, `volmap: refusing to write output '...' inside protected directory '...' (protected directory listing incomplete)`, `volmap: refusing to overwrite hard-linked output file ...`, `volmap: refusing to write output to block device ...`.
-                       문자 장치(`/dev/null`, `/dev/stdout`)와 FIFO(파이프)는 절단 없이 허용. 쓰기·플러시·닫기 실패 시 종료코드 1)
   -i, --interactive    전체화면 브라우저
 ```
 
@@ -313,14 +305,14 @@ cub_volmap --deep -V 0 cbench           # vol0 레코드 밀도·포워딩 비�
 cub_volmap --check cbench               # 무결성 소견 (모든 소견 → 종료코드 2)
 cub_volmap --warn-idle=30 cbench        # 영구 볼륨 idle 30%↑ 만 종료코드 2 (cron 용량 경보)
 cub_volmap --format=json cbench > m.json
-cub_volmap -f -o map.txt cbench         # 페이지 단위 전량 덤프
+cub_volmap -f --plain cbench > map.txt  # 페이지 단위 전량 덤프
 cub_top -b --bcb-dump cbench.bcb cbench &               # (터미널 1) 버퍼풀 스냅샷을 매 프레임 갱신
 cub_volmap -i -m -B cbench.bcb cbench                   # (터미널 2) 페이지캐시(-m)+버퍼풀(-B) 층을 한 지도에
 cub_volmap --plain --check -B cbench.bcb cbench         # 볼륨별 buf/unflushed/freed + 스냅샷 정합 소견
 cub_volmap /path/to/olddb_vinf                          # 서버 없는 장비에서 10.x 백업 볼륨 분석 (이동된 _vinf 는 같은 디렉터리 파일 우선)
 ```
 
-- **이동된 `_vinf` 처리**: 연 `_vinf` 의 디렉터리가 내부 `-5` 항목의 디렉터리와 다르면(다른 장비·디렉터리로 복사된 백업 등) `chain_notes` 에 `vinf relocated: <원래 디렉터리> -> <연 디렉터리>` 를 남기고, 각 볼륨·`_lgat` 를 ① 연 `_vinf` 옆의 같은 이름 파일 우선, ② 없으면 `_vinf` 에 적힌 저장 경로(있을 때만 `chain_notes` 표시; `_lgat` 이 저장 경로에서 열리고 잠겨 있으면 `server.state` 는 `"running_unverified"`, 잠겨 있지 않으면 `"not_running"`), ③ 둘 다 없으면 볼륨은 `skipped_volumes` 에, `_lgat` 는 `chain_notes` 에 `active log not found: <경로>` 로 기록한다(`_lgat` 부재만으로는 종료코드가 바뀌지 않음). 서버 판정(`_lgat` 잠금·`/proc/<pid>/fd` 대조)은 항상 ①②로 고른 `_lgat` 에 대해 하며, 이동된 `_vinf` 에서는 원본 서버의 PID·I/O·유틸리티 상태를 사본에 귀속하지 않는다(`log_lock_pid` 와 `chain_notes`·`state_detail` 로만 알린다). `-o` 덮어쓰기 보호는 복사본과 살아 있는 원본 경로 모두에 적용된다(삭제된 원본 디렉터리는 `-o` 를 막지 않음).
+- **이동된 `_vinf` 처리**: 연 `_vinf` 의 디렉터리가 내부 `-5` 항목의 디렉터리와 다르면(다른 장비·디렉터리로 복사된 백업 등) `chain_notes` 에 `vinf relocated: <원래 디렉터리> -> <연 디렉터리>` 를 남기고, 각 볼륨·`_lgat` 를 ① 연 `_vinf` 옆의 같은 이름 파일 우선, ② 없으면 `_vinf` 에 적힌 저장 경로(있을 때만 `chain_notes` 표시; `_lgat` 이 저장 경로에서 열리고 잠겨 있으면 `server.state` 는 `"running_unverified"`, 잠겨 있지 않으면 `"not_running"`), ③ 둘 다 없으면 볼륨은 `skipped_volumes` 에, `_lgat` 는 `chain_notes` 에 `active log not found: <경로>` 로 기록한다(`_lgat` 부재만으로는 종료코드가 바뀌지 않음). 서버 판정(`_lgat` 잠금·`/proc/<pid>/fd` 대조)은 항상 ①②로 고른 `_lgat` 에 대해 하며, 이동된 `_vinf` 에서는 원본 서버의 PID·I/O·유틸리티 상태를 사본에 귀속하지 않는다(`log_lock_pid` 와 `chain_notes`·`state_detail` 로만 알린다).
 
 ## 6. 화면이 깨질 때 (Troubleshooting)
 
@@ -337,7 +329,6 @@ cub_volmap /path/to/olddb_vinf                          # 서버 없는 장비�
 - **외부 소스 빌드**: `SRC=/path/to/cubrid-src sh tools/build_standalone.sh` (`BUILD` 미지정 시 `$SRC/build_release` 사용, `config.h` 가 없으면 stderr 안내 후 내장 `gen/`·`stub/` 폴백). 내장 기준 커밋과 호환되는 CUBRID 11.5 (`develop`) 소스 전용이며 `11.4` 이하 소스에서는 컴파일되지 않는다.
 - **버전·출처 확인 (`--version`)**: 기본 빌드는 `cub_volmap 0.7 (headers: <해시12자>, CUBRID <버전>, vendored; supported volumes: <최소>-<최대>)`, 외부 소스는 `external SRC` 로 표시한다. 지원 범위는 `src/storage/VolumeLayout.cpp` 의 단일 목록(`kSupportedVersions[]`)에서 산출하며, 내장 기준 헤더는 `CUBRID/cubrid` `develop` 의 특정 커밋(`third_party/cubrid_headers/HEADER_SOURCE.txt`)에 고정돼 있다.
 - **회귀 검사 스크립트 (`tools/`)**:
-  - `tools/check-output-guard.sh` — `-o` 의 DB 파일·링크·블록 장치 덮어쓰기 거부 검증
   - `tools/check-heap-slots.sh` — `PAGE_HEAP` 슬롯 0·bestspace map dead 제외, 라벨, `[OOS]` 조건 검증
   - `tools/check-version-detect.sh` — `_lgat` 릴리스 검증, 미검증 폴백 차단, v10.0 `BelowMin` 처리 검증
   - `tools/check-proc-monitor.sh` — 유틸리티별 값 옵션 파싱 및 `_lgat` `F_GETLK` 서버 PID 매칭 검증

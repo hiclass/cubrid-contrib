@@ -15,8 +15,8 @@
 #  limitations under the License.
 #
 # check-vinf-relocated.sh - verify relocated _vinf resolution (M3):
-#   1. Both original and copy exist: opens copy (not original); -o protects both.
-#   2. Original directory deleted: opens copy beside vinf, chain_notes records relocation, -o succeeds.
+#   1. Both original and copy exist: opens copy (not original).
+#   2. Original directory deleted: opens copy beside vinf, chain_notes records relocation.
 #   3. Cross-dir volume (addvoldb): missing vol 1 falls back to stored path with chain_notes.
 #   4. Separated active log: missing _lgat falls back to stored path with chain_notes;
 #      a running server holding that stored log is reported as running_unverified.
@@ -49,7 +49,7 @@ sed -i "s|$DB_DIR|$ORIG|g" "$ORIG/${DB_NAME}_vinf"
 
 # --- Case 1: Both original and copy exist ---
 cp -a "$ORIG/." "$COPY1/"
-# Valid copy: volumes must resolve to COPY1, NOT ORIG; -o must refuse BOTH COPY1 and ORIG vol 0.
+# Valid copy: volumes must resolve to COPY1, NOT ORIG.
 J1=$("$BIN" --plain --check --format=json "$COPY1/${DB_NAME}_vinf")
 python3 - "$J1" "$COPY1" "$ORIG" <<'PY'
 import json, sys
@@ -64,16 +64,6 @@ assert orig in notes and copy1 in notes, f"relocation note missing dirs: {notes}
 assert j["findings"] == [], f"unexpected findings: {j['findings']}"
 print("  ok  1a: valid copy opens copy volumes and logs 'vinf relocated:'")
 PY
-
-set +e
-"$BIN" --plain -o "$COPY1/$DB_NAME" "$COPY1/${DB_NAME}_vinf" >/dev/null 2>"$TMP/c1_copy.err"
-RC_C1_COPY=$?
-"$BIN" --plain -o "$ORIG/$DB_NAME" "$COPY1/${DB_NAME}_vinf" >/dev/null 2>"$TMP/c1_orig.err"
-RC_C1_ORIG=$?
-set -e
-[ "$RC_C1_COPY" -ne 0 ] || { echo "FAIL 1b: -o allowed overwriting copy vol 0" >&2; exit 1; }
-[ "$RC_C1_ORIG" -ne 0 ] || { echo "FAIL 1c: -o allowed overwriting original vol 0" >&2; exit 1; }
-echo "  ok  1b/1c: -o refuses overwriting both copy (rc=$RC_C1_COPY) and original (rc=$RC_C1_ORIG)"
 
 # Corrupt vol 0 page 0 in COPY1 -> MUST report damaged copy, NOT silently open ORIG.
 cp "$COPY1/$DB_NAME" "$TMP/saved_v0"
@@ -98,7 +88,7 @@ PY
 cp -a "$ORIG/." "$COPY2/"
 sed -i "s|$ORIG|$TMP/deleted_orig_dir|g" "$COPY2/${DB_NAME}_vinf"
 set +e
-"$BIN" --plain --check --format=json -o "$TMP/c2_report.json" "$COPY2/${DB_NAME}_vinf" 2>"$TMP/c2.err"
+"$BIN" --plain --check --format=json "$COPY2/${DB_NAME}_vinf" >"$TMP/c2_report.json" 2>"$TMP/c2.err"
 RC2=$?
 set -e
 [ "$RC2" -eq 0 ] || { echo "FAIL 2: expected rc=0, got $RC2 (stderr=$(cat "$TMP/c2.err"))" >&2; exit 1; }
@@ -109,7 +99,7 @@ copy2, gone = sys.argv[2], sys.argv[3]
 assert j["volumes"] and all(v["path"].startswith(copy2 + "/") for v in j["volumes"]), j["volumes"]
 assert any(f"vinf relocated: {gone} -> {copy2}" in n for n in j["chain_notes"]), j["chain_notes"]
 assert j["findings"] == [], j["findings"]
-print("  ok  2: deleted original dir -> copy opened (rc=0), -o succeeded, chain_notes recorded")
+print("  ok  2: deleted original dir -> copy opened (rc=0), chain_notes recorded")
 PY
 
 # --- Case 3: Cross-dir volume (addvoldb: vol 1 left in ORIG, not copied to COPY3) ---

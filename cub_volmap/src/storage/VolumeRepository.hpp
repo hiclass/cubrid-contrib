@@ -73,11 +73,9 @@ namespace cub_volmap
       const std::string &vinfPath () const noexcept { return vinfPath_; }
       bool vinfRelocated () const noexcept { return vinfRelocated_; }
       bool activeLogFromStoredPath () const noexcept { return activeLogFromStoredPath_; }
-      const std::string &baseDir () const noexcept { return baseDir_; }
       const std::string &dbName () const noexcept { return dbName_; }
       const std::string &activeLogPath () const noexcept { return activeLogPath_; }
       const std::vector<std::string> &chainNotes () const noexcept { return chainNotes_; }
-      const std::string &tempPath () const noexcept { return tempPath_; }
       /* Non-empty when the configured temp directory could not be listed (strerror text). */
       const std::string &tempDirError () const noexcept { return tempDirError_; }
       VolumeLayout layout () const noexcept { return layout_; }

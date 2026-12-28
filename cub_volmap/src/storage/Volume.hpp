@@ -225,7 +225,6 @@ namespace cub_volmap
       /* Accessors. */
       uint64_t instanceId () const noexcept { return instanceId_; }
       const std::string &path () const noexcept { return path_; }
-      dev_t inodeDev () const noexcept { return inodeDev_; }
       ino_t inodeNum () const noexcept { return inodeNum_; }
       INT16 volId () const noexcept { return volid_; }
       INT16 ioPageSize () const noexcept { return iopagesize_; }

@@ -168,10 +168,6 @@ namespace cub_volmap
       {
 	rows = 20;
       }
-    if (!outputFile.empty ())
-      {
-	plain = true;
-      }
   }
 
 #ifndef VOLMAP_VERSION
@@ -192,7 +188,6 @@ namespace cub_volmap
       stderr,
       "usage: %s [OPTIONS] database-name|vinf-path|volume-file\n"
       "\n"
-      "  -o, --output-file=FILE   write output to FILE\n"
       "  -w, --width=N            grid columns (default: terminal width, max 240)\n"
       "      --wide               use 136 columns (140 snapped to 8) - batch only\n"
       "  -r, --rows=N             grid rows per volume (default 20)\n"
@@ -244,7 +239,6 @@ namespace cub_volmap
   ParseStatus OptionParser::parse (int argc, char **argv, Options &out)
   {
     static struct option longopts[] = {
-      {"output-file", required_argument, nullptr, 'o'},
       {"width", required_argument, nullptr, 'w'},
       {"rows", required_argument, nullptr, 'r'},
       {"deep", no_argument, nullptr, OPT_DEEP},
@@ -270,19 +264,11 @@ namespace cub_volmap
 
     optind = 1;
     int opt;
-    while ((opt = getopt_long (argc, argv, "o:w:r:V:B:fimh", longopts, nullptr)) != -1)
+    while ((opt = getopt_long (argc, argv, "w:r:V:B:fimh", longopts, nullptr)) != -1)
       {
 	long long v = 0;
 	switch (opt)
 	  {
-	  case 'o':
-	    if (optarg == nullptr || optarg[0] == '\0')
-	      {
-		std::fprintf (stderr, "volmap: -o/--output-file requires a non-empty path\n");
-		return ParseStatus::Error;
-	      }
-	    out.outputFile = optarg;
-	    break;
 	  case 'w':
 	    if (!parseStrictInt (optarg, v) || v < 0 || v > 10000)
 	      {
@@ -382,6 +368,10 @@ namespace cub_volmap
 	  case OPT_VERSION:
 	    return ParseStatus::Version;
 	  case '?':
+	    if (optopt == 'o' || std::strncmp (argv[optind - 1], "--output", 8) == 0)
+	      {
+		std::fprintf (stderr, "volmap: there is no output option - redirect stdout instead: > FILE\n");
+	      }
 	    std::fprintf (stderr, "volmap: try --help for the list of options\n");
 	    return ParseStatus::Error;
 	  default:
@@ -402,11 +392,6 @@ namespace cub_volmap
     out.dbArg = argv[optind];
     if (out.interactive)
       {
-	if (!out.outputFile.empty ())
-	  {
-	    std::fprintf (stderr, "volmap: -o/--output-file cannot be combined with -i/--interactive\n");
-	    return ParseStatus::Error;
-	  }
 	if (out.json)
 	  {
 	    std::fprintf (stderr, "volmap: --format=json cannot be combined with -i/--interactive\n");

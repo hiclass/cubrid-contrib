@@ -48,7 +48,6 @@ namespace cub_volmap
   {
     std::string dbArg;
     std::string dbName;
-    std::string outputFile;
     std::string bufmapPath;
     std::string tempPath;
 
@@ -73,7 +72,7 @@ namespace cub_volmap
 
     VolIdFilter volFilter;
 
-    /* Normalize derived fields (dbName, width, rows, tickSec, outputFile->plain). */
+    /* Normalize derived fields (dbName, width, rows, tickSec). */
     void finalize ();
   };
 
