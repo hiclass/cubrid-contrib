@@ -308,6 +308,15 @@ PY
   "$BIN" --check --format=json "$UVINF" > "$TMP/unk.json" 2> "$TMP/unk.err"
   RCU=$?
   set -e
+  # Before 11.4 this header area is not the format stamp: the tool must ignore it.
+  REL=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["release"])' "$TMP/out.json")
+  case "$REL" in
+    10.*|11.[0-3]|11.[0-3].*)
+      [ "$RCU" -eq 0 ] && ! grep -q storage_format_unsupported "$TMP/unk.json" \
+	|| { echo "FAIL: $DBNAME ($REL) stamped $UNK: the reserved area must be ignored, got rc=$RCU" >&2; exit 1; }
+      echo "  ok  $DBNAME ($REL): bytes at the format stamp are ignored before 11.4"
+      continue ;;
+  esac
   [ "$RCU" -eq 3 ] || { echo "FAIL: $DBNAME stamped $UNK: expected rc=3, got $RCU ($(cat "$TMP/unk.err"))" >&2; exit 1; }
   python3 - "$TMP/unk.json" "$UNK" "$MAX_FMT" "$DBNAME" << 'PY'
 import json, sys
