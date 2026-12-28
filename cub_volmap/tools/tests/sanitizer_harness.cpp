@@ -578,7 +578,7 @@ namespace
       std::fclose (vf);
     }
 
-    const LogHeaderInfo lhi = DatabaseConfig::readActiveLogHeader (vinf);
+    const LogHeaderInfo lhi = DatabaseConfig::readActiveLogHeaderFromPath (dir + "/db_lgat");
     CHECK (lhi.found);
     CHECK (lhi.release == "11.5.0");
     CHECK (lhi.shutdownState == 1);

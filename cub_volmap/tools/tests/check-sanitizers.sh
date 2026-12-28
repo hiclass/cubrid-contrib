@@ -112,7 +112,7 @@ compile_pair() {
 
   for f in $LIB_SRCS "$ROOT/src/app/main.cpp" "$SELF/sanitizer_harness.cpp"; do
     b=$(basename "$f" .cpp)
-    [ -s "$out_dir/obj/$b.log" ] && cat "$out_dir/obj/$b.log"
+    [ -s "$out_dir/obj/$b.o.log" ] && cat "$out_dir/obj/$b.o.log"
   done
   [ "$fail" -eq 0 ] || { echo "[$tag] compile failed" >&2; exit 1; }
 
