@@ -668,10 +668,12 @@ namespace cub_volmap
 		ord9++;
 	      }
 	  }
-	const char *tag0 = (f0.ftype == FILE_OOS) ? ansi::tagOos (ascii)
+	const char *tag0 = (f0.ftype == FILE_OOS || f0.ftype == FILE_INTERNAL_LOB) ? ansi::tagOos (ascii)
 			   : (role0 == 2) ? ansi::tagOvf (ascii)
 			   : (k0 == 0) ? ansi::kTagH : (k0 == 1) ? ansi::kTagI : "";
-	const char *suf0 = (f0.ftype == FILE_OOS) ? " oos" : (role0 == 2) ? " ovf" : "";
+	const char *suf0 = (f0.ftype == FILE_OOS) ? " oos"
+			   : (f0.ftype == FILE_INTERNAL_LOB) ? " lob"
+			   : (role0 == 2) ? " ovf" : "";
 	std::snprintf (buf, sizeof (buf), "%s%s%s (%d sect \xc2\xb7 file %d/%d)%s",
 		       tag0, n0.c_str (), suf0, f0.sectorsSeen, ord9, tot9, trk);
       }
@@ -699,7 +701,8 @@ namespace cub_volmap
 	return false;
       }
     const FileEntry &f = files_[ow];
-    return f.ftype == FILE_OOS && f.vfid.volid == vol.volId () && static_cast<long> (f.rootPage) == page;
+    return (f.ftype == FILE_OOS || f.ftype == FILE_INTERNAL_LOB)
+	   && f.vfid.volid == vol.volId () && static_cast<long> (f.rootPage) == page;
   }
 
   void RecordInspector::invalidateOvfCache () noexcept
@@ -1976,9 +1979,52 @@ namespace cub_volmap
 				   static_cast<int> (nextOid.pageid),
 				   static_cast<int> (nextOid.slotid));
 		  }
+		bool isInternalLob = false;
+		if (hasInternalLobUnits (vol.storageFormat ()) && page >= 0)
+		  {
+		    const long sec = page / kSectNPages;
+		    if (sec >= 0 && sec < vol.nSectTotal ())
+		      {
+			const int ow = vol.read ().owner[static_cast<size_t> (sec)];
+			if (ow >= 0 && ow < files_.count () && files_[ow].ftype == FILE_INTERNAL_LOB)
+			  {
+			    isInternalLob = true;
+			  }
+		      }
+		  }
+		char kindBuf[112];
+		if (isInternalLob)
+		  {
+		    const size_t payloadAvail = static_cast<size_t> (sl->record_length) - hdrSz;
+		    InternalLobUnitHeader uh{};
+		    if (chunkIdx >= 0 && (chunkIdx % kInternalLobUnitChunks) == 0
+			&& parseInternalLobUnitHeader (iopage.data () + prv + sl->offset_to_record + hdrSz,
+						       payloadAvail, uh))
+		      {
+			const int unitIdx = chunkIdx / kInternalLobUnitChunks;
+			if (uh.compressed)
+			  {
+			    std::snprintf (kindBuf, sizeof (kindBuf), "internal LOB unit #%d (LZ4 %dB -> %dB)",
+					   unitIdx, uh.storedLength, uh.plainLength);
+			  }
+			else
+			  {
+			    std::snprintf (kindBuf, sizeof (kindBuf), "internal LOB unit #%d (plain %dB)",
+					   unitIdx, uh.plainLength);
+			  }
+		      }
+		    else
+		      {
+			std::snprintf (kindBuf, sizeof (kindBuf), "internal LOB chunk #%d", chunkIdx);
+		      }
+		  }
+		else
+		  {
+		    std::snprintf (kindBuf, sizeof (kindBuf), "OOS chunk #%d", chunkIdx);
+		  }
 		std::snprintf (out, sizeof (out),
-			       "OID %d|%ld|%ld  OOS chunk #%d  total %lldB  %s  len %uB  off %uB",
-			       static_cast<int> (vol.volId ()), page, slotid, chunkIdx,
+			       "OID %d|%ld|%ld  %s  total %lldB  %s  len %uB  off %uB",
+			       static_cast<int> (vol.volId ()), page, slotid, kindBuf,
 			       static_cast<long long> (totalLen), nxt,
 			       static_cast<unsigned> (sl->record_length), static_cast<unsigned> (sl->offset_to_record));
 	      }
@@ -2132,9 +2178,52 @@ namespace cub_volmap
 			       static_cast<int> (nextOid.pageid),
 			       static_cast<int> (nextOid.slotid));
 	      }
-	    std::snprintf (out, sizeof (out), "OID %d|%ld|%ld\nOOS chunk #%d  total %lldB  %s",
+	    bool isInternalLob = false;
+	    if (hasInternalLobUnits (vol.storageFormat ()) && page >= 0)
+	      {
+		const long sec = page / kSectNPages;
+		if (sec >= 0 && sec < vol.nSectTotal ())
+		  {
+		    const int ow = vol.read ().owner[static_cast<size_t> (sec)];
+		    if (ow >= 0 && ow < files_.count () && files_[ow].ftype == FILE_INTERNAL_LOB)
+		      {
+			isInternalLob = true;
+		      }
+		  }
+	      }
+	    char kindBuf[112];
+	    if (isInternalLob)
+	      {
+		const size_t payloadAvail = static_cast<size_t> (sl->record_length) - hdrSz;
+		InternalLobUnitHeader uh{};
+		if (chunkIdx >= 0 && (chunkIdx % kInternalLobUnitChunks) == 0
+		    && parseInternalLobUnitHeader (iopage.data () + prv + sl->offset_to_record + hdrSz,
+						   payloadAvail, uh))
+		  {
+		    const int unitIdx = chunkIdx / kInternalLobUnitChunks;
+		    if (uh.compressed)
+		      {
+			std::snprintf (kindBuf, sizeof (kindBuf), "internal LOB unit #%d (LZ4 %dB -> %dB)",
+				       unitIdx, uh.storedLength, uh.plainLength);
+		      }
+		    else
+		      {
+			std::snprintf (kindBuf, sizeof (kindBuf), "internal LOB unit #%d (plain %dB)",
+				       unitIdx, uh.plainLength);
+		      }
+		  }
+		else
+		  {
+		    std::snprintf (kindBuf, sizeof (kindBuf), "internal LOB chunk #%d", chunkIdx);
+		  }
+	      }
+	    else
+	      {
+		std::snprintf (kindBuf, sizeof (kindBuf), "OOS chunk #%d", chunkIdx);
+	      }
+	    std::snprintf (out, sizeof (out), "OID %d|%ld|%ld\n%s  total %lldB  %s",
 			   static_cast<int> (vol.volId ()), page, slotid,
-			   chunkIdx, static_cast<long long> (totalLen), nxt);
+			   kindBuf, static_cast<long long> (totalLen), nxt);
 	  }
       }
     else if (pr->ptype == PAGE_CATALOG && (sl->record_type == REC_HOME || sl->record_type == REC_NEWHOME))
@@ -2221,7 +2310,7 @@ namespace cub_volmap
 	  {
 	    const std::string &name = resolveClassName (f);
 	    const int role = FileTypeInfo::objectRole (f.ftype);
-	    const char *tag = (f.ftype == FILE_OOS) ? ansi::tagOos (ascii)
+	    const char *tag = (f.ftype == FILE_OOS || f.ftype == FILE_INTERNAL_LOB) ? ansi::tagOos (ascii)
 			      : (role == 2) ? ansi::tagOvf (ascii)
 			      : (kind == 0) ? ansi::kTagH : (kind == 1) ? ansi::kTagI : "";
 	    if (name == "?")

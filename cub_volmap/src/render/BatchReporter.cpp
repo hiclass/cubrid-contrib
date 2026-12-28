@@ -188,8 +188,9 @@ namespace cub_volmap
 	      }
 	  }
 	std::fprintf (fp, "%s\n",
-		      vols_.hasUnsupportedSelected (opts_.volFilter)
-			? "  no findings (unsupported volume version - integrity checks skipped)"
+		      (vols_.hasUnsupportedSelected (opts_.volFilter)
+		       || vols_.hasUnsupportedStorageFormatSelected (opts_.volFilter))
+			? "  no findings (unsupported volume version or storage format - integrity checks skipped)"
 			: (hasSweepSkipped ? "  no findings (some sectors were not probed; rerun with --full-sweep)"
 					   : "  no findings - ownership fully attributed, no skew"));
       }
@@ -250,6 +251,21 @@ namespace cub_volmap
     if (vols_.hasUnsupportedSelected (opts_.volFilter))
       {
 	std::fprintf (fp, "  warning: %s\n", vols_.unsupportedBannerSelected (opts_.volFilter).c_str ());
+      }
+    if (vols_.hasUnsupportedStorageFormatSelected (opts_.volFilter))
+      {
+	for (int vi = 0; vi < vols_.count (); vi++)
+	  {
+	    const Volume &v = vols_.at (vi);
+	    if (opts_.volFilter.isSelected (v.volId ()) && v.isUnsupportedStorageFormat ())
+	      {
+		std::fprintf (fp,
+			      "  warning: vol %d has unsupported storage format %d - shown using format %d layout,"
+			      " values may be wrong\n",
+			      static_cast<int> (v.volId ()), static_cast<int> (v.storageFormat ()),
+			      kMaxSupportedStorageFormat);
+	      }
+	  }
       }
     for (const auto &cn : vols_.chainNotes ())
       {

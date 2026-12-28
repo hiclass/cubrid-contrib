@@ -3279,7 +3279,7 @@ namespace cub_volmap
 		= OID_ISNULL (&ff.classOid) ? FileTypeInfo::fileTypeName (ff.ftype) : inspector_.resolveClassName (ff);
 	    char buf[512];
 	    const int frole = FileTypeInfo::objectRole (ff.ftype);
-	    const char *ftag = (ff.ftype == FILE_OOS) ? ansi::tagOos (asciiFrame_)
+	    const char *ftag = (ff.ftype == FILE_OOS || ff.ftype == FILE_INTERNAL_LOB) ? ansi::tagOos (asciiFrame_)
 		: (frole == 2)                        ? ansi::tagOvf (asciiFrame_)
 		: (fk == 0)                           ? ansi::kTagH
 		: (fk == 1)                           ? ansi::kTagI

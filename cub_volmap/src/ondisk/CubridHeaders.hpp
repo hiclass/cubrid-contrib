@@ -64,21 +64,31 @@ namespace cub_volmap
   constexpr int kJsonSchemaVersion = 1;
   /* Single source of truth for maximum supported DISK_STORAGE_FORMAT_REVISION.
    * Parsed by tools/update-headers.sh --check. */
-#define VOLMAP_MAX_STORAGE_FORMAT 2
+#define VOLMAP_MAX_STORAGE_FORMAT 4
   constexpr int kMaxSupportedStorageFormat = VOLMAP_MAX_STORAGE_FORMAT;
   static_assert (PAGE_VACUUM_DATA == 13, "PAGE_VACUUM_DATA enum value changed");
   static_assert (PAGE_OOS == 14, "PAGE_OOS enum value changed");
 
+  inline int effectiveStorageFormat (int storageFormat) noexcept
+  {
+    return (storageFormat > kMaxSupportedStorageFormat) ? kMaxSupportedStorageFormat : storageFormat;
+  }
+
   inline int fileTypeLimitForFormat (int storageFormat) noexcept
   {
-    (void) storageFormat;
-    /* Keep format 0-2 behavior identical in M1-b (reject type >= FILE_INTERNAL_LOB = 14). */
-    return static_cast<int> (FILE_INTERNAL_LOB);
+    return (effectiveStorageFormat (storageFormat) >= 3)
+	     ? static_cast<int> (FILE_LAST)
+	     : static_cast<int> (FILE_INTERNAL_LOB);
   }
 
   inline bool hasOosV3Header (int storageFormat) noexcept
   {
-    return storageFormat >= 3;
+    return effectiveStorageFormat (storageFormat) >= 3;
+  }
+
+  inline bool hasInternalLobUnits (int storageFormat) noexcept
+  {
+    return effectiveStorageFormat (storageFormat) >= 4;
   }
 
   /* Legacy PAGE_OVERFLOW chunk headers (OVERFLOW_FIRST_PART = next_vpid + length,

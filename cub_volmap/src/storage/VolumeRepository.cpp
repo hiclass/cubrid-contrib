@@ -257,6 +257,18 @@ namespace cub_volmap
     return false;
   }
 
+  bool VolumeRepository::hasUnsupportedStorageFormatSelected (const VolIdFilter &filter) const noexcept
+  {
+    for (const auto &v : vols_)
+      {
+	if (filter.isSelected (v->volId ()) && v->isUnsupportedStorageFormat ())
+	  {
+	    return true;
+	  }
+      }
+    return false;
+  }
+
   bool VolumeRepository::unsupportedInfoSelected (const VolIdFilter &filter, std::string &detectedOut,
 						  std::string &appliedSpecOut) const
   {

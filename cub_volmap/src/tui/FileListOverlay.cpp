@@ -230,7 +230,7 @@ namespace cub_volmap
 	  }
 	if (role == 2)
 	  {
-	    name += (f.ftype == FILE_OOS) ? " oos" : " ovf";
+	    name += (f.ftype == FILE_OOS) ? " oos" : (f.ftype == FILE_INTERNAL_LOB) ? " lob" : " ovf";
 	  }
 
 	char cnt[16];
@@ -245,7 +245,7 @@ namespace cub_volmap
 	std::snprintf (rowBuf, sizeof (rowBuf), "%s%*s %5s", nbuf, pad, "", cnt);
 
 	BoxChrome::drawRowOpen (x0, y, asciiFrame);
-	if (f.ftype == FILE_OOS)
+	if (f.ftype == FILE_OOS || f.ftype == FILE_INTERNAL_LOB)
 	  {
 	    std::fputs (ansi::tagOos (asciiFrame), stdout);
 	  }

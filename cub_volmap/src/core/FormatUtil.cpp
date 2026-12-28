@@ -329,6 +329,7 @@ namespace cub_volmap
       case FILE_HEAP_REUSE_SLOTS:
       case FILE_MULTIPAGE_OBJECT_HEAP:
       case FILE_OOS:
+      case FILE_INTERNAL_LOB:
 	return 0;
       case FILE_BTREE:
       case FILE_BTREE_OVERFLOW_KEY:
@@ -358,6 +359,7 @@ namespace cub_volmap
       case FILE_MULTIPAGE_OBJECT_HEAP:
       case FILE_BTREE_OVERFLOW_KEY:
       case FILE_OOS:
+      case FILE_INTERNAL_LOB:
 	return 2;
       default:
 	return -1;
@@ -396,6 +398,8 @@ namespace cub_volmap
 	return "TEMP";
       case FILE_OOS:
 	return "OOS";
+      case FILE_INTERNAL_LOB:
+	return "LOB";
       default:
 	return "UNKNOWN";
       }

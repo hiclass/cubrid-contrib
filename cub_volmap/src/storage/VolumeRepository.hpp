@@ -83,6 +83,7 @@ namespace cub_volmap
       const VersionMatch &versionMatch () const noexcept { return versionMatch_; }
       bool hasUnsupportedVersion () const noexcept;
       bool hasUnsupportedSelected (const VolIdFilter &filter) const noexcept;
+      bool hasUnsupportedStorageFormatSelected (const VolIdFilter &filter) const noexcept;
       bool unsupportedInfoSelected (const VolIdFilter &filter, std::string &detectedOut,
 				    std::string &appliedSpecOut) const;
       std::string unsupportedBanner () const;

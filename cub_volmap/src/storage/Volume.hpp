@@ -242,6 +242,7 @@ namespace cub_volmap
       const std::string &volFullname () const noexcept { return volFullname_; }
       const std::string &nextVolFullname () const noexcept { return nextVolFullname_; }
       bool hasOosStorageFormat () const noexcept { return storageFormat_ >= 1; }
+      bool isUnsupportedStorageFormat () const noexcept { return storageFormat_ > kMaxSupportedStorageFormat; }
       bool isSystemSector (DKNSECTS sect) const noexcept
       {
 	return static_cast<long> (sect) * kSectNPages <= static_cast<long> (sysLastPage_);

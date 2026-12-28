@@ -113,6 +113,33 @@ namespace cub_volmap
       }
 
     /* 2. Per-volume findings and notes. */
+    bool seenFmt = false;
+    INT32 firstFmt = 0;
+    bool mixedFmt = false;
+    for (int vi = 0; vi < vols.count (); vi++)
+      {
+	const Volume &vchk = vols.at (vi);
+	if (!opts.volFilter.isSelected (vchk.volId ()))
+	  {
+	    continue;
+	  }
+	if (!seenFmt)
+	  {
+	    seenFmt = true;
+	    firstFmt = vchk.storageFormat ();
+	  }
+	else if (vchk.storageFormat () != firstFmt)
+	  {
+	    mixedFmt = true;
+	  }
+      }
+    if (mixedFmt)
+      {
+	std::string j = "{\"note\": \"storage_format_mixed\"}";
+	std::string h = "selected volumes have mixed storage_format values";
+	report.notes.push_back (DiagnosticItem{"storage_format_mixed", std::move (j), std::move (h)});
+      }
+
     for (int vi = 0; vi < vols.count (); vi++)
       {
 	Volume &vol = vols.at (vi);
@@ -132,6 +159,21 @@ namespace cub_volmap
 		    static_cast<int> (vol.volId ()), vol.tdePages ());
 		report.notes.push_back (DiagnosticItem{"tde_encrypted_pages", std::move (j), std::move (h)});
 	      }
+	    continue;
+	  }
+	/* Skip integrity findings on unsupported newer storage formats (notes[] only, exit 3). */
+	if (vol.isUnsupportedStorageFormat ())
+	  {
+	    std::string msg = formatDynamic (
+		"unsupported storage format %d - shown using format %d layout, values may be wrong",
+		static_cast<int> (vol.storageFormat ()), kMaxSupportedStorageFormat);
+	    std::string j = formatDynamic (
+		"{\"note\": \"storage_format_unsupported\", \"volid\": %d, \"storage_format\": %d,"
+		" \"read_as\": %d, \"message\": \"%s\"}",
+		static_cast<int> (vol.volId ()), static_cast<int> (vol.storageFormat ()),
+		kMaxSupportedStorageFormat, FormatUtil::jsonEscape (msg).c_str ());
+	    std::string h = formatDynamic ("[vol %d] %s", static_cast<int> (vol.volId ()), msg.c_str ());
+	    report.notes.push_back (DiagnosticItem{"storage_format_unsupported", std::move (j), std::move (h)});
 	    continue;
 	  }
 

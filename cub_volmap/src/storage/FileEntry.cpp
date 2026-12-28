@@ -31,6 +31,7 @@ namespace cub_volmap
 	oid = fhead.descriptor.heap_overflow.class_oid;
 	break;
       case FILE_OOS:
+      case FILE_INTERNAL_LOB:
 	oid = fhead.descriptor.heap_oos.class_oid;
 	break;
       case FILE_BTREE:

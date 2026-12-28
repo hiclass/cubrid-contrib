@@ -1067,7 +1067,8 @@ namespace cub_volmap
     /* Compute exit code BEFORE RAII teardown (zero use-after-free risk!). */
     const bool exitCheck = diag.shouldExit2 (opts);
     const bool hasIncomplete = (vols.skippedSelectedCount (opts.volFilter) > 0)
-			       || vols.hasUnsupportedSelected (opts.volFilter);
+			       || vols.hasUnsupportedSelected (opts.volFilter)
+			       || vols.hasUnsupportedStorageFormatSelected (opts.volFilter);
 
     vols.warnIfUnsupported (opts.volFilter);
     return exitCheck ? 2 : (hasIncomplete ? 3 : EXIT_SUCCESS);
