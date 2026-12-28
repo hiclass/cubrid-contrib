@@ -87,17 +87,6 @@ namespace cub_volmap
 	      && sa.st_dev == sb.st_dev && sa.st_ino == sb.st_ino);
     }
 
-    bool isVolumeRelocated (const std::string &actualPath, const std::string &headerFullname)
-    {
-      if (headerFullname.empty ())
-	{
-	  return false;
-	}
-      const std::string hdrDir = dirOfPath (headerFullname);
-      const std::string actDir = dirOfPath (actualPath);
-      return !FormatUtil::sameDir (hdrDir.c_str (), actDir.c_str ());
-    }
-
     bool resolveChainTarget (const std::string &storedPath, const std::string &baseDir, bool relocated,
 			     std::string &resolvedOut, bool &usedFallbackOut)
     {
@@ -132,7 +121,8 @@ namespace cub_volmap
 	{
 	  return true;
 	}
-      const bool relocated = isVolumeRelocated (startPath, startHdr.volFullname);
+      std::string base;
+      const bool relocated = DatabaseConfig::isRelocated (startPath, startHdr.volFullname, base);
       VolumeChainHeader cur = startHdr;
       std::vector<INT16> seen;
       if (cur.valid)
@@ -415,9 +405,7 @@ namespace cub_volmap
   bool VolumeRepository::resolveAndOpen (const Options &opts)
   {
     vinfPath_.clear ();
-    vinfStoredDir_.clear ();
-    vinfRelocated_ = false;
-    activeLogFromStoredPath_ = false;
+    relocated_ = false;
     baseDir_.clear ();
     dbName_.clear ();
     activeLogPath_.clear ();
@@ -433,9 +421,9 @@ namespace cub_volmap
 
     if (resolved.kind == ResolvedInputKind::VolumeFile)
       {
-	baseDir_ = dirOfPath (resolved.path);
 	VolumeChainHeader givenHdr;
 	(void) VolumeLayoutDetector::readChainHeaderFromFile (resolved.path, givenHdr);
+	relocated_ = DatabaseConfig::isRelocated (resolved.path, givenHdr.volFullname, baseDir_);
 
 	std::string startPath = resolved.path;
 	VolumeChainHeader startHdr = givenHdr;
@@ -481,16 +469,6 @@ namespace cub_volmap
 	    dbNm = resolved.dbName;
 	  }
 	dbName_ = dbNm;
-
-	if (!opts.tempPath.empty ())
-	  {
-	    tempPath_ = opts.tempPath;
-	    tempPathExplicit_ = true;
-	  }
-	else
-	  {
-	    readConfTempPath (isVolumeRelocated (startPath, startHdr.volFullname));
-	  }
 
 	layout_ = VolumeLayoutDetector::probeVolume (startPath);
 	activeLogPath_ = (baseDir_ == "/") ? ("/" + dbName_ + "_lgat") : (baseDir_ + "/" + dbName_ + "_lgat");
@@ -546,6 +524,31 @@ namespace cub_volmap
 			  " slot-level output would be 8 bytes off on a 10.1 volume\n");
 	  }
 
+	/* A header path is believed when it names the opened directory. Otherwise it means "moved" on a
+	 * supported version; on others the field itself may be misread. Both search only baseDir_. */
+	const bool pathReadable = startHdr.valid && startHdr.volFullname.compare (0, 1, "/") == 0;
+	if (!pathReadable || (relocated_ && hasUnsupportedVersion ()))
+	  {
+	    relocated_ = true;
+	    appendChainNoteUnique ("volume header path not usable: only " + baseDir_ + " is searched");
+	  }
+	else if (relocated_)
+	  {
+	    appendChainNoteUnique ("volume relocated: " + dirOfPath (startHdr.volFullname) + " -> " + baseDir_);
+	  }
+	noteMissingRelocatedLog ();
+
+	/* Determine temp_volume_path: --temp-path wins, else cubrid.conf. */
+	if (!opts.tempPath.empty ())
+	  {
+	    tempPath_ = opts.tempPath;
+	    tempPathExplicit_ = true;
+	  }
+	else
+	  {
+	    readConfTempPath ();
+	  }
+
 	if (!singleVolumeMode && !vols_.empty ())
 	  {
 	    bool chainChanged = false;
@@ -557,7 +560,6 @@ namespace cub_volmap
       }
 
     vinfPath_ = resolved.path;
-    baseDir_ = dirOfPath (vinfPath_);
     dbName_ = resolved.dbName;
 
     std::vector<VinfEntry> entries;
@@ -567,34 +569,11 @@ namespace cub_volmap
       }
 
     /* Detect whether the opened _vinf was copied/moved away from the directory recorded inside it. */
-    std::string anchorPath;
-    for (const auto &e : entries)
+    const std::string storedPath = DatabaseConfig::vinfStoredPath (entries);
+    relocated_ = DatabaseConfig::isRelocated (vinfPath_, storedPath, baseDir_);
+    if (relocated_)
       {
-	if (e.volid == -5 && !e.path.empty ())
-	  {
-	    anchorPath = e.path;
-	    break;
-	  }
-      }
-    if (anchorPath.empty ())
-      {
-	for (const auto &e : entries)
-	  {
-	    if (e.volid == 0 && !e.path.empty ())
-	      {
-		anchorPath = e.path;
-		break;
-	      }
-	  }
-      }
-    if (!anchorPath.empty ())
-      {
-	vinfStoredDir_ = dirOfPath (anchorPath);
-	if (!FormatUtil::sameDir (baseDir_.c_str (), vinfStoredDir_.c_str ()))
-	  {
-	    vinfRelocated_ = true;
-	    appendChainNoteUnique ("vinf relocated: " + vinfStoredDir_ + " -> " + baseDir_);
-	  }
+	appendChainNoteUnique ("vinf relocated: " + dirOfPath (storedPath) + " -> " + baseDir_);
       }
 
     /* Determine temp_volume_path: --temp-path wins, else cubrid.conf. */
@@ -605,41 +584,19 @@ namespace cub_volmap
       }
     else
       {
-	readConfTempPath (vinfRelocated_);
+	readConfTempPath ();
       }
 
-    bool foundActiveLogEntry = false;
+    activeLogPath_ = (baseDir_ == "/") ? ("/" + dbName_ + "_lgat") : (baseDir_ + "/" + dbName_ + "_lgat");
     for (const auto &e : entries)
       {
 	if (e.volid == kActiveLogVolId && !e.path.empty ())
 	  {
-	    foundActiveLogEntry = true;
-	    std::string lgRes;
-	    bool usedStored = false;
-	    if (resolveVinfEntryPath (e, lgRes, usedStored))
-	      {
-		activeLogPath_ = lgRes;
-		if (usedStored)
-		  {
-		    activeLogFromStoredPath_ = true;
-		    appendChainNoteUnique ("active log opened from stored path " + lgRes);
-		  }
-	      }
-	    else
-	      {
-		activeLogPath_ = lgRes;
-		if (vinfRelocated_)
-		  {
-		    appendChainNoteUnique ("active log not found: " + lgRes);
-		  }
-	      }
+	    (void) resolveVinfEntryPath (e, activeLogPath_);
 	    break;
 	  }
       }
-    if (!foundActiveLogEntry)
-      {
-	activeLogPath_ = (baseDir_ == "/") ? ("/" + dbName_ + "_lgat") : (baseDir_ + "/" + dbName_ + "_lgat");
-      }
+    noteMissingRelocatedLog ();
 
     /* Probe layout from the first readable permanent volume before opening. */
     layout_ = VolumeLayout::Unknown;
@@ -648,8 +605,7 @@ namespace cub_volmap
 	if (e.volid >= 0)
 	  {
 	    std::string vRes;
-	    bool usedStored = false;
-	    if (!resolveVinfEntryPath (e, vRes, usedStored))
+	    if (!resolveVinfEntryPath (e, vRes))
 	      {
 		continue;
 	      }
@@ -696,18 +652,10 @@ namespace cub_volmap
 	if (e.volid >= 0)
 	  {
 	    std::string vRes;
-	    bool usedStored = false;
-	    if (!resolveVinfEntryPath (e, vRes, usedStored))
+	    if (!resolveVinfEntryPath (e, vRes))
 	      {
-		appendChainNoteUnique ("vol " + std::to_string (e.volid) + " not found beside vinf nor at " + e.path);
-		skipped_.push_back (SkippedVolume{vRes, e.volid, SkipCause::Unreadable,
-						  "volume file not found beside relocated vinf or at stored path",
-						  false, ""});
+		recordMissingRelocated (e, vRes);
 		continue;
-	      }
-	    if (usedStored)
-	      {
-		appendChainNoteUnique ("vol " + std::to_string (e.volid) + " opened from stored path " + vRes);
 	      }
 	    OpenError err;
 	    if (!openVolume (vRes, err, false, true, e.volid))
@@ -950,17 +898,49 @@ namespace cub_volmap
   void VolumeRepository::eraseChainNotesForVol (int volid)
   {
     const std::string brokenPrefix = "chain broken at vol " + std::to_string (volid) + ":";
+    const std::string missingPrefix = "vol " + std::to_string (volid) + " not found beside vinf";
     chainNotes_.erase (std::remove_if (chainNotes_.begin (), chainNotes_.end (),
-				       [&brokenPrefix] (const std::string &note) {
-					 return note.compare (0, brokenPrefix.size (), brokenPrefix) == 0;
+				       [&] (const std::string &note) {
+					 return note.compare (0, brokenPrefix.size (), brokenPrefix) == 0
+						|| note.compare (0, missingPrefix.size (), missingPrefix) == 0;
 				       }),
 		       chainNotes_.end ());
   }
 
-  /* cubrid.conf names the original's temp directory, so a relocated copy must not scan it. */
-  void VolumeRepository::readConfTempPath (bool relocated)
+  std::vector<FileId> VolumeRepository::permanentFileIds () const
   {
-    if (DatabaseConfig::readTempVolumePath (dbName_, tempPath_) && relocated
+    std::vector<FileId> ids;
+    for (const auto &v : vols_)
+      {
+	if (v->isListedInVinf () && v->inodeNum () != 0)
+	  {
+	    ids.push_back (FileId{v->inodeDev (), v->inodeNum ()});
+	  }
+      }
+    return ids;
+  }
+
+  void VolumeRepository::noteMissingRelocatedLog ()
+  {
+    struct stat st{};
+    if (relocated_ && (stat (activeLogPath_.c_str (), &st) != 0 || !S_ISREG (st.st_mode)))
+      {
+	appendChainNoteUnique ("active log not found: " + activeLogPath_);
+      }
+  }
+
+  void VolumeRepository::recordMissingRelocated (const VinfEntry &e, const std::string &lookedAt)
+  {
+    appendChainNoteUnique ("vol " + std::to_string (e.volid) + " not found beside vinf (stored path not used: " + e.path
+			   + ")");
+    recordNonTempSkip (SkippedVolume{lookedAt, e.volid, SkipCause::Unreadable,
+				     "volume file not found beside relocated vinf", false, ""});
+  }
+
+  /* cubrid.conf names the original's temp directory, so a relocated copy must not scan it. */
+  void VolumeRepository::readConfTempPath ()
+  {
+    if (DatabaseConfig::readTempVolumePath (dbName_, tempPath_) && relocated_
 	&& !FormatUtil::sameDir (tempPath_.c_str (), baseDir_.c_str ()))
       {
 	appendChainNoteUnique ("temp_volume_path of the original not used: " + tempPath_);
@@ -982,7 +962,6 @@ namespace cub_volmap
       {
 	return;
       }
-    const bool relocated = isVolumeRelocated (vols_.front ()->path (), vols_.front ()->volFullname ());
     VolumeChainHeader cur;
     std::vector<char> p0 (static_cast<size_t> (std::max<int> (4096, lastPerm->ioPageSize ())));
     if (!lastPerm->readIoPage (0, p0.data ()) || !VolumeLayoutDetector::parseChainHeader (p0.data (), p0.size (), cur))
@@ -1020,7 +999,7 @@ namespace cub_volmap
 	  }
 	std::string nextPath;
 	bool usedFb = false;
-	if (!resolveChainTarget (storedNext, baseDir_, relocated, nextPath, usedFb))
+	if (!resolveChainTarget (storedNext, baseDir_, relocated_, nextPath, usedFb))
 	  {
 	    appendChainNoteUnique ("chain broken at vol " + std::to_string (nextId) + ": " + storedNext);
 	    recordNonTempSkip (SkippedVolume{storedNext, static_cast<int> (nextId), SkipCause::Unreadable,
@@ -1067,36 +1046,16 @@ namespace cub_volmap
       }
   }
 
-  bool VolumeRepository::resolveVinfEntryPath (const VinfEntry &e, std::string &resolvedOut,
-						bool &usedStoredFallbackOut) const
+  bool VolumeRepository::resolveVinfEntryPath (const VinfEntry &e, std::string &resolvedOut) const
   {
-    usedStoredFallbackOut = false;
-    if (!vinfRelocated_)
+    if (!relocated_)
       {
 	resolvedOut = e.path;
 	return true;
       }
-    const char *base = FormatUtil::basenameOf (e.path.c_str ());
-    std::string cand;
-    if (base != nullptr && base[0] != '\0')
-      {
-	cand = (baseDir_ == "/") ? ("/" + std::string (base)) : (baseDir_ + "/" + base);
-	struct stat st{};
-	if (stat (cand.c_str (), &st) == 0 && S_ISREG (st.st_mode))
-	  {
-	    resolvedOut = cand;
-	    return true;
-	  }
-      }
+    resolvedOut = ((baseDir_ == "/") ? "/" : baseDir_ + "/") + FormatUtil::basenameOf (e.path.c_str ());
     struct stat st{};
-    if (!e.path.empty () && stat (e.path.c_str (), &st) == 0 && S_ISREG (st.st_mode))
-      {
-	resolvedOut = e.path;
-	usedStoredFallbackOut = true;
-	return true;
-      }
-    resolvedOut = cand.empty () ? e.path : cand;
-    return false;
+    return stat (resolvedOut.c_str (), &st) == 0 && S_ISREG (st.st_mode);
   }
 
   bool VolumeRepository::rescanLiveVolumes (const VolIdFilter &filter, bool quiet, bool &permInodeChangedOut)
@@ -1124,23 +1083,16 @@ namespace cub_volmap
 		    continue;
 		  }
 		std::string vRes;
-		bool usedStored = false;
-		if (!resolveVinfEntryPath (e, vRes, usedStored))
+		if (!resolveVinfEntryPath (e, vRes))
 		  {
-		    appendChainNoteUnique ("vol " + std::to_string (e.volid) + " not found beside vinf nor at " + e.path);
-		    recordNonTempSkip (SkippedVolume{vRes, e.volid, SkipCause::Unreadable,
-						     "volume file not found beside relocated vinf or at stored path",
-						     false, ""});
+		    recordMissingRelocated (e, vRes);
 		    continue;
-		  }
-		if (usedStored)
-		  {
-		    appendChainNoteUnique ("vol " + std::to_string (e.volid) + " opened from stored path " + vRes);
 		  }
 		OpenError err;
 		if (openVolume (vRes, err, quiet, true, e.volid))
 		  {
 		    eraseNonTempSkip (e.volid);
+		    eraseChainNotesForVol (e.volid);
 		    changed = true;
 		  }
 		else

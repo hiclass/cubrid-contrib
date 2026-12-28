@@ -19,7 +19,9 @@
 #include "core/FormatUtil.hpp"
 #include "ondisk/CubridHeaders.hpp"
 
+#include <algorithm>
 #include <cerrno>
+#include <climits>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -28,6 +30,7 @@
 #include <grp.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <utility>
 #include <vector>
 
 namespace cub_volmap
@@ -39,6 +42,8 @@ namespace cub_volmap
       "optimizedb", "copydb", "deletedb", "renamedb", "diagdb", nullptr
     };
 
+    const char *const kHiddenHolder = "the active log is locked by a process that is not visible from here";
+
     enum class FdMatchResult
     {
       NotFound,
@@ -46,7 +51,7 @@ namespace cub_volmap
       Denied
     };
 
-    FdMatchResult processHoldsInode (pid_t pid, dev_t wantDev, ino_t wantIno)
+    FdMatchResult processHoldsAny (pid_t pid, const std::vector<FileId> &files)
     {
       char dirPath[64];
       std::snprintf (dirPath, sizeof (dirPath), "/proc/%ld/fd", static_cast<long> (pid));
@@ -65,7 +70,8 @@ namespace cub_volmap
 	      continue;
 	    }
 	  struct stat fst{};
-	  if (fstatat (dfd, de->d_name, &fst, 0) == 0 && fst.st_dev == wantDev && fst.st_ino == wantIno)
+	  if (fstatat (dfd, de->d_name, &fst, 0) == 0
+	      && std::find (files.begin (), files.end (), FileId{fst.st_dev, fst.st_ino}) != files.end ())
 	    {
 	      res = FdMatchResult::Matched;
 	      break;
@@ -73,6 +79,17 @@ namespace cub_volmap
 	}
       closedir (d);
       return res;
+    }
+
+    /* Directory of /proc/<pid>/exe; empty when it cannot be read. */
+    std::string exeDir (pid_t pid)
+    {
+      char path[64], buf[PATH_MAX];
+      std::snprintf (path, sizeof (path), "/proc/%ld/exe", static_cast<long> (pid));
+      const ssize_t n = readlink (path, buf, sizeof (buf));
+      const std::string s (buf, n > 0 ? static_cast<size_t> (n) : 0);
+      const size_t slash = s.rfind ('/');
+      return (slash == std::string::npos) ? "" : s.substr (0, slash);
     }
   }
 
@@ -564,13 +581,11 @@ namespace cub_volmap
     }
   } // namespace
 
-  void ProcessMonitor::scan (const std::string &dbName, const std::string &vinfPath, const std::string &dbRelease,
-			     const std::string &activeLogPath, bool activeLogFromStoredPath, bool vinfRelocated)
+  void ProcessMonitor::scan (const std::string &dbName, const std::string &dbRelease, const std::string &activeLogPath,
+			     const std::vector<FileId> &volFiles)
   {
     ProcessSnapshot np;
     np.sampledAt = std::time (nullptr);
-    np.activeLogFromStoredPath = activeLogFromStoredPath;
-    np.vinfRelocated = vinfRelocated;
 
     DIR *d = opendir ("/proc");
     if (d == nullptr || dbName.empty ())
@@ -591,8 +606,7 @@ namespace cub_volmap
 	lastRegStarttime_ = -1;
 	lastRegResult_ = 0;
 	regAge_ = 0;
-	lastFdLgDev_ = 0;
-	lastFdLgIno_ = 0;
+	lastFdFiles_.clear ();
 	lastFdCands_.clear ();
 	lastFdMatchedPid_ = 0;
       }
@@ -600,6 +614,7 @@ namespace cub_volmap
     np.scanned = true;
     bool sawProcDenied = false;
     std::vector<CandKey> serverCands;
+    std::vector<std::pair<pid_t, int>> utilCands; // pid, index in kUtilNames
     struct dirent *de = nullptr;
     while ((de = readdir (d)) != nullptr)
       {
@@ -616,19 +631,13 @@ namespace cub_volmap
 	    if (it != procCache_.end () && it->second.starttime == stTime)
 	      {
 		it->second.seenGen = scanGen_;
-		if (it->second.isServerForDb)
+		if (it->second.isServer)
 		  {
-		    serverCands.push_back (CandKey{pid, stTime});
+		    serverCands.push_back (CandKey{pid, stTime, it->second.sameName});
 		  }
 		else if (it->second.utilIdx >= 0)
 		  {
-		    const long el = readProcessElapsed (pid);
-		    if (np.util.empty () || el > np.utilElapsed)
-		      {
-			np.util = kUtilNames[it->second.utilIdx];
-			np.utilPid = pid;
-			np.utilElapsed = el;
-		      }
+		    utilCands.emplace_back (pid, it->second.utilIdx);
 		  }
 		continue;
 	      }
@@ -645,11 +654,9 @@ namespace cub_volmap
 	    const char *a0 = FormatUtil::basenameOf (argv[0]);
 	    if (std::strcmp (a0, "cub_server") == 0)
 	      {
-		if (dbName == argv[1])
-		  {
-		    ent.isServerForDb = true;
-		    serverCands.push_back (CandKey{pid, stTime});
-		  }
+		ent.isServer = true;
+		ent.sameName = (dbName == argv[1]);
+		serverCands.push_back (CandKey{pid, stTime, ent.sameName});
 	      }
 	    else if (std::strcmp (a0, "cub_admin") == 0 || std::strcmp (a0, "cubrid") == 0)
 	      {
@@ -682,13 +689,7 @@ namespace cub_volmap
 				    && argv[k][dbName.size ()] == '@')))
 			  {
 			    ent.utilIdx = ui;
-			    const long el = readProcessElapsed (pid);
-			    if (np.util.empty () || el > np.utilElapsed)
-			      {
-				np.util = kUtilNames[ui];
-				np.utilPid = pid;
-				np.utilElapsed = el;
-			      }
+			    utilCands.emplace_back (pid, ui);
 			    break;
 			  }
 		      }
@@ -706,151 +707,142 @@ namespace cub_volmap
 	it = (it->second.seenGen == scanGen_) ? std::next (it) : procCache_.erase (it);
       }
 
-    /* Always inspect the active log F_GETLK holder first so multiple cub_server
-     * instances sharing the same DB name are attributed accurately (and offline
-     * copies with an unlocked _lgat never borrow another instance's PID). */
+    std::vector<FileId> files = volFiles;
+    bool logSeen = false;
     np.logLockPid = -1;
-    /* The resolved path comes first: for a relocated _vinf it is the copy's own _lgat,
-     * while the path stored inside the _vinf still names the original's. */
-    std::string lgPath = activeLogPath;
-    if (lgPath.empty ())
+    const int lgFd = activeLogPath.empty () ? -1 : open (activeLogPath.c_str (), O_RDONLY | O_CLOEXEC);
+    if (lgFd >= 0)
       {
-	(void) DatabaseConfig::findPathInVinf (vinfPath, kActiveLogVolId, lgPath);
-      }
-    struct stat lgSt{};
-    bool haveLgStat = false;
-    if (!lgPath.empty ())
-      {
-	const int fd = open (lgPath.c_str (), O_RDONLY);
-	if (fd >= 0)
+	struct stat lgSt{};
+	if (fstat (lgFd, &lgSt) == 0)
 	  {
-	    haveLgStat = (fstat (fd, &lgSt) == 0);
-	    struct flock fl;
-	    std::memset (&fl, 0, sizeof (fl));
-	    fl.l_type = F_WRLCK;
-	    fl.l_whence = SEEK_SET;
-	    np.logLockPid = (fcntl (fd, F_GETLK, &fl) == 0) ? ((fl.l_type == F_UNLCK) ? 0 : fl.l_pid) : -1;
-	    close (fd);
+	    logSeen = true;
+	    files.insert (files.begin (), FileId{lgSt.st_dev, lgSt.st_ino});
 	  }
+	struct flock fl;
+	std::memset (&fl, 0, sizeof (fl));
+	fl.l_type = F_WRLCK;
+	fl.l_whence = SEEK_SET;
+	if (fcntl (lgFd, F_GETLK, &fl) == 0)
+	  {
+	    /* l_pid is 0 or -1 when the holder has no pid in this namespace */
+	    np.lockHolderHidden = (fl.l_type != F_UNLCK && fl.l_pid <= 0);
+	    np.logLockPid = (fl.l_type == F_UNLCK) ? 0 : np.lockHolderHidden ? -1 : fl.l_pid;
+	  }
+	close (lgFd);
       }
 
     long long serverStarttime = -1;
-    auto pickStart = [&] (pid_t pid) -> long long {
+    auto attribute = [&] (pid_t pid) {
       for (const auto &c : serverCands)
 	{
 	  if (c.pid == pid)
 	    {
-	      return c.starttime;
+	      np.serverPid = pid;
+	      serverStarttime = c.starttime;
 	    }
 	}
-      return -1;
     };
     if (np.logLockPid > 0)
       {
-	for (const auto &cand : serverCands)
-	  {
-	    if (cand.pid == np.logLockPid)
-	      {
-		np.serverPid = cand.pid;
-		serverStarttime = cand.starttime;
-		break;
-	      }
-	  }
+	attribute (np.logLockPid);
       }
-    else if (np.logLockPid == 0 && haveLgStat && !serverCands.empty ())
+    if (np.serverPid == 0 && !files.empty () && !serverCands.empty ())
       {
-	const bool sameFdKey = (lgSt.st_dev == lastFdLgDev_ && lgSt.st_ino == lastFdLgIno_
-				&& serverCands == lastFdCands_);
-	if (sameFdKey && lastFdMatchedPid_ > 0)
+	if (lastFdMatchedPid_ > 0 && files == lastFdFiles_ && serverCands == lastFdCands_)
 	  {
-	    np.serverPid = lastFdMatchedPid_;
-	    serverStarttime = pickStart (np.serverPid);
+	    attribute (lastFdMatchedPid_);
 	  }
 	else
 	  {
 	    bool sawFdDenied = false;
 	    for (const auto &cand : serverCands)
 	      {
-		const FdMatchResult mr = processHoldsInode (cand.pid, lgSt.st_dev, lgSt.st_ino);
+		const FdMatchResult mr = processHoldsAny (cand.pid, files);
 		if (mr == FdMatchResult::Matched)
 		  {
-		    np.serverPid = cand.pid;
-		    serverStarttime = cand.starttime;
+		    attribute (cand.pid);
 		    break;
 		  }
-		if (mr == FdMatchResult::Denied)
-		  {
-		    sawFdDenied = true;
-		  }
+		/* Another database's server says nothing about this one, unless there is no log to test. */
+		sawFdDenied = sawFdDenied || (mr == FdMatchResult::Denied && (cand.sameName || !logSeen));
 	      }
-	    if (np.serverPid == 0 && sawFdDenied)
-	      {
-		np.procRestricted = true;
-	      }
-	    lastFdLgDev_ = lgSt.st_dev;
-	    lastFdLgIno_ = lgSt.st_ino;
+	    np.procRestricted = (np.serverPid == 0 && sawFdDenied);
+	    lastFdFiles_ = files;
 	    lastFdCands_ = serverCands;
-	    lastFdMatchedPid_ = sawFdDenied ? 0 : np.serverPid;
+	    lastFdMatchedPid_ = np.serverPid;
 	  }
       }
-    else if (np.logLockPid < 0 && !serverCands.empty () && !vinfRelocated)
+    if (np.serverPid > 0)
       {
-	/* no active log to test against: name-only attribution, never for a relocated copy */
-	np.serverPid = serverCands[0].pid;
-	serverStarttime = serverCands[0].starttime;
+	np.lockHolderHidden = false;
       }
-
-    if (np.serverPid == 0 && geteuid () != 0 && (sawProcDenied || isProcHidePidRestricted ()))
+    else if (geteuid () != 0 && (sawProcDenied || isProcHidePidRestricted ()))
       {
 	np.procRestricted = true;
       }
 
-    if (activeLogFromStoredPath)
+    /* A utility is ours when it works through our server, or holds our files itself (standalone mode). */
+    bool otherSameName = false;
+    for (const auto &c : serverCands)
       {
-	/* The lock holder belongs to the original DB, not to this relocated copy:
-	 * keep logLockPid for the state text, but attribute no pid, I/O or utility. */
-	np.serverPid = 0;
-	np.serverRegistered = 0;
-	lastRegPid_ = 0;
-	lastRegResult_ = 0;
-	regAge_ = 0;
+	otherSameName = otherSameName || (c.sameName && c.pid != np.serverPid);
       }
-    if (vinfRelocated)
+    const std::string srvDir = (np.serverPid > 0 && otherSameName) ? exeDir (np.serverPid) : "";
+    for (const auto &u : utilCands)
       {
-	np.util.clear ();
-	np.utilPid = 0;
-	np.utilElapsed = 0;
+	bool ours = (u.first == np.logLockPid);
+	if (!ours && np.serverPid > 0)
+	  {
+	    ours = srvDir.empty () || exeDir (u.first) == srvDir;
+	  }
+	else if (!ours && !files.empty ())
+	  {
+	    const FdMatchResult mr = processHoldsAny (u.first, files);
+	    ours = (mr == FdMatchResult::Matched);
+	    np.procRestricted = np.procRestricted || mr == FdMatchResult::Denied;
+	  }
+	const long el = ours ? readProcessElapsed (u.first) : 0;
+	if (ours && (np.util.empty () || el > np.utilElapsed))
+	  {
+	    np.util = kUtilNames[u.second];
+	    np.utilPid = u.first;
+	    np.utilElapsed = el;
+	  }
       }
+
     if (np.serverPid > 0)
       {
 	np.serverElapsed = readProcessElapsed (np.serverPid);
 	int maj = 0, min = 0;
-	    if (std::sscanf (dbRelease.c_str (), "%d.%d", &maj, &min) == 2 && (maj > 11 || (maj == 11 && min >= 1)))
+	const bool relKnown = (std::sscanf (dbRelease.c_str (), "%d.%d", &maj, &min) == 2);
+	if (relKnown && (maj < 11 || (maj == 11 && min < 1)))
+	  {
+	    np.serverRegistered = -1;
+	    lastRegPid_ = 0;
+	    lastRegResult_ = 0;
+	    regAge_ = 0;
+	  }
+	/* Reuse /proc/<pid>/net/unix result for 10 ticks when the same server PID is confirmed registered;
+	 * always re-check every tick when unverified/not_registered so recovery completion is noticed quickly. */
+	else if (np.serverPid == lastRegPid_ && serverStarttime >= 0 && serverStarttime == lastRegStarttime_
+		 && lastRegResult_ == 1 && regAge_ < 9)
+	  {
+	    regAge_++;
+	    np.serverRegistered = 1;
+	  }
+	else
+	  {
+	    np.serverRegistered = isServerRegistered (np.serverPid);
+	    if (!relKnown && np.serverRegistered == 0)
 	      {
-		/* Reuse /proc/<pid>/net/unix result for 10 ticks when the same server PID is confirmed registered;
-		 * always re-check every tick when unverified/not_registered so recovery completion is noticed quickly. */
-		if (np.serverPid == lastRegPid_ && serverStarttime >= 0 && serverStarttime == lastRegStarttime_
-		    && lastRegResult_ == 1 && regAge_ < 9)
-		  {
-		    regAge_++;
-		    np.serverRegistered = 1;
-		  }
-		else
-		  {
-		    np.serverRegistered = isServerRegistered (np.serverPid);
-		    lastRegPid_ = np.serverPid;
-		    lastRegStarttime_ = serverStarttime;
-		    lastRegResult_ = np.serverRegistered;
-		    regAge_ = 0;
-		  }
+		np.serverRegistered = -1; // may be a release that does not register this way
 	      }
-	    else
-	      {
-		np.serverRegistered = -1;
-		lastRegPid_ = 0;
-		lastRegResult_ = 0;
-		regAge_ = 0;
-	      }
+	    lastRegPid_ = np.serverPid;
+	    lastRegStarttime_ = serverStarttime;
+	    lastRegResult_ = np.serverRegistered;
+	    regAge_ = 0;
+	  }
       }
     else
       {
@@ -877,12 +869,9 @@ namespace cub_volmap
       {
 	std::snprintf (out, sizeof (out), "unknown (/proc hidepid or permission restricted)");
       }
-    else if (snap_.activeLogFromStoredPath && snap_.logLockPid > 0)
+    else if (snap_.lockHolderHidden)
       {
-	std::snprintf (out, sizeof (out),
-		       "running, unverified (relocated vinf: the active log at its stored path is locked by pid %ld;"
-		       " that process is not attributed to this copy)",
-		       static_cast<long> (snap_.logLockPid));
+	std::snprintf (out, sizeof (out), "unknown (%s)", kHiddenHolder);
       }
     else if (snap_.serverPid > 0 && snap_.serverRegistered == 1)
       {
@@ -928,9 +917,9 @@ namespace cub_volmap
       {
 	return "/proc hidepid or permission restricted";
       }
-    if (snap_.activeLogFromStoredPath && snap_.logLockPid > 0)
+    if (snap_.lockHolderHidden)
       {
-	return "active log opened from stored path of relocated vinf; its lock holder is not attributed to this copy";
+	return kHiddenHolder;
       }
     if (snap_.serverPid > 0 && snap_.serverRegistered == 1)
       {
@@ -938,7 +927,7 @@ namespace cub_volmap
       }
     if (snap_.serverPid > 0 && snap_.serverRegistered == -1)
       {
-	return "registration with cub_master is unverified (<11.1 or /proc/<pid>/net/unix unreadable)";
+	return "registration with cub_master is unverified (release unknown or <11.1, or /proc/<pid>/net/unix unreadable)";
       }
     if (snap_.serverPid > 0)
       {
@@ -953,13 +942,9 @@ namespace cub_volmap
 
   const char *ProcessMonitor::serverStateName () const noexcept
   {
-    if (!snap_.scanned || snap_.procRestricted)
+    if (!snap_.scanned || snap_.procRestricted || snap_.lockHolderHidden)
       {
 	return "unknown";
-      }
-    if (snap_.activeLogFromStoredPath && snap_.logLockPid > 0)
-      {
-	return "running_unverified";
       }
     if (snap_.serverPid > 0 && snap_.serverRegistered == 1)
       {

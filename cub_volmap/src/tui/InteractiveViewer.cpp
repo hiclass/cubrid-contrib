@@ -1976,8 +1976,7 @@ namespace cub_volmap
     const bool wasHold = hold_.load (std::memory_order_relaxed);
     const std::string prevState = proc_.serverStateName ();
     const std::string prevUtil = proc_.snapshot ().util;
-    proc_.scan (opts_.dbName, vols_.vinfPath (), vols_.logInfo ().release, vols_.activeLogPath (),
-		vols_.activeLogFromStoredPath (), vols_.vinfRelocated ());
+    proc_.scan (opts_.dbName, vols_.logInfo ().release, vols_.activeLogPath (), vols_.permanentFileIds ());
     bool newHold = false;
     if (gate)
       {
@@ -2074,8 +2073,7 @@ namespace cub_volmap
   InteractiveViewer::keyDiagnostics (const KeyContext &ctx)
   {
     refreshLiveDiagnostics ();
-    proc_.scan (opts_.dbName, vols_.vinfPath (), vols_.logInfo ().release, vols_.activeLogPath (),
-		vols_.activeLogFromStoredPath (), vols_.vinfRelocated ());
+    proc_.scan (opts_.dbName, vols_.logInfo ().release, vols_.activeLogPath (), vols_.permanentFileIds ());
     std::vector<std::string> lines;
     lines.emplace_back ("=== Server & Monitor Status ===");
     if (vols_.hasUnsupportedSelected (opts_.volFilter))
@@ -2599,8 +2597,7 @@ namespace cub_volmap
     const bool wasBusy = io_.isBusy ();
     const std::string prevSrv = proc_.serverStateName ();
     const std::string prevUtil = proc_.snapshot ().util;
-    proc_.scan (opts_.dbName, vols_.vinfPath (), vols_.logInfo ().release, vols_.activeLogPath (),
-		vols_.activeLogFromStoredPath (), vols_.vinfRelocated ());
+    proc_.scan (opts_.dbName, vols_.logInfo ().release, vols_.activeLogPath (), vols_.permanentFileIds ());
     bool newHold = false;
     if (gate)
       {

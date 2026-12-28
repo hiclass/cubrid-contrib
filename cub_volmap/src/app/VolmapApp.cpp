@@ -131,8 +131,7 @@ namespace cub_volmap
 
     /* 2. Environment monitors (/proc only). */
     ProcessMonitor proc;
-    proc.scan (opts.dbName, vols.vinfPath (), vols.logInfo ().release, vols.activeLogPath (),
-	       vols.activeLogFromStoredPath (), vols.vinfRelocated ());
+    proc.scan (opts.dbName, vols.logInfo ().release, vols.activeLogPath (), vols.permanentFileIds ());
 
     DiskIoMonitor io;
     if (vols.count () > 0)

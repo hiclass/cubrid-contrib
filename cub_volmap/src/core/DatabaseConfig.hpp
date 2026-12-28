@@ -74,6 +74,12 @@ namespace cub_volmap
       static bool readVinfEntries (const std::string &vinfPath, std::vector<VinfEntry> &entriesOut,
 				   bool quiet = false);
       static bool findPathInVinf (const std::string &vinfPath, int wantVolId, std::string &pathOut);
+      /* The path a _vinf records for itself (entry -5), else its volume 0. */
+      static std::string vinfStoredPath (const std::vector<VinfEntry> &entries);
+      /* True when openedPath is not in the directory storedPath names (compared by device and inode; a
+       * directory that does not exist is a different one). baseDirOut: the directory to search. */
+      static bool isRelocated (const std::string &openedPath, const std::string &storedPath,
+			       std::string &baseDirOut);
       static bool readTempVolumePath (const std::string &dbName, std::string &pathOut);
       static LogHeaderInfo readActiveLogHeaderFromPath (const std::string &lgatPath);
       static bool readActiveLogLsa (const std::string &lgatPath, ActiveLogLsaSnapshot &out);

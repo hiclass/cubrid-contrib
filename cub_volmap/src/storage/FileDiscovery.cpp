@@ -973,16 +973,7 @@ namespace cub_volmap
 
   std::string FileDiscovery::resolveLgatPath () const
   {
-    if (!vols_.activeLogPath ().empty ())
-      {
-	return vols_.activeLogPath ();
-      }
-    std::string lgPath;
-    if (!vols_.vinfPath ().empty () && DatabaseConfig::findPathInVinf (vols_.vinfPath (), kActiveLogVolId, lgPath))
-      {
-	return lgPath;
-      }
-    return {};
+    return vols_.activeLogPath ();
   }
 
   FileDiscovery::FullPass FileDiscovery::captureVolSigs (std::vector<VolStatSig> &out)

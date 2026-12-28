@@ -14,12 +14,16 @@
 #  See the License for the specific language governing permissions and
 #  limitations under the License.
 #
-# check-vinf-relocated.sh - verify relocated _vinf resolution (M3):
-#   1. Both original and copy exist: opens copy (not original).
-#   2. Original directory deleted: opens copy beside vinf, chain_notes records relocation.
-#   3. Cross-dir volume (addvoldb): missing vol 1 falls back to stored path with chain_notes.
-#   4. Separated active log: missing _lgat falls back to stored path with chain_notes;
-#      a running server holding that stored log is reported as running_unverified.
+# check-vinf-relocated.sh - a relocated copy never crosses over to the original (M3), and the
+# server is judged by the files that were opened, not by name or stored path:
+#   1. original and copy exist: the copy is opened, and its damage is not hidden by the original
+#   2. original directory gone: the copy is opened
+#   3. a volume missing beside the copy (addvoldb in another directory): skipped, exit 3 (2 with findings)
+#   4. active log missing beside the copy: noted, the original's server is not attributed
+#   5. original running or stopped, copy with its own _lgat: not_running
+#   6. temp_volume_path of cubrid.conf is not used for a copy
+#   7. volume files only, opened directly; volume header path not usable
+#   8. a database at its own location is not taken for a copy (symbolic link, bind mount)
 set -eu
 
 SELF=$(cd "$(dirname "$0")" && pwd)
@@ -103,28 +107,34 @@ assert j["findings"] == [], j["findings"]
 print("  ok  2: deleted original dir -> copy opened (rc=0), chain_notes recorded")
 PY
 
-# --- Case 3: Cross-dir volume (addvoldb: vol 1 left in ORIG, not copied to COPY3) ---
-cp -a "$ORIG/." "$COPY3/"
-rm -f "$COPY3/${DB_NAME}_x001"
-set +e
-J3=$("$BIN" --plain --check --format=json "$COPY3/${DB_NAME}_vinf" 2>"$TMP/c3.err")
-RC3=$?
-set -e
-[ "$RC3" -eq 0 ] || { echo "FAIL 3: expected rc=0, got $RC3 (stderr=$(cat "$TMP/c3.err"))" >&2; exit 1; }
-python3 - "$J3" "$COPY3" "$ORIG" "$DB_NAME" <<'PY'
-import json, sys
-j = json.loads(sys.argv[1])
-copy3, orig, db = sys.argv[2], sys.argv[3], sys.argv[4]
-by_id = {v["volid"]: v["path"] for v in j["volumes"]}
-assert by_id[0] == f"{copy3}/{db}", by_id
-assert by_id[1] == f"{orig}/{db}_x001", by_id
-notes = "\n".join(j["chain_notes"])
-assert f"vol 1 opened from stored path {orig}/{db}_x001" in notes, notes
-assert j["findings"] == [], j["findings"]
-print("  ok  3: cross-dir vol 1 falls back to stored path with chain_notes (rc=0)")
+# --- Case 3: vol 1 lives in another directory; only the main directory is copied ---
+XDIR="$TMP/xdir"; ORIG3="$TMP/orig3"
+mkdir -p "$XDIR" "$ORIG3"
+cp -a "$ORIG/." "$ORIG3/"
+mv "$ORIG3/${DB_NAME}_x001" "$XDIR/"
+sed -i "s|$ORIG/${DB_NAME}_x001|$XDIR/${DB_NAME}_x001|; s|$ORIG|$ORIG3|g" "$ORIG3/${DB_NAME}_vinf"
+cp -a "$ORIG3/." "$COPY3/"
+python3 - "$BIN" "$ORIG3" "$COPY3" "$XDIR" "$DB_NAME" <<'PY'
+import json, subprocess, sys
+BIN, orig, copy, xdir, db = sys.argv[1:6]
+def run(arg):
+    p = subprocess.run([BIN, "--check", "--format=json", arg], capture_output=True, text=True)
+    return p.returncode, json.loads(p.stdout)
+x1 = f"{xdir}/{db}_x001"
+rc, j = run(f"{orig}/{db}_vinf")
+assert rc == 0 and x1 in [v["path"] for v in j["volumes"]], f"original: rc={rc} {j['skipped_volumes']}"
+assert not any("relocated" in n for n in j["chain_notes"]), j["chain_notes"]
+rc, j = run(f"{copy}/{db}_vinf")
+# sectors on vol 0 whose file header is on the missing volume have no known owner: a finding, exit 2
+found = {f["finding"] for f in j["findings"]}
+assert found <= {"unknown_owner_sectors"} and rc == (2 if found else 3), f"copy without vol 1: rc={rc} {j['findings']}"
+assert all(v["path"].startswith(copy + "/") for v in j["volumes"]), j["volumes"]
+assert [s["listed_volid"] for s in j["skipped_volumes"]] == [1], j["skipped_volumes"]
+assert any("vol 1 not found beside vinf" in n and x1 in n for n in j["chain_notes"]), j["chain_notes"]
+print(f"  ok  3: vol 1 not copied -> skipped and noted, rc={rc}; the original with a cross-directory volume opens whole")
 PY
 
-# --- Case 4: Separated active log (_lgat only in ORIG, locked by dummy cub_server) ---
+# --- Case 4: _lgat only in ORIG, held by a dummy cub_server ---
 cat > "$TMP/lock_srv.c" <<'EOF'
 #include <fcntl.h>
 #include <stdlib.h>
@@ -150,65 +160,6 @@ int main (void) {
 EOF
 "$CC" -O1 "$TMP/lock_srv.c" -o "$TMP/lock_srv"
 
-cp -a "$ORIG/." "$COPY4/"
-rm -f "$COPY4/${DB_NAME}_lgat"
-READY="$TMP/c4.ready"
-LOCK_TARGET="$ORIG/${DB_NAME}_lgat" LOCK_READY="$READY" \
-  python3 -c '
-import os, subprocess, sys, time
-exe, db, ready = sys.argv[1], sys.argv[2], sys.argv[3]
-p = subprocess.Popen([exe, db], executable=exe)
-for _ in range(100):
-    if os.path.exists(ready): break
-    time.sleep(0.02)
-print(p.pid)
-' "$TMP/lock_srv" "$DB_NAME" "$READY" > "$TMP/c4.pid"
-SRV_PID=$(cat "$TMP/c4.pid")
-# Ensure dummy server is cleaned up on exit too
-trap 'kill "$SRV_PID" 2>/dev/null || true; rm -rf "$TMP"' EXIT
-# Rename argv0 to cub_server for ProcessMonitor matching
-kill "$SRV_PID" 2>/dev/null || true
-rm -f "$READY"
-LOCK_TARGET="$ORIG/${DB_NAME}_lgat" LOCK_READY="$READY" \
-  python3 -c '
-import os, subprocess, sys, time
-exe, db, ready = sys.argv[1], sys.argv[2], sys.argv[3]
-p = subprocess.Popen(["cub_server", db], executable=exe)
-for _ in range(100):
-    if os.path.exists(ready): break
-    time.sleep(0.02)
-print(p.pid)
-' "$TMP/lock_srv" "$DB_NAME" "$READY" > "$TMP/c4.pid"
-SRV_PID=$(cat "$TMP/c4.pid")
-sleep 0.1
-
-set +e
-J4=$("$BIN" --plain --check --format=json "$COPY4/${DB_NAME}_vinf" 2>"$TMP/c4.err")
-RC4=$?
-set -e
-kill "$SRV_PID" 2>/dev/null || true
-wait "$SRV_PID" 2>/dev/null || true
-trap 'rm -rf "$TMP"' EXIT
-
-[ "$RC4" -eq 0 ] || { echo "FAIL 4: expected rc=0, got $RC4 (stderr=$(cat "$TMP/c4.err"))" >&2; exit 1; }
-python3 - "$J4" "$ORIG" "$DB_NAME" "$SRV_PID" <<'PY'
-import json, sys
-j = json.loads(sys.argv[1])
-orig, db = sys.argv[2], sys.argv[3]
-notes = "\n".join(j["chain_notes"])
-assert f"active log opened from stored path {orig}/{db}_lgat" in notes, notes
-srv = j.get("server", {})
-assert srv.get("state") == "running_unverified", f"expected running_unverified, got {srv}"
-assert "stored path" in (srv.get("state_detail") or ""), f"unexpected state_detail: {srv}"
-srv_pid = srv.get("pid")
-assert not srv_pid, f"lock holder of the stored-path log must not be attributed to the copy: {srv}"
-assert srv.get("log_lock_pid") == int(sys.argv[4]), f"log_lock_pid should name the stored-path lock holder: {srv}"
-print("  ok  4: separated _lgat falls back to stored path, server.state=running_unverified, pid not attributed")
-PY
-
-# --- Case 5: original locked (running) and the copy HAS its own _lgat beside it ---
-# Cases 1-4 never combined a lock holder with a copy that has _lgat beside it, which is
-# why the stored-path lock lookup went unnoticed.
 start_srv() {  # $1 = lock target, $2 = ready file, $3 = pid file, $4 = "lock" | "open"
   rm -f "$2"
   if [ "$4" = open ]; then export LOCK_NONE=1; else unset LOCK_NONE; fi
@@ -224,6 +175,28 @@ print(p.pid)
   unset LOCK_NONE
   sleep 0.1
 }
+
+cp -a "$ORIG/." "$COPY4/"
+rm -f "$COPY4/${DB_NAME}_lgat"
+for MODE in lock open; do
+  start_srv "$ORIG/${DB_NAME}_lgat" "$TMP/c4.ready" "$TMP/c4.pid" $MODE
+  SRV_PID=$(cat "$TMP/c4.pid")
+  trap 'kill "$SRV_PID" 2>/dev/null || true; rm -rf "$TMP"' EXIT
+  RC4=0; J4=$("$BIN" --check --format=json "$COPY4/${DB_NAME}_vinf" 2>"$TMP/c4.err") || RC4=$?
+  kill "$SRV_PID" 2>/dev/null || true
+  python3 - "$J4" "$RC4" "$COPY4" "$DB_NAME" "$MODE" <<'PY'
+import json, sys
+j, rc, copy, db, mode = json.loads(sys.argv[1]), int(sys.argv[2]), *sys.argv[3:6]
+srv = j["server"]
+assert rc == 0, f"expected rc=0, got {rc}"
+assert f"active log not found: {copy}/{db}_lgat" in j["chain_notes"], j["chain_notes"]
+assert srv["state"] == "not_running" and not srv["pid"] and srv["log_lock_pid"] == -1, f"original's server attributed to the copy: {srv}"
+print(f"  ok  4: no _lgat beside the copy, original's server up ({mode}) -> chain note, not_running, no pid")
+PY
+done
+trap 'rm -rf "$TMP"' EXIT
+
+# --- Case 5: original locked (running) and the copy HAS its own _lgat beside it ---
 COPY5="$TMP/copy5"
 mkdir -p "$COPY5"
 cp -a "$ORIG/." "$COPY5/"
@@ -243,7 +216,7 @@ j = json.loads(sys.argv[1])
 srv = j.get("server", {})
 assert srv.get("state") == "not_running", f"copy with its own unlocked _lgat must be not_running, got {srv}"
 assert not srv.get("pid") and srv.get("log_lock_pid") == 0, f"original's lock holder leaked into the copy: {srv}"
-assert "stored path" not in "\n".join(j["chain_notes"]).replace("vol 1 opened", ""), j["chain_notes"]
+assert not any("active log" in n for n in j["chain_notes"]), j["chain_notes"]
 print("  ok  5a: original locked + _lgat beside the copy -> not_running, log_lock_pid=0, no pid")
 PY
 
@@ -275,7 +248,7 @@ assert srv.get("state") == "not_running" and srv.get("log_lock_pid") == 0, srv
 print("  ok  5c: original stopped + _lgat beside the copy -> not_running")
 PY
 # 5d: relocated copy whose _lgat exists nowhere (stored dir gone too) while a same-name
-# cub_server runs: no log to test against, so the name-only fallback must not attribute it.
+# cub_server runs: no log to test against, so it must not be attributed.
 COPY5D="$TMP/copy5d"
 mkdir -p "$COPY5D"
 cp -a "$ORIG/." "$COPY5D/"
@@ -325,6 +298,59 @@ for what, arg in (("vinf", f"{copy}/{db}_vinf"), ("volume file", f"{copy}/{db}")
 rc, j = run("--temp-path", otmp, f"{copy}/{db}_vinf")
 assert uses(j) and note not in j["chain_notes"], "--temp-path must be honoured on a copy"
 print("  ok  6: conf temp_volume_path ignored (and noted) on a copy, kept for the original; --temp-path honoured")
+PY
+
+# --- Case 7: volume files only, opened directly; and a header path that cannot be used ---
+COPY7="$TMP/copy7"; COPY7B="$TMP/copy7b"
+mkdir -p "$COPY7" "$COPY7B"
+for d in "$COPY7" "$COPY7B"; do cp -a "$ORIG/$DB_NAME" "$ORIG/${DB_NAME}"_x[0-9]* "$d/"; done
+python3 - "$COPY7B/$DB_NAME" <<'PY'
+import re, sys
+f = open(sys.argv[1], "r+b"); pg = f.read(4096)
+f.seek(re.search(rb"(?<![ -~])/[ -~]{4,}", pg).start()); f.write(b"X")  # own path no longer absolute
+PY
+start_srv "$ORIG/${DB_NAME}_lgat" "$TMP/c7.ready" "$TMP/c7.pid" lock
+SRV_PID=$(cat "$TMP/c7.pid")
+trap 'kill "$SRV_PID" 2>/dev/null || true; rm -rf "$TMP"' EXIT
+python3 - "$BIN" "$COPY7" "$COPY7B" "$DB_NAME" <<'PY'
+import json, subprocess, sys
+BIN, c7, c7b, db = sys.argv[1:5]
+for d, want in ((c7, "volume relocated: "), (c7b, "volume header path not usable: ")):
+    p = subprocess.run([BIN, "--check", "--format=json", f"{d}/{db}"], capture_output=True, text=True)
+    j = json.loads(p.stdout); srv = j["server"]
+    assert p.returncode == 0 and all(v["path"].startswith(d + "/") for v in j["volumes"]), (p.returncode, j["volumes"])
+    assert any(n.startswith(want) for n in j["chain_notes"]), j["chain_notes"]
+    assert any(n.startswith("active log not found: ") for n in j["chain_notes"]), j["chain_notes"]
+    assert srv["state"] == "not_running" and not srv["pid"], f"original's server attributed to volume files: {srv}"
+    print(f"  ok  7: volume files only, '{want.strip()}' -> own volumes, not_running, no pid")
+PY
+kill "$SRV_PID" 2>/dev/null || true
+trap 'rm -rf "$TMP"' EXIT
+
+# --- Case 8: not a copy. By volume file this needs DB_DIR to be where the database was created ---
+ln -s "$ORIG" "$TMP/lnk"
+ln -s "$DB_DIR" "$TMP/lnkdb"
+mkdir "$TMP/bind"
+python3 - "$BIN" "$ORIG" "$DB_DIR" "$TMP" "$DB_NAME" <<'PY'
+import json, subprocess, sys
+BIN, orig, dbdir, tmp, db = sys.argv[1:6]
+def moved(arg, *pre):
+    p = subprocess.run([*pre, BIN, "--format=json", arg], capture_output=True, text=True)
+    return [n for n in json.loads(p.stdout)["chain_notes"] if "relocated" in n or "not usable" in n]
+def bound(src, name):
+    return ["unshare", "-m", "sh", "-c", 'mount --bind "$1" "$2" && shift 2 && exec "$@"', "sh", src, tmp + "/bind"]
+can_bind = subprocess.run([*bound(orig, db), "true"], capture_output=True).returncode == 0
+def check(what, src, link, leaf):
+    assert not moved(f"{src}/{leaf}"), f"{what}: taken for a copy"
+    assert not moved(f"{link}/{leaf}"), f"{what} through a symbolic link: taken for a copy"
+    if can_bind:
+        assert not moved(f"{tmp}/bind/{leaf}", *bound(src, db)), f"{what} through a bind mount: taken for a copy"
+    print(f"  ok  8: {what}: plain path, symbolic link{', bind mount' if can_bind else ' (bind mount SKIPPED: not permitted)'} -> not relocated")
+check("_vinf", orig, tmp + "/lnk", db + "_vinf")
+if moved(f"{dbdir}/{db}"):
+    print("  SKIP  8: volume file: the volume header does not name the given directory (database was moved)")
+else:
+    check("volume file", dbdir, tmp + "/lnkdb", db)
 PY
 
 echo "-> PASS"

@@ -25,9 +25,9 @@ cub_volmap [옵션] <database-name | vinf-path | volume-file>
   c. vinf 없이 볼륨 파일로 열었을 때 영구 볼륨은 페이지 0 의 `DISK_VOLUME_HEADER.next_volid` 와
      `offset_to_next_vol_fullname`(`var_fields`) 체인으로 잇는다(10.1~11.3 의 8바이트 시프트는
      `probeVolCreation` 방식 재사용).
-     - `next_vol_fullname` 경로에 파일이 없거나, 열린 파일이 헤더 경로와 다른 디렉터리에 복사된
-       경우(`isVolumeRelocated()`) 그 basename 을 입력 파일 디렉터리에서 우선 찾는다(발견 시 basename
-       대체 사실을 헤더에 표시 — 복사본이 원본 DB 볼륨을 섞지 않음). 그래도 없으면 그 지점에서 끊고 헤더에
+     - 연 파일이 헤더에 적힌 디렉터리가 아닌 곳에 있으면(이동된 사본, 5절) `next_vol_fullname` 의
+       basename 을 입력 파일 디렉터리에서만 찾는다(대체 사실을 헤더에 표시 — 사본이 원본 DB 볼륨을
+       섞지 않음). 이동되지 않았으면 적힌 경로를 연다. 없으면 그 지점에서 끊고 헤더에
        `chain broken at vol N: <path>` 를 표시하며, `SKIPPED VOLUMES` / JSON `skipped_volumes` 에도 기록해
        종료코드 3(체인 볼륨 헤더 손상 + `--check` 면 2, `-V` 로 열린 볼륨만 선택하면 제외)을 낸다.
      - 입력 파일의 `volid` 가 0 이 아니면 `vol_fullname` 에서 `_xNNN` 을 떼어 같은 디렉터리의
@@ -119,8 +119,8 @@ JSON(`server`·`maintenance`·`disk`)에 적히고, 인터랙티브에서는 2�
 | 보류 게이트 (`gateActive`) | `gateActive = deep \|\| (autoRefresh && (residency \|\| bufmap))` — 스캔·새로고침 일시정지(`hold_`)만 `gateActive` 일 때 동작하며, `ProcessMonitor::scan`·`DiskIoMonitor` 는 상시 실행된다(활성 1초/유휴 3초). `a`·`m`·`b` 토글 시 즉시 1회 재판정 | 게이트가 꺼져 있어도 `server:` 와 실행 중 유틸리티를 헤더에 표시하되, 스캔을 멈추지 않고 `⏸ ... paused` 로 전환하지 않는다. 배치 `--deep` 은 보류 사유가 있으면 stderr 경고 후 deep 스캔을 건너뛴다 |
 | 유틸리티 실행 중 (`backupdb`·`restoredb`·`checkdb`·`compactdb`·`vacuumdb`·`loaddb`·`unloaddb`·`addvoldb`·`optimizedb`·`copydb`·`deletedb`·`renamedb`·`diagdb`) | `cubrid`/`cub_admin <유틸> … <db>` 명령줄(각 유틸리티가 값을 받는 옵션의 인자만 건너뛰고 위치 인자가 DB 이름과 정확히 일치하거나 `<db>@<host>` 형태일 때만 매칭 — 예: `loaddb -u demodb otherdb` 오탐 방지, `compactdb -d demodb`·`restoredb -p demodb`·`checkdb demodb@localhost` 감지). 어느 계정이든 읽을 수 있다. 엔진은 "백업 중"을 메모리에만 두고 로그 헤더에 적지 않으므로 이 프로세스가 서버 밖의 유일한 표시다 | `gateActive` 일 때 헤더에 `⏸ backupdb running (pid, 경과) - scan/refresh paused, r = continue` 를 띄우고 초기 스캔과 자동 새로고침을 멈춘다. `r` 을 누르면 그 실행이 끝날 때까지 무시하고 계속한다. 끝나면 1초 안에 알아채고 스스로 재개한다 |
 | 서버 마스터 미등록 | `cub_server <db>` 프로세스는 있는데 해당 서버의 네임스페이스 `/proc/<pid>/net/unix` 에 `NSpid` 기준 `cubrid_tcp_setup_server<nspid>` 가 없다. 서버는 `boot_restart_server`(재시작 복구 포함)를 마친 뒤에야 `css_init` 으로 마스터에 등록하고 이 소켓을 열며, 파일은 지워지지만 이름은 서버가 사는 동안 소켓 표에 남는다. **11.1 이상만** — 그 전 릴리스는 이 소켓 이름이 임시 난수(CBRD-23914 이전)라 등록을 볼 수 없다. 로그의 릴리스가 11.1 미만이면 이 판정을 쓰지 않고 `running, unverified` 로 적으며 멈추지 않는다(`/proc/<pid>/status` 또는 `/proc/<pid>/net/unix` 를 읽을 수 없는 환경에서도 `running_unverified` 로 처리해 오탐 일시정지를 막는다) | `gateActive` 일 때만 `⏸ cub_server not registered with cub_master (recovering, or master not running)` 로 멈춘다 (마스터 없이 뜬 고아 서버도 동일) |
-| 서버가 DB 를 열고 있는가 | 액티브 로그(`_lgat`)의 fcntl 쓰기 락을 `F_GETLK` 로 본다 — 락을 잡지 않고 보유자 pid 만 돌려준다. 같은 이름의 `cub_server` 가 여럿일 때는 이 PID 와 일치하는 서버만 선택한다. `_lgat` 이 잠겨 있지 않지만(`file_lock=no` 등) 동명 `cub_server` 후보가 있으면 `/proc/<pid>/fd` 의 장치·inode 를 `_lgat` 과 대조해 일치하는 프로세스만 귀속하며, 권한 부족(`EACCES`/`EPERM`)으로 대조할 수 없으면 `not_running` 대신 `unknown` 으로 표시한다(오프라인 사본은 여전히 `not_running`). 모든 릴리스가 로그 초기화 때(복구보다 먼저) 락을 잡으므로 기동·복구·실행 중 어느 단계인지는 가리지 않는다 | `server:` 줄과 JSON `log_lock_pid` |
-| 서버 상태 | `server:` 줄의 상태는 `running`(등록 확인) / `not_registered`(마스터 미등록 — 복구 중이거나 마스터 미실행) / `running_unverified`(11.1 미만, `/proc/<pid>/status`·`/proc/<pid>/net/unix` 읽기 불가, 또는 이동된 `_vinf` 의 원본 로그 사용) / `not_running` / `unknown`(`/proc` 읽기 불가 또는 비-root 환경의 `hidepid=1`/`2`·권한 제한으로 `cub_server` 미발견 또는 `/proc/<pid>/fd` 대조 불가 시). 프로세스가 없을 때는 로그 헤더의 `is_shutdown` 으로 정상 종료와 복구 전을 덧붙인다 | `server:` 줄, JSON `server.state`·`server.state_detail` |
+| 서버가 DB 를 열고 있는가 | 액티브 로그(`_lgat`)의 fcntl 쓰기 락을 `F_GETLK` 로 본다 — 락을 잡지 않고 보유자 pid 만 돌려준다. 보유자가 `cub_server` 면 그 서버를 귀속한다. 잠겨 있지 않거나(`file_lock=no`) `_lgat` 을 열지 못했으면 `/proc/<pid>/fd` 의 장치·inode 가 연 `_lgat` 또는 영구 볼륨과 같은 `cub_server` 만 귀속하고, 이름만 같은 서버는 귀속하지 않는다. 권한 부족(`EACCES`/`EPERM`)으로 대조할 수 없으면 `not_running` 대신 `unknown` 이다. 모든 릴리스가 로그 초기화 때(복구보다 먼저) 락을 잡으므로 기동·복구·실행 중 어느 단계인지는 가리지 않는다 | `server:` 줄과 JSON `log_lock_pid` |
+| 서버 상태 | `server:` 줄의 상태는 `running`(등록 확인) / `not_registered`(마스터 미등록 — 복구 중이거나 마스터 미실행) / `running_unverified`(릴리스가 11.1 미만이거나 알 수 없음, 또는 `/proc/<pid>/status`·`/proc/<pid>/net/unix` 읽기 불가) / `not_running` / `unknown`(`/proc` 읽기 불가 또는 비-root 환경의 `hidepid=1`/`2`·권한 제한으로 `cub_server` 미발견 또는 `/proc/<pid>/fd` 대조 불가 시). 프로세스가 없을 때는 로그 헤더의 `is_shutdown` 으로 정상 종료와 복구 전을 덧붙인다 | `server:` 줄, JSON `server.state`·`server.state_detail` |
 | 디스크 혼잡 | `-V` 로 선택한 첫 볼륨(미지정 시 볼륨 0)이 놓인 블록 장치의 `/proc/diskstats`(누구나 읽음; `realpath()` + 최상위 마운트 판별): 1초 간격 표본으로 busy%(요청이 걸려 있던 시간 비율)·처리량. 서버 자신의 I/O 는 `/proc/<cub_server pid>/io` 를 읽을 수 있는 계정(소유자·root)에서만. 읽기 오류 시 혼잡 상태를 초기화하며 일시 오류는 다음 주기에 자동 복구한다 | `isBusy()` 는 `/proc/<pid>/io` 판독 가능 시 **서버 I/O ≥ `10 MB/s`** 기준(미판독+서버 실행 중일 때만 장치 `util ≥ 80%` 폴백, 서버 미실행 시 `false`). busy 시 헤더에 `disk sdb busy 97%`(블록 장치 미확인 시 `server X.X MB/s busy`)를 띄우고 점진 스캔 슬라이스를 `1024`→`128` 섹터(프리페치 0, `--io-limit` 적용, 200ms 쉼)로 줄이며 자동 새로고침 틱도 양보한다 |
 
 이 신호들은 정보일 뿐 인증된 것이 아니다. 같은 호스트의 어느 계정이든 `cub_server <db>` 같은 명령줄이나 그 소켓 이름을 흉내 낼 수 있고, 그러면 표시와 멈춤이 따라간다(`r` 로 넘어가면 된다). 메모리나 파일에는 영향이 없다.
@@ -273,7 +273,7 @@ JSON 최상위에는 정수 필드 `"schema_version": 1` 이 포함된다.
 | `server` | object | `{state, state_detail, pid, registered, up_sec, log_lock_pid}` (`state` 는 아래 고정 열거값 5종, `state_detail` 은 부가 설명 문자열 또는 `null`). `registered` 는 boolean 또는 `null`: `true` = 등록 소켓 확인, `false` = 서버는 있으나 소켓 없음, `null` = `pid` 가 0(서버 미발견 — 정지된 DB 와 그 사본 모두 해당)이거나 등록 여부를 볼 수 없음 |
 | `maintenance` | object\|null | 실행 중인 유틸리티 `{utility, pid, elapsed_sec}` 또는 `null` |
 | `disk` | object\|null | `{device, busy_pct, mb_s, server_mb_s}` (블록 장치 미확인·`/proc/<pid>/io` 가독 시 `device`/`busy_pct`/`mb_s` 는 `null`, `server_mb_s` 만 수치) 또는 `null` |
-| `chain_notes` | array | 이동된 `_vinf` 를 열어 사본을 읽었을 때의 경로 안내(`vinf relocated` 등)와, vinf 없이 볼륨 파일 직접 열기 시 헤더 체인 안내(`basename fallback`·`chain broken`·`single volume`) 문자열 배열 (`chain broken`·`single volume` 은 `skipped_volumes` 에도 함께 기록) |
+| `chain_notes` | array | 연 경로에 대한 안내 문자열 배열: 이동된 사본, 헤더 체인, 찾지 못한 볼륨·액티브 로그. 문구와 종료코드는 아래 5절의 `chain_notes` 표 (빠진 볼륨은 `skipped_volumes` 에도 기록) |
 | `bufmap` | object (선택) | `--bufmap` 시 `{snapshot_epoch, num_buffers, resident, unflushed_pages, log_append_lsa, log_flushed_lsa, log_eof_lsa, oldest_dirty_lsa}` (`unflushed_pages` 는 `DIRTY \| FLUSHING` 합산) |
 | `volumes` | array | 볼륨별 통계 (`volid`, `path`, `purpose`=`permanent`\|`temporary`\|`unknown`, `iopagesize`, `storage_format`, `stab_trusted`, `sectors_total`, `sectors_reserved`, `pages_allocated`, `owner_switches`, `unknown_sectors`, `unverified_owner_sectors`, `tde_pages_probed`, `idle_pages`, `idle_pct`, `fragmentation_pct`, `media_rotational`, `buffered_pages`, `unflushed_pages`, `flushing_pages`, `buffered_freed_pages`; `stab_trusted` 가 `false` 면 `sectors_reserved`·`unknown_sectors`·`idle_pages`·`idle_pct`·`fragmentation_pct` 는 `null`, `unverified_owner_sectors` 는 헤더 볼륨이 스킵된 기존 파일에서 저우선순위 폴백으로만 소유가 추정된 섹터 수(정상 실행 시 `0`), `<= 10.0` 등 헤더 호환 불가 시 `purpose`=`"unknown"`) |
 | `files` | array | 파일별 통계 (`vfid`, `type`, `class`, `index`, `pages_total`, `pages_user`, `pages_free`, `pages_ftab`, `sectors`, `alloc_pages`, `tracked`: `true`\|`"deleted"`\|`false`\|`null`) |
@@ -288,10 +288,10 @@ JSON 최상위에는 정수 필드 `"schema_version": 1` 이 포함된다.
 | `server.state` | 나오는 조건 | `server.state_detail` |
 |---|---|---|
 | `"running"` | `cub_server` PID 를 확인했고 `/proc/<pid>/net/unix` 에서 `NSpid` 기준 `cub_master` 등록 소켓(`cubrid_tcp_setup_server<nspid>`)이 보임 (11.1+) | `null` |
-| `"running_unverified"` | `cub_server` PID 를 확인했으나 릴리스가 11.1 미만이거나 `/proc/<pid>/status`·`/proc/<pid>/net/unix` 를 읽을 수 없음. 또는 이동된 `_vinf` 옆에 `_lgat` 가 없어 저장 경로의 원본 로그를 열었는데 그 로그가 잠겨 있음(원본이 실행 중) — 이때 `pid` 는 `0`, `registered` 는 `null`, `log_lock_pid` 만 원본 로그의 잠금 보유 PID 를 적고, 그 프로세스의 I/O·유틸리티 상태는 이 사본에 귀속하지 않는다 | `"registration with cub_master is unverified (<11.1 or /proc/<pid>/net/unix unreadable)"` 또는 `"active log opened from stored path of relocated vinf; its lock holder is not attributed to this copy"` |
+| `"running_unverified"` | `cub_server` PID 를 확인했으나 릴리스가 11.1 미만이거나 알 수 없음, 또는 `/proc/<pid>/status`·`/proc/<pid>/net/unix` 를 읽을 수 없음 | `"registration with cub_master is unverified (release unknown or <11.1, or /proc/<pid>/net/unix unreadable)"` |
 | `"not_registered"` | `cub_server` PID 를 확인했으나(11.1+) `/proc/<pid>/net/unix` 에 등록 소켓이 없음 (기동·복구 중이거나 마스터 미실행) | `"not registered with cub_master (recovering, or master not running)"` |
-| `"not_running"` | 해당 DB 의 `cub_server` 프로세스가 없음 (`_lgat` 미잠금·`/proc/<pid>/fd` 미일치 포함). 이동된 `_vinf` 옆에 `_lgat` 가 있는 사본은 원본 서버가 떠 있어도 사본의 `_lgat` 로 판정하므로 여기에 든다 | 정상 종료 시 `null`, 비정상 종료(`is_shutdown == 0`) 시 `"not shut down cleanly: restart recovery has not run (or runs elsewhere)"` |
-| `"unknown"` | `/proc` 을 읽을 수 없거나, 비-root 환경에서 `hidepid=1`/`2`·권한 제한으로 후보를 확인할 수 없거나, 미잠금 `_lgat` 에 대해 `/proc/<pid>/fd` 권한이 거부됨 | `"/proc not readable"` 또는 `"/proc hidepid or permission restricted"` |
+| `"not_running"` | 연 파일(`_lgat`·영구 볼륨)을 쓰고 있는 `cub_server` 가 없음. 이름만 같은 서버(다른 디렉터리의 DB, 사본을 뜬 원본)는 여기에 든다 | 정상 종료 시 `null`, 비정상 종료(`is_shutdown == 0`) 시 `"not shut down cleanly: restart recovery has not run (or runs elsewhere)"` |
+| `"unknown"` | `/proc` 을 읽을 수 없음 / 같은 이름의 `cub_server` 가 있으나 권한이 없어 어떤 파일을 열었는지 확인하지 못함(`hidepid` 포함) / `_lgat` 이 잠겨 있으나 보유 프로세스가 이 PID 네임스페이스에서 보이지 않음(`log_lock_pid` 는 `-1`) | `"/proc not readable"` / `"/proc hidepid or permission restricted"` / `"the active log is locked by a process that is not visible from here"` |
 
 - **stdout 은 JSON 문서만 담는다.** 볼륨 열기 실패·레이아웃 판별 경고·`-B` 로드 실패·`--deep` 스킵 안내 같은 진단 메시지는 stderr 로만 나간다. 라이브 서버에서 spill 볼륨이 스캔 도중 사라져도 문서는 깨지지 않는다.
 - **`-V` 는 `volumes[]`, `compaction_priority[]`, `skipped_volumes[]`, 볼륨별·파일별 `findings[]`, `unsupported_volume_version` (`notes[]`/경고/종료코드 3) 를 함께 거른다**(`files[]`, `by_kind`, 그리고 DB 전체 범위 밖 여부에 따른 전역 탐색 소견 `duplicate_sector_owner`·`file_limit_exceeded`·`stale_file_entry` 건너뜀 여부는 DB 전체 기준). 지정한 volid 가 DB 에 존재하지 않으면 오류를 출력하고 종료코드 1 로 종료한다.
@@ -312,11 +312,26 @@ cub_volmap -f cbench > map.txt          # 페이지 단위 전량 덤프
 cub_top -b --bcb-dump cbench.bcb cbench &               # (터미널 1) 버퍼풀 스냅샷을 매 프레임 갱신
 cub_volmap -i -m -B cbench.bcb cbench                   # (터미널 2) 페이지캐시(-m)+버퍼풀(-B) 층을 한 지도에
 cub_volmap --plain --check -B cbench.bcb cbench         # 볼륨별 buf/unflushed/freed + 스냅샷 정합 소견
-cub_volmap /path/to/olddb_vinf                          # 서버 없는 장비에서 10.x 백업 볼륨 분석 (이동된 _vinf 는 같은 디렉터리 파일 우선)
+cub_volmap /path/to/olddb_vinf                          # 서버 없는 장비에서 10.x 백업 볼륨 분석 (사본은 연 디렉터리의 파일만 본다)
 ```
 
 - **결과 저장**: 도구는 어떤 파일도 만들거나 쓰지 않는다. 결과는 표준 출력으로만 나오므로 `> 파일` 로 저장한다(터미널이 아니면 `--plain` 과 같은 출력이 되어 색·제어 문자와 특수 문자가 빠진다). 쓰기에 실패하면(디스크 가득 참 등) 종료코드 1 로 끝난다(`--version`·`--help` 포함). `| head` 처럼 읽는 쪽이 먼저 닫으면 `SIGPIPE` 로 끝나 셸에는 141 로 보인다. `sudo cub_volmap ... > 파일` 에서 파일을 여는 것은 `sudo` 가 아니라 호출한 셸이므로 저장은 호출한 계정의 권한으로 일어난다.
-- **이동된 `_vinf` 처리**: 연 `_vinf` 의 디렉터리가 내부 `-5` 항목의 디렉터리와 다르면(다른 장비·디렉터리로 복사된 백업 등) `chain_notes` 에 `vinf relocated: <원래 디렉터리> -> <연 디렉터리>` 를 남기고, 각 볼륨·`_lgat` 를 ① 연 `_vinf` 옆의 같은 이름 파일 우선, ② 없으면 `_vinf` 에 적힌 저장 경로(있을 때만 `chain_notes` 표시; `_lgat` 이 저장 경로에서 열리고 잠겨 있으면 `server.state` 는 `"running_unverified"`, 잠겨 있지 않으면 `"not_running"`), ③ 둘 다 없으면 볼륨은 `skipped_volumes` 에, `_lgat` 는 `chain_notes` 에 `active log not found: <경로>` 로 기록한다(`_lgat` 부재만으로는 종료코드가 바뀌지 않음). 서버 판정(`_lgat` 잠금·`/proc/<pid>/fd` 대조)은 항상 ①②로 고른 `_lgat` 에 대해 하며, 이동된 `_vinf` 에서는 원본 서버의 PID·I/O·유틸리티 상태를 사본에 귀속하지 않는다(`log_lock_pid` 와 `chain_notes`·`state_detail` 로만 알린다).
+- **이동된 사본 처리**: 연 파일의 디렉터리와 그 파일에 적힌 자기 경로의 디렉터리를 장치·inode 로 비교해(`_vinf` 는 `-5` 항목, 볼륨 파일은 볼륨 헤더의 경로) 다르거나 적힌 디렉터리가 없으면 "이동됨"으로 본다. 심볼릭 링크나 bind mount 로 같은 디렉터리를 연 것은 이동이 아니다. 헤더 경로를 읽을 수 없거나 지원 범위 밖 버전의 헤더 경로가 연 디렉터리와 맞지 않으면 역시 연 디렉터리만 본다.
+  - 이동된 사본은 **원본 경로로 넘어가지 않는다**. 볼륨과 `_lgat` 를 연 디렉터리에서만 찾고, 없는 볼륨은 `skipped_volumes` 에 넣어 종료코드 3 을 내며(원본에서 다른 디렉터리에 둔 볼륨도 함께 복사해야 한다), 없는 `_lgat` 은 `chain_notes` 에만 남긴다. cubrid.conf 의 `temp_volume_path` 는 쓰지 않고 `--temp-path` 는 따른다.
+  - 빠진 볼륨에 헤더가 있는 파일이 열린 볼륨에도 섹터를 가지면 그 섹터는 소유자를 알 수 없어 `unknown_owner_sectors` 로 나온다. `skipped_volumes` 가 있을 때는 이 소견을 손상으로 단정하지 않는다.
+  - 사본에서 나온 소견은 그 사본의 상태다. 서버를 멈추지 않고 복사한 사본은 복사 시점의 어긋남 때문에 소견이 나올 수 있다.
+- **서버 판정**: 이동 여부와 관계없이 연 파일에 대한 증거로만 한다. 연 `_lgat` 의 잠금 보유자이거나, 연 `_lgat`·영구 볼륨을 열고 있는(`/proc/<pid>/fd` 의 장치·inode) `cub_server` 만 이 DB 의 서버로 본다. PID·I/O·유틸리티 상태도 그 서버에만 귀속하므로, 원본이 실행 중이어도 꺼진 사본은 `not_running` 이고, 컨테이너의 DB 를 호스트에서 열면 적힌 경로가 달라도 `running` 이다. 한계: 도구에서 보이지 않는 PID 네임스페이스의 서버가 `file_lock=no` 로 떠 있으면 남는 증거가 없어 `not_running` 으로 나온다.
+- **`chain_notes` 문구**:
+
+  | 문구 | 뜻 | 종료코드 |
+  |---|---|---|
+  | `vinf relocated: A -> B` / `volume relocated: A -> B` | 적힌 디렉터리 A 가 아니라 B 에서 열었다(사본) | 영향 없음 |
+  | `volume header path not usable: only B is searched` | 볼륨 헤더의 자기 경로를 믿을 수 없어 B 에서만 찾는다 | 영향 없음 |
+  | `vol N not found beside vinf (stored path not used: P)` | 사본 옆에 볼륨 N 이 없다. 원본 P 는 열지 않았다 | 3 |
+  | `chain: vol N using basename fallback P (header: Q)` | 헤더의 Q 대신 연 디렉터리의 P 를 열었다 | 영향 없음 |
+  | `chain broken at vol N: P` / `single volume (vol 0 not found)` | 체인을 더 따라가지 못했다 / 볼륨 0 을 찾지 못해 1개만 열었다 | 3 |
+  | `active log not found: P` | `_lgat` 이 없어 릴리스·체크포인트·잠금 정보를 볼 수 없다 | 영향 없음 |
+  | `temp_volume_path of the original not used: D` | cubrid.conf 의 임시 볼륨 경로는 원본의 것이라 쓰지 않았다 | 영향 없음 |
 
 ## 6. 화면이 깨질 때 (Troubleshooting)
 

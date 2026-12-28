@@ -49,6 +49,12 @@ namespace cub_volmap
       return p;
     }
 
+    std::string dirOf (const std::string &p)
+    {
+      const size_t slash = p.rfind ('/');
+      return (slash == std::string::npos) ? "." : (slash == 0) ? "/" : p.substr (0, slash);
+    }
+
     bool sameFileEntity (const std::string &a, const std::string &b)
     {
       if (a == b || canonicalOrRaw (a) == canonicalOrRaw (b))
@@ -185,9 +191,16 @@ namespace cub_volmap
       std::string lgPath;
       if (cand.kind == ResolvedInputKind::Vinf)
 	{
-	  if (!DatabaseConfig::findPathInVinf (cand.path, kActiveLogVolId, lgPath))
+	  std::vector<VinfEntry> entries;
+	  if (!DatabaseConfig::findPathInVinf (cand.path, kActiveLogVolId, lgPath)
+	      || !DatabaseConfig::readVinfEntries (cand.path, entries, true))
 	    {
 	      return 0;
+	    }
+	  std::string base;
+	  if (DatabaseConfig::isRelocated (cand.path, DatabaseConfig::vinfStoredPath (entries), base))
+	    {
+	      lgPath = base + "/" + FormatUtil::basenameOf (lgPath.c_str ());
 	    }
 	}
       else
@@ -470,6 +483,40 @@ namespace cub_volmap
 	  }
       }
     std::fclose (fp);
+    return true;
+  }
+
+  std::string DatabaseConfig::vinfStoredPath (const std::vector<VinfEntry> &entries)
+  {
+    for (const int want : {-5, 0})
+      {
+	for (const auto &e : entries)
+	  {
+	    if (e.volid == want && !e.path.empty ())
+	      {
+		return e.path;
+	      }
+	  }
+      }
+    return "";
+  }
+
+  bool DatabaseConfig::isRelocated (const std::string &openedPath, const std::string &storedPath,
+				    std::string &baseDirOut)
+  {
+    baseDirOut = dirOf (openedPath);
+    const std::string stored = dirOf (storedPath);
+    if (storedPath.empty () || FormatUtil::sameDir (baseDirOut.c_str (), stored.c_str ()))
+      {
+	return false;
+      }
+    /* the opened name itself may be a symbolic link into the stored directory */
+    const std::string real = dirOf (canonicalOrRaw (openedPath));
+    if (FormatUtil::sameDir (real.c_str (), stored.c_str ()))
+      {
+	baseDirOut = real;
+	return false;
+      }
     return true;
   }
 

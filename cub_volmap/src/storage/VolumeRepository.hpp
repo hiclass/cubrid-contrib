@@ -23,6 +23,7 @@
 
 #include "core/DatabaseConfig.hpp"
 #include "core/Options.hpp"
+#include "monitor/ProcessMonitor.hpp"
 #include "storage/FdCache.hpp"
 #include "storage/Volume.hpp"
 #include "storage/VolumeLayout.hpp"
@@ -71,8 +72,8 @@ namespace cub_volmap
       int skippedSelectedCount (const VolIdFilter &filter) const noexcept;
 
       const std::string &vinfPath () const noexcept { return vinfPath_; }
-      bool vinfRelocated () const noexcept { return vinfRelocated_; }
-      bool activeLogFromStoredPath () const noexcept { return activeLogFromStoredPath_; }
+      /* Identity of the opened permanent volume files: the evidence a server is matched against. */
+      std::vector<FileId> permanentFileIds () const;
       const std::string &dbName () const noexcept { return dbName_; }
       const std::string &activeLogPath () const noexcept { return activeLogPath_; }
       const std::vector<std::string> &chainNotes () const noexcept { return chainNotes_; }
@@ -102,19 +103,20 @@ namespace cub_volmap
       void eraseNonTempSkip (int volid);
       void recordNonTempSkip (const SkippedVolume &sk);
       void eraseChainNotesForVol (int volid);
-      void readConfTempPath (bool relocated);
+      void readConfTempPath ();
+      void noteMissingRelocatedLog ();
       void appendChainNoteUnique (const std::string &note);
       void walkNoVinfChain (Volume *lastPerm, const VolIdFilter *filter, bool quiet, bool &changedOut);
-      bool resolveVinfEntryPath (const VinfEntry &e, std::string &resolvedOut, bool &usedStoredFallbackOut) const;
+      bool resolveVinfEntryPath (const VinfEntry &e, std::string &resolvedOut) const;
+      void recordMissingRelocated (const VinfEntry &e, const std::string &lookedAt);
 
       FdCache fdCache_;
       std::vector<std::unique_ptr<Volume>> vols_;
       std::vector<SkippedVolume> skipped_;
 
       std::string vinfPath_;
-      std::string vinfStoredDir_;
-      bool vinfRelocated_ = false;
-      bool activeLogFromStoredPath_ = false;
+      /* The opened files are not where they say they belong: only baseDir_ is searched, stored paths are not followed. */
+      bool relocated_ = false;
       std::string baseDir_;
       std::string dbName_;
       std::string activeLogPath_;

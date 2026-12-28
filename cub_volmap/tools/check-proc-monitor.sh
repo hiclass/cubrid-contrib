@@ -136,8 +136,21 @@ static void reap (pid_t pid)
 
 int main (int argc, char **argv)
 {
-  CHECK (argc >= 2);
+  CHECK (argc >= 4);
   const char *sleeper = argv[1];
+  const std::vector<FileId> noVols;
+
+  // P1-10 needs a server attributed to the database: it holds the active log given to scan ()
+  const std::string p10Lgat = std::string (argv[3]) + "/p10db_chk_lgat", p10Ready = std::string (argv[3]) + "/ready10";
+  setenv ("LOCK_TARGET", p10Lgat.c_str (), 1);
+  setenv ("LOCK_READY", p10Ready.c_str (), 1);
+  const pid_t p10Srv = spawn (argv[2], {"cub_server", "p10db_chk", nullptr});
+  unsetenv ("LOCK_TARGET");
+  unsetenv ("LOCK_READY");
+  for (int i = 0; i < 100 && access (p10Ready.c_str (), F_OK) != 0; i++)
+    {
+      std::this_thread::sleep_for (std::chrono::milliseconds (10));
+    }
 
   struct Case
   {
@@ -165,9 +178,10 @@ int main (int argc, char **argv)
     {
       pid_t pid = spawn (sleeper, tc.cmd);
       ProcessMonitor pm;
-      pm.scan ("p10db_chk", "", "11.5.0", "");
+      pm.scan ("p10db_chk", "11.5.0", p10Lgat, noVols);
       const std::string got = pm.snapshot ().util;
       reap (pid);
+      CHECK (pm.snapshot ().serverPid == p10Srv);
       if (got != tc.wantUtil)
 	{
 	  std::fprintf (stderr, "FAIL %s %s %s: got='%s' want='%s'\n",
@@ -175,6 +189,7 @@ int main (int argc, char **argv)
 	  return 1;
 	}
     }
+  reap (p10Srv);
   std::printf ("  ok  P1-10 per-utility value-option cases (%zu/%zu)\n", cases.size (), cases.size ());
 
   // P1-11: two same-name cub_server processes holding F_WRLCK on separate _lgat files
@@ -225,11 +240,11 @@ int main (int argc, char **argv)
       CHECK (access (readyA.c_str (), F_OK) == 0 && access (readyB.c_str (), F_OK) == 0);
 
       ProcessMonitor pmA, pmB, pmC, pmD, pmUnv;
-      pmA.scan ("p11db_chk", "", "11.5.0", lgA);
-      pmB.scan ("p11db_chk", "", "11.5.0", lgB);
-      pmC.scan ("p11db_chk", "", "11.5.0", lgC);
-      pmD.scan ("p11db_chk", "", "11.5.0", lgMissing);
-      pmUnv.scan ("p11db_chk", "", "10.2.0", lgA);
+      pmA.scan ("p11db_chk", "11.5.0", lgA, noVols);
+      pmB.scan ("p11db_chk", "11.5.0", lgB, noVols);
+      pmC.scan ("p11db_chk", "11.5.0", lgC, noVols);
+      pmD.scan ("p11db_chk", "11.5.0", lgMissing, noVols);
+      pmUnv.scan ("p11db_chk", "10.2.0", lgA, noVols);
 
       reap (pidA);
       reap (pidB);
@@ -246,8 +261,9 @@ int main (int argc, char **argv)
 	     && std::strcmp (pmC.serverStateName (), "not_running") == 0
 	     && pmC.serverStateDetail (1).empty ()
 	     && !pmC.serverStateDetail (0).empty ());
-      CHECK (pmD.snapshot ().logLockPid == -1
-	     && (pmD.snapshot ().serverPid == pidA || pmD.snapshot ().serverPid == pidB));
+      // No active log and no volume to compare: a server that only has the same name is not ours
+      CHECK (pmD.snapshot ().logLockPid == -1 && pmD.snapshot ().serverPid == 0
+	     && std::strcmp (pmD.serverStateName (), "not_running") == 0);
       std::printf ("  ok  P1-11 F_GETLK matched exact cub_server pid (A=%ld, B=%ld), states not_registered/running_unverified/not_running verified\n",
 		   static_cast<long> (pidA), static_cast<long> (pidB));
 
@@ -276,8 +292,8 @@ int main (int argc, char **argv)
 	}
       CHECK (access (readyN.c_str (), F_OK) == 0);
       ProcessMonitor pmN, pmNOff;
-      pmN.scan ("p11db_chk", "", "11.5.0", lgN);
-      pmNOff.scan ("p11db_chk", "", "11.5.0", lgC);
+      pmN.scan ("p11db_chk", "11.5.0", lgN, noVols);
+      pmNOff.scan ("p11db_chk", "11.5.0", lgC, noVols);
       reap (pidN);
       CHECK (pmN.snapshot ().logLockPid == 0 && pmN.snapshot ().serverPid == pidN);
       CHECK (pmNOff.snapshot ().logLockPid == 0 && pmNOff.snapshot ().serverPid == 0
@@ -393,8 +409,9 @@ PY
   fi
 
   "$RTMP/cub_volmap" --format=json "$RTMP/db/pmrealdb_vinf" > "$RTMP/live.json"
+  "$RTMP/cub_volmap" --format=json "$RTMP/db/pmrealdb" > "$RTMP/livevol.json"
   "$RTMP/cub_volmap" --format=json "$RTMP/offline/pmrealdb_vinf" > "$RTMP/off.json"
-  python3 - "$SRV_PID" "$RTMP/live.json" "$RTMP/off.json" <<'PY'
+  python3 - "$SRV_PID" "$RTMP/live.json" "$RTMP/off.json" "$RTMP/livevol.json" <<'PY'
 import json, sys
 pid, live_p, off_p = int(sys.argv[1]), sys.argv[2], sys.argv[3]
 live = json.load(open(live_p))["server"]
@@ -404,6 +421,9 @@ assert live["pid"] == pid, f"expected live server pid={pid}, got {live}"
 assert live["registered"] is True, f"expected live server registered=True, got {live}"
 assert live["state"] == "running", f"expected live server state=='running', got {live}"
 assert live["state_detail"] is None, f"expected live state_detail=None, got {live}"
+vol = json.load(open(sys.argv[4]))
+assert vol["server"]["state"] == "running" and vol["server"]["pid"] == pid, f"opened by volume file: {vol['server']}"
+assert not any("relocated" in n for n in vol["chain_notes"]), f"normal location taken for a copy: {vol['chain_notes']}"
 assert off["log_lock_pid"] == 0 and off["pid"] == 0 and off["state"] == "not_running", f"offline copy mismatch: {off}"
 assert "state_detail" in off, f"offline missing state_detail: {off}"
 print(f"  ok  real registered file_lock=no cub_server pid={pid} state={live['state']} state_detail=null registered=True log_lock_pid=0; offline copy state=not_running")
@@ -437,7 +457,7 @@ if [ -x "$VOLMAP_BIN" ] && command -v unshare >/dev/null 2>&1 \
   cleanup_ns() {
     [ -n "$NS_PID" ] && kill "$NS_PID" 2>/dev/null || true
     for hp in $(pgrep -f '^cub_server r4nsdb$' 2>/dev/null || true); do
-      kill "$hp" 2>/dev/null || true
+      kill -9 "$hp" 2>/dev/null || true # pid 1 of its namespace ignores SIGTERM
     done
     [ -n "$NS_PID" ] && wait "$NS_PID" 2>/dev/null || true
     rm -rf "$NTMP"

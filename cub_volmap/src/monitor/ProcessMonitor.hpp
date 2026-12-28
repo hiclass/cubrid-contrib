@@ -26,15 +26,23 @@
 
 namespace cub_volmap
 {
+  /* A file by device and inode: what a process is matched against, never a name or a path. */
+  struct FileId
+  {
+    dev_t dev = 0;
+    ino_t ino = 0;
+
+    bool operator== (const FileId &o) const noexcept { return dev == o.dev && ino == o.ino; }
+  };
+
   struct ProcessSnapshot
   {
     bool scanned = false;
     bool procRestricted = false;
-    bool activeLogFromStoredPath = false;
-    bool vinfRelocated = false;
+    bool lockHolderHidden = false; // the active log is locked by a process of another pid namespace
     pid_t serverPid = 0;
     int serverRegistered = 0; // 1 registered, 0 not, -1 not observable (<11.1)
-    pid_t logLockPid = -1;    // holder of active log write lock, 0 nobody, -1 unchecked
+    pid_t logLockPid = -1;    // holder of active log write lock, 0 nobody, -1 unchecked or not identifiable
     long serverElapsed = 0;
     std::string util;
     pid_t utilPid = 0;
@@ -48,9 +56,10 @@ namespace cub_volmap
   class ProcessMonitor
   {
     public:
-      void scan (const std::string &dbName, const std::string &vinfPath, const std::string &dbRelease,
-		 const std::string &activeLogPath = "", bool activeLogFromStoredPath = false,
-		 bool vinfRelocated = false);
+      /* A server is ours when it holds the lock on activeLogPath, or has that file or one of volFiles
+       * open. dbName only tells whose unreadable /proc entries leave the answer open. */
+      void scan (const std::string &dbName, const std::string &dbRelease, const std::string &activeLogPath,
+		 const std::vector<FileId> &volFiles);
 
       const ProcessSnapshot &snapshot () const noexcept { return snap_; }
 
@@ -63,7 +72,8 @@ namespace cub_volmap
       struct CachedProcEntry
       {
 	long long starttime = -1;
-	bool isServerForDb = false;
+	bool isServer = false;
+	bool sameName = false;
 	int utilIdx = -1;
 	uint64_t seenGen = 0;
       };
@@ -72,6 +82,7 @@ namespace cub_volmap
       {
 	pid_t pid = 0;
 	long long starttime = -1;
+	bool sameName = false;
 
 	bool operator== (const CandKey &o) const noexcept { return pid == o.pid && starttime == o.starttime; }
       };
@@ -91,8 +102,7 @@ namespace cub_volmap
       int lastRegResult_ = 0;
       unsigned regAge_ = 0;
 
-      dev_t lastFdLgDev_ = 0;
-      ino_t lastFdLgIno_ = 0;
+      std::vector<FileId> lastFdFiles_;
       std::vector<CandKey> lastFdCands_;
       pid_t lastFdMatchedPid_ = 0;
   };
