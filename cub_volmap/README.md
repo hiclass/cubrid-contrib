@@ -85,7 +85,7 @@ Exit codes: `0` clean, `1` usage/open error (including ambiguous DB name), `2` f
 
 | Version | Status | Notes |
 |---|---|---|
-| `10.1 ~ 11.5 (develop)` | **Supported** | `10.1` uses pre-watermark layout; `10.2–11.3` adjust `-8B` before `vol_creation`; `11.4` and `11.5 (develop)` add `vol_creation` / `FILE_OOS` + `PAGE_OOS` |
+| `10.1 ~ 11.5 (develop)` | **Supported** | `10.1` uses pre-watermark layout; `10.2–11.3` adjust `-8B` before `vol_creation`; `11.4` and `11.5 (develop)` add `vol_creation` / `FILE_OOS` + `PAGE_OOS`. Within 11.5 the volume header's `storage_format` (0–4) selects the on-disk variant: 2 adds bestspace-map pages, 3 adds `FILE_INTERNAL_LOB` and the 64-bit OOS header, 4 adds LZ4 internal-LOB units; a newer stamp is read as 4 with a note and `exit 3` (see `docs/usage.md`) |
 | **Out of range** (`<= 10.0`, `> 11.5`, or unlisted intermediate) | **Best-effort view (`exit 3`)** | Not blocked: selects the closest registered spec (`< min` → lowest spec, `> max` → highest spec, between → highest spec `<=` detected), displays `unsupported volume version <ver> - shown using <spec> layout, values may be wrong` (distinct from `CORRUPT`, sticky in `-i` top bar & drilldown, JSON `notes[]` only, no integrity `findings[]`), and guards bounds against file size (`?` on cells/preview, `unknown` reservation/idle metrics in batch/TUI, `"stab_trusted": false` + `null` in JSON when `stab` is untrusted; `<= 10.0` headers always treat `purpose` and `stab` as untrusted / `unknown`). Truly unknown versions (no version & unparseable magic) remain `unknown`. |
 
 ## Updating Engine Headers & Struct Copies
