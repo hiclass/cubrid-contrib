@@ -491,10 +491,11 @@ namespace cub_volmap
   } // namespace
 
   void ProcessMonitor::scan (const std::string &dbName, const std::string &vinfPath, const std::string &dbRelease,
-			     const std::string &activeLogPath)
+			     const std::string &activeLogPath, bool activeLogFromStoredPath)
   {
     ProcessSnapshot np;
     np.sampledAt = std::time (nullptr);
+    np.activeLogFromStoredPath = activeLogFromStoredPath;
 
     DIR *d = opendir ("/proc");
     if (d == nullptr || dbName.empty ())
@@ -729,32 +730,42 @@ namespace cub_volmap
     if (np.serverPid > 0)
       {
 	np.serverElapsed = readProcessElapsed (np.serverPid);
-	int maj = 0, min = 0;
-	if (std::sscanf (dbRelease.c_str (), "%d.%d", &maj, &min) == 2 && (maj > 11 || (maj == 11 && min >= 1)))
-	  {
-	    /* Reuse /proc/net/unix result for 10 ticks when the same server PID is confirmed registered;
-	     * always re-check every tick when unverified/not_registered so recovery completion is noticed quickly. */
-	    if (np.serverPid == lastRegPid_ && serverStarttime >= 0 && serverStarttime == lastRegStarttime_
-		&& lastRegResult_ == 1 && regAge_ < 9)
-	      {
-		regAge_++;
-		np.serverRegistered = 1;
-	      }
-	    else
-	      {
-		np.serverRegistered = isServerRegistered (np.serverPid);
-		lastRegPid_ = np.serverPid;
-		lastRegStarttime_ = serverStarttime;
-		lastRegResult_ = np.serverRegistered;
-		regAge_ = 0;
-	      }
-	  }
-	else
+	if (activeLogFromStoredPath)
 	  {
 	    np.serverRegistered = -1;
 	    lastRegPid_ = 0;
 	    lastRegResult_ = 0;
 	    regAge_ = 0;
+	  }
+	else
+	  {
+	    int maj = 0, min = 0;
+	    if (std::sscanf (dbRelease.c_str (), "%d.%d", &maj, &min) == 2 && (maj > 11 || (maj == 11 && min >= 1)))
+	      {
+		/* Reuse /proc/net/unix result for 10 ticks when the same server PID is confirmed registered;
+		 * always re-check every tick when unverified/not_registered so recovery completion is noticed quickly. */
+		if (np.serverPid == lastRegPid_ && serverStarttime >= 0 && serverStarttime == lastRegStarttime_
+		    && lastRegResult_ == 1 && regAge_ < 9)
+		  {
+		    regAge_++;
+		    np.serverRegistered = 1;
+		  }
+		else
+		  {
+		    np.serverRegistered = isServerRegistered (np.serverPid);
+		    lastRegPid_ = np.serverPid;
+		    lastRegStarttime_ = serverStarttime;
+		    lastRegResult_ = np.serverRegistered;
+		    regAge_ = 0;
+		  }
+	      }
+	    else
+	      {
+		np.serverRegistered = -1;
+		lastRegPid_ = 0;
+		lastRegResult_ = 0;
+		regAge_ = 0;
+	      }
 	  }
       }
     else
@@ -794,8 +805,10 @@ namespace cub_volmap
 			 : (snap_.logLockPid == 0)	       ? "the active log is not locked"
 							       : "active log lock unverified";
 	std::snprintf (out, sizeof (out),
-		       "running, unverified (cub_server pid %ld%s; %s; registration with cub_master is unverified)",
-		       static_cast<long> (snap_.serverPid), up, lk);
+		       "running, unverified (cub_server pid %ld%s; %s; %s)",
+		       static_cast<long> (snap_.serverPid), up, lk,
+		       snap_.activeLogFromStoredPath ? "active log opened from stored path of relocated vinf"
+						     : "registration with cub_master is unverified");
       }
     else if (snap_.serverPid > 0)
       {
@@ -832,6 +845,10 @@ namespace cub_volmap
       }
     if (snap_.serverPid > 0 && snap_.serverRegistered == -1)
       {
+	if (snap_.activeLogFromStoredPath)
+	  {
+	    return "active log opened from stored path of relocated vinf";
+	  }
 	return "registration with cub_master is unverified (<11.1 or /proc/net/unix unreadable)";
       }
     if (snap_.serverPid > 0)

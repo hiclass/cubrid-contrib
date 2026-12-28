@@ -364,7 +364,7 @@ namespace cub_volmap
       return ok;
     }
 
-    bool collectVinfProtected (const std::string &vinfPath, const std::string &dbName,
+    bool collectVinfProtected (const std::string &vinfPath, const std::string &dbName, bool vinfRelocated,
 			       std::vector<ProtectedDir> &dirs, std::vector<ProtectedFile> &prot,
 			       std::vector<UnreadableDir> &unreadable)
     {
@@ -389,7 +389,7 @@ namespace cub_volmap
 	      return false;
 	    }
 	  if (e.volid < 0 && !e.path.empty ()
-	      && !scanProtectedDir (parentDirOf (e.path), true, dbName, dirs, prot, unreadable))
+	      && !scanProtectedDir (parentDirOf (e.path), !vinfRelocated, dbName, dirs, prot, unreadable))
 	    {
 	      return false;
 	    }
@@ -529,7 +529,7 @@ namespace cub_volmap
 	      return false;
 	    }
 	}
-      if (!collectVinfProtected (vols.vinfPath (), vols.dbName (), dirs, prot, unreadable)
+      if (!collectVinfProtected (vols.vinfPath (), vols.dbName (), vols.vinfRelocated (), dirs, prot, unreadable)
 	  || !addProtectedPath (vols.activeLogPath (), true, dirs, prot, unreadable))
 	{
 	  return false;
@@ -879,7 +879,8 @@ namespace cub_volmap
 
     /* 2. Environment monitors (/proc only). */
     ProcessMonitor proc;
-    proc.scan (opts.dbName, vols.vinfPath (), vols.logInfo ().release, vols.activeLogPath ());
+    proc.scan (opts.dbName, vols.vinfPath (), vols.logInfo ().release, vols.activeLogPath (),
+	       vols.activeLogFromStoredPath ());
 
     DiskIoMonitor io;
     if (vols.count () > 0)

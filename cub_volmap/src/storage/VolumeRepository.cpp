@@ -415,6 +415,9 @@ namespace cub_volmap
   bool VolumeRepository::resolveAndOpen (const Options &opts)
   {
     vinfPath_.clear ();
+    vinfStoredDir_.clear ();
+    vinfRelocated_ = false;
+    activeLogFromStoredPath_ = false;
     baseDir_.clear ();
     dbName_.clear ();
     activeLogPath_.clear ();
@@ -563,6 +566,37 @@ namespace cub_volmap
 	return false;
       }
 
+    /* Detect whether the opened _vinf was copied/moved away from the directory recorded inside it. */
+    std::string anchorPath;
+    for (const auto &e : entries)
+      {
+	if (e.volid == -5 && !e.path.empty ())
+	  {
+	    anchorPath = e.path;
+	    break;
+	  }
+      }
+    if (anchorPath.empty ())
+      {
+	for (const auto &e : entries)
+	  {
+	    if (e.volid == 0 && !e.path.empty ())
+	      {
+		anchorPath = e.path;
+		break;
+	      }
+	  }
+      }
+    if (!anchorPath.empty ())
+      {
+	vinfStoredDir_ = dirOfPath (anchorPath);
+	if (!FormatUtil::sameDir (baseDir_.c_str (), vinfStoredDir_.c_str ()))
+	  {
+	    vinfRelocated_ = true;
+	    appendChainNoteUnique ("vinf relocated: " + vinfStoredDir_ + " -> " + baseDir_);
+	  }
+      }
+
     /* Determine temp_volume_path: --temp-path wins, else cubrid.conf. */
     if (!opts.tempPath.empty ())
       {
@@ -574,7 +608,31 @@ namespace cub_volmap
 	(void) DatabaseConfig::readTempVolumePath (dbName_, tempPath_);
       }
 
-    if (!DatabaseConfig::findPathInVinf (vinfPath_, kActiveLogVolId, activeLogPath_))
+    bool foundActiveLogEntry = false;
+    for (const auto &e : entries)
+      {
+	if (e.volid == kActiveLogVolId && !e.path.empty ())
+	  {
+	    foundActiveLogEntry = true;
+	    std::string lgRes;
+	    bool usedStored = false;
+	    if (resolveVinfEntryPath (e, lgRes, usedStored))
+	      {
+		activeLogPath_ = lgRes;
+		if (usedStored)
+		  {
+		    activeLogFromStoredPath_ = true;
+		    appendChainNoteUnique ("active log opened from stored path " + lgRes);
+		  }
+	      }
+	    else
+	      {
+		activeLogPath_ = lgRes;
+	      }
+	    break;
+	  }
+      }
+    if (!foundActiveLogEntry)
       {
 	activeLogPath_ = (baseDir_ == "/") ? ("/" + dbName_ + "_lgat") : (baseDir_ + "/" + dbName_ + "_lgat");
       }
@@ -585,7 +643,13 @@ namespace cub_volmap
       {
 	if (e.volid >= 0)
 	  {
-	    layout_ = VolumeLayoutDetector::probeVolume (e.path);
+	    std::string vRes;
+	    bool usedStored = false;
+	    if (!resolveVinfEntryPath (e, vRes, usedStored))
+	      {
+		continue;
+	      }
+	    layout_ = VolumeLayoutDetector::probeVolume (vRes);
 	    if (layout_ != VolumeLayout::Unknown)
 	      {
 		break;
@@ -593,7 +657,7 @@ namespace cub_volmap
 	  }
       }
 
-    logInfo_ = DatabaseConfig::readActiveLogHeader (vinfPath_);
+    logInfo_ = DatabaseConfig::readActiveLogHeaderFromPath (activeLogPath_);
     if (logInfo_.verified || layout_ == VolumeLayout::Unknown)
       {
 	versionMatch_ = VolumeLayoutDetector::resolveVersion (logInfo_.release);
@@ -627,14 +691,28 @@ namespace cub_volmap
       {
 	if (e.volid >= 0)
 	  {
+	    std::string vRes;
+	    bool usedStored = false;
+	    if (!resolveVinfEntryPath (e, vRes, usedStored))
+	      {
+		appendChainNoteUnique ("vol " + std::to_string (e.volid) + " not found beside vinf nor at " + e.path);
+		skipped_.push_back (SkippedVolume{vRes, e.volid, SkipCause::Unreadable,
+						  "volume file not found beside relocated vinf or at stored path",
+						  false, ""});
+		continue;
+	      }
+	    if (usedStored)
+	      {
+		appendChainNoteUnique ("vol " + std::to_string (e.volid) + " opened from stored path " + vRes);
+	      }
 	    OpenError err;
-	    if (!openVolume (e.path, err, false, true, e.volid))
+	    if (!openVolume (vRes, err, false, true, e.volid))
 	      {
 		if (!err.message.empty ())
 		  {
-		    std::fprintf (stderr, "volmap: %s: %s\n", e.path.c_str (), err.message.c_str ());
+		    std::fprintf (stderr, "volmap: %s: %s\n", vRes.c_str (), err.message.c_str ());
 		  }
-		skipped_.push_back (SkippedVolume{e.path, e.volid, err.cause, err.message, false, ""});
+		skipped_.push_back (SkippedVolume{vRes, e.volid, err.cause, err.message, false, ""});
 	      }
 	  }
       }
@@ -974,6 +1052,38 @@ namespace cub_volmap
       }
   }
 
+  bool VolumeRepository::resolveVinfEntryPath (const VinfEntry &e, std::string &resolvedOut,
+						bool &usedStoredFallbackOut) const
+  {
+    usedStoredFallbackOut = false;
+    if (!vinfRelocated_)
+      {
+	resolvedOut = e.path;
+	return true;
+      }
+    const char *base = FormatUtil::basenameOf (e.path.c_str ());
+    std::string cand;
+    if (base != nullptr && base[0] != '\0')
+      {
+	cand = (baseDir_ == "/") ? ("/" + std::string (base)) : (baseDir_ + "/" + base);
+	struct stat st{};
+	if (stat (cand.c_str (), &st) == 0 && S_ISREG (st.st_mode))
+	  {
+	    resolvedOut = cand;
+	    return true;
+	  }
+      }
+    struct stat st{};
+    if (!e.path.empty () && stat (e.path.c_str (), &st) == 0 && S_ISREG (st.st_mode))
+      {
+	resolvedOut = e.path;
+	usedStoredFallbackOut = true;
+	return true;
+      }
+    resolvedOut = cand.empty () ? e.path : cand;
+    return false;
+  }
+
   bool VolumeRepository::rescanLiveVolumes (const VolIdFilter &filter, bool quiet, bool &permInodeChangedOut)
   {
     permInodeChangedOut = false;
@@ -998,15 +1108,29 @@ namespace cub_volmap
 		    eraseNonTempSkip (e.volid);
 		    continue;
 		  }
+		std::string vRes;
+		bool usedStored = false;
+		if (!resolveVinfEntryPath (e, vRes, usedStored))
+		  {
+		    appendChainNoteUnique ("vol " + std::to_string (e.volid) + " not found beside vinf nor at " + e.path);
+		    recordNonTempSkip (SkippedVolume{vRes, e.volid, SkipCause::Unreadable,
+						     "volume file not found beside relocated vinf or at stored path",
+						     false, ""});
+		    continue;
+		  }
+		if (usedStored)
+		  {
+		    appendChainNoteUnique ("vol " + std::to_string (e.volid) + " opened from stored path " + vRes);
+		  }
 		OpenError err;
-		if (openVolume (e.path, err, quiet, true, e.volid))
+		if (openVolume (vRes, err, quiet, true, e.volid))
 		  {
 		    eraseNonTempSkip (e.volid);
 		    changed = true;
 		  }
 		else
 		  {
-		    recordNonTempSkip (SkippedVolume{e.path, e.volid, err.cause, err.message, false, ""});
+		    recordNonTempSkip (SkippedVolume{vRes, e.volid, err.cause, err.message, false, ""});
 		  }
 	      }
 	    skipped_.erase (std::remove_if (skipped_.begin (), skipped_.end (),

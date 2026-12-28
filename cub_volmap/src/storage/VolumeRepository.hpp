@@ -71,6 +71,8 @@ namespace cub_volmap
       int skippedSelectedCount (const VolIdFilter &filter) const noexcept;
 
       const std::string &vinfPath () const noexcept { return vinfPath_; }
+      bool vinfRelocated () const noexcept { return vinfRelocated_; }
+      bool activeLogFromStoredPath () const noexcept { return activeLogFromStoredPath_; }
       const std::string &baseDir () const noexcept { return baseDir_; }
       const std::string &dbName () const noexcept { return dbName_; }
       const std::string &activeLogPath () const noexcept { return activeLogPath_; }
@@ -104,12 +106,16 @@ namespace cub_volmap
       void eraseChainNotesForVol (int volid);
       void appendChainNoteUnique (const std::string &note);
       void walkNoVinfChain (Volume *lastPerm, const VolIdFilter *filter, bool quiet, bool &changedOut);
+      bool resolveVinfEntryPath (const VinfEntry &e, std::string &resolvedOut, bool &usedStoredFallbackOut) const;
 
       FdCache fdCache_;
       std::vector<std::unique_ptr<Volume>> vols_;
       std::vector<SkippedVolume> skipped_;
 
       std::string vinfPath_;
+      std::string vinfStoredDir_;
+      bool vinfRelocated_ = false;
+      bool activeLogFromStoredPath_ = false;
       std::string baseDir_;
       std::string dbName_;
       std::string activeLogPath_;

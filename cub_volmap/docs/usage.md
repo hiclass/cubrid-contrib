@@ -317,8 +317,10 @@ cub_volmap -f -o map.txt cbench         # 페이지 단위 전량 덤프
 cub_top -b --bcb-dump cbench.bcb cbench &               # (터미널 1) 버퍼풀 스냅샷을 매 프레임 갱신
 cub_volmap -i -m -B cbench.bcb cbench                   # (터미널 2) 페이지캐시(-m)+버퍼풀(-B) 층을 한 지도에
 cub_volmap --plain --check -B cbench.bcb cbench         # 볼륨별 buf/unflushed/freed + 스냅샷 정합 소견
-cub_volmap /path/to/olddb_vinf                          # 서버 없는 장비에서 10.x 백업 볼륨 분석
+cub_volmap /path/to/olddb_vinf                          # 서버 없는 장비에서 10.x 백업 볼륨 분석 (이동된 _vinf 는 같은 디렉터리 파일 우선)
 ```
+
+- **이동된 `_vinf` 처리**: 연 `_vinf` 의 디렉터리가 내부 `-5` 항목의 디렉터리와 다르면(다른 장비·디렉터리로 복사된 백업 등) `chain_notes` 에 `vinf relocated: <원래 디렉터리> -> <연 디렉터리>` 를 남기고, 각 볼륨·`_lgat` 를 ① 연 `_vinf` 옆의 같은 이름 파일 우선, ② 없으면 `_vinf` 에 적힌 저장 경로(있을 때만 `chain_notes` 표시; `_lgat` 이 저장 경로에서 열리면 `server.state` 는 `"running_unverified"`), ③ 둘 다 없으면 `skipped_volumes` 에 기록한다. `-o` 덮어쓰기 보호는 복사본과 살아 있는 원본 경로 모두에 적용된다(삭제된 원본 디렉터리는 `-o` 를 막지 않음).
 
 ## 6. 화면이 깨질 때 (Troubleshooting)
 
