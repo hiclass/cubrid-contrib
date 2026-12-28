@@ -235,6 +235,17 @@ namespace
   }
 } // namespace
 
+/* Print "ok" only when the block added no failure. */
+static void okBlock (const char *msg)
+{
+  static int seen = 0;
+  if (gFailures == seen)
+    {
+      std::printf ("  ok   %s\n", msg);
+    }
+  seen = gFailures;
+}
+
 int main ()
 {
   char dirTpl[] = "/tmp/volmap_repro_ni5_XXXXXX";
@@ -291,7 +302,7 @@ int main ()
     CHECK_NI5 (pv1->read ().stab[1] == 0, "ON: short-circuit skipped stab re-read when aged & unchanged");
     CHECK_NI5 (disc.lastRefreshWalked () == 0 && disc.lastRefreshCached () >= 1 && !disc.lastRefreshTrackerWalked (),
 	       "ON: rfWalked=0 rfCached>=1 rfTrackerWalked=0");
-    std::printf ("  ok   ON: aged clean perm vols + unchanged _lgat -> short-circuit HIT\n");
+    okBlock ("ON: aged clean perm vols + unchanged _lgat -> short-circuit HIT");
   }
 
   /* 2. OFF-1: syncVolumeList() and abortScan() clear snapshot -> next refresh must re-read. */
@@ -315,7 +326,7 @@ int main ()
     CHECK_NI5 (disc.refresh (), "OFF-1b: refresh after abortScan");
     CHECK_NI5 (!disc.lastRefreshShortCircuited (), "OFF-1b: short-circuit OFF");
     CHECK_NI5 (vols.findByVolId (1)->read ().stab[1] == 0, "OFF-1b: abortScan cleared short-circuit");
-    std::printf ("  ok   OFF-1: syncVolumeList() and abortScan() disable short-circuit\n");
+    okBlock ("OFF-1: syncVolumeList() and abortScan() disable short-circuit");
   }
 
   /* 3. OFF-2 (Case F): open-time skipped volume -> short-circuit MUST be OFF right after discoverAll/finishScan. */
@@ -343,7 +354,7 @@ int main ()
     CHECK_NI5 (!disc.lastRefreshShortCircuited (), "OFF-2b: short-circuit OFF");
     CHECK_NI5 (vols.findByVolId (1)->read ().stab[1] == 0, "OFF-2b (Case F): finishScan kept short-circuit OFF");
     unlink (bad.c_str ());
-    std::printf ("  ok   OFF-2 (Case F): open-time skipped volume keeps short-circuit OFF\n");
+    okBlock ("OFF-2 (Case F): open-time skipped volume keeps short-circuit OFF");
   }
 
   /* 4. OFF-3: runtime refresh skip / I/O error -> stays OFF until recovered, then re-enables ON. */
@@ -372,7 +383,7 @@ int main ()
     CHECK_NI5 (disc.refresh (), "OFF-3: post-recovery refresh");
     CHECK_NI5 (disc.lastRefreshShortCircuited (), "OFF-3: short-circuit re-enabled");
     CHECK_NI5 (vols.findByVolId (1)->read ().stab[1] == 0, "OFF-3: short-circuit re-enabled after clean recovery");
-    std::printf ("  ok   OFF-3: runtime skip keeps OFF, clean recovery re-enables ON\n");
+    okBlock ("OFF-3: runtime skip keeps OFF, clean recovery re-enables ON");
   }
 
   /* 5. OFF-4: temp-purpose volume present -> stays OFF even with frozen aged mtime. */
@@ -394,7 +405,7 @@ int main ()
     CHECK_NI5 (!disc.lastRefreshShortCircuited (), "OFF-4: short-circuit OFF");
     CHECK_NI5 (vols.findByVolId (1)->read ().stab[1] == 1, "OFF-4: temp purpose disables short-circuit");
     unlink (tv.c_str ());
-    std::printf ("  ok   OFF-4: temp-purpose volume disables short-circuit\n");
+    okBlock ("OFF-4: temp-purpose volume disables short-circuit");
   }
 
   /* 6. OFF-5: _lgat missing or LSA changed -> stays OFF. */
@@ -427,7 +438,7 @@ int main ()
     CHECK_NI5 (disc2.refresh (), "OFF-5b: refresh with changed _lgat LSA");
     CHECK_NI5 (!disc2.lastRefreshShortCircuited (), "OFF-5b: short-circuit OFF after _lgat LSA change");
     CHECK_NI5 (vols2.findByVolId (1)->read ().stab[1] == 1, "OFF-5b: _lgat LSA change breaks short-circuit");
-    std::printf ("  ok   OFF-5: missing or changed _lgat disables short-circuit\n");
+    okBlock ("OFF-5: missing or changed _lgat disables short-circuit");
   }
 
   /* 7. OFF-6: volume extended (nSectTotal / size) or aged mtime bumped -> breaks short-circuit. */
@@ -456,7 +467,7 @@ int main ()
     CHECK_NI5 (disc.refresh (), "OFF-6b: refresh after vol extend");
     CHECK_NI5 (!disc.lastRefreshShortCircuited (), "OFF-6b: short-circuit OFF after size change");
     CHECK_NI5 (vols.findByVolId (1)->read ().stab[1] == 0, "OFF-6b: size change breaks short-circuit");
-    std::printf ("  ok   OFF-6: aged mtime bump and size change break short-circuit\n");
+    okBlock ("OFF-6: aged mtime bump and size change break short-circuit");
   }
 
   /* 8. OFF-7 (racy mtime): sub-sec <50ms, whole-sec <1s, and future mtime -> MUST stay OFF! */
@@ -512,7 +523,7 @@ int main ()
 		 disc.lastRefreshShortCircuited () ? 1 : 0, disc.lastRefreshWalked (), disc.lastRefreshCached ());
     CHECK_NI5 (disc.lastRefreshShortCircuited () && vols.findByVolId (1)->read ().stab[1] == 1,
 	       "OFF-7d: once whole-sec mtime ages past 1s, short-circuit turns ON");
-    std::printf ("  ok   OFF-7: racy mtime (sub-sec <50ms, whole-sec <1s, future) keeps OFF; aged turns ON\n");
+    okBlock ("OFF-7: racy mtime (sub-sec <50ms, whole-sec <1s, future) keeps OFF; aged turns ON");
   }
 
   /* 9. OFF-8: out-of-range / untrusted stab volume -> stays OFF. */
@@ -541,7 +552,7 @@ int main ()
       {
 	CHECK_NI5 (false, "OFF-8: expected 1 opened 9.x volume");
       }
-    std::printf ("  ok   OFF-8: stabOutOfRange volume keeps short-circuit OFF\n");
+    okBlock ("OFF-8: stabOutOfRange volume keeps short-circuit OFF");
   }
 
   if (gFailures > 0)
