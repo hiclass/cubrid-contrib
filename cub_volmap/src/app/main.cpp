@@ -16,8 +16,19 @@
 
 #include "app/VolmapApp.hpp"
 
+#include <cstdio>
+#include <new>
+
 int main (int argc, char **argv)
 {
-  cub_volmap::VolmapApp app;
-  return app.run (argc, argv);
+  try
+    {
+      cub_volmap::VolmapApp app;
+      return app.run (argc, argv);
+    }
+  catch (const std::bad_alloc &)
+    {
+      std::fprintf (stderr, "volmap: out of memory\n");
+      return 1;
+    }
 }
