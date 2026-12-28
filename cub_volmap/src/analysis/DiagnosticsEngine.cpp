@@ -406,6 +406,12 @@ namespace cub_volmap
 		  {
 		    continue;
 		  }
+		/* The claim itself comes from the file header, so its volume must be readable too. */
+		const Volume *hv = vols.findByVolId (fe.vfid.volid);
+		if (hv == nullptr || hv->isUnsupportedVersion () || hv->isUnsupportedStorageFormat ())
+		  {
+		    continue;
+		  }
 		if (unresCount == 0)
 		  {
 		    firstVol = static_cast<int> (u.volid);

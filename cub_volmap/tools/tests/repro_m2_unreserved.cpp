@@ -266,6 +266,46 @@ namespace
     CHECK (rep.findings.empty ());
     std::printf ("  [3] storage_format=5 -> no file_sector_not_reserved finding: OK\n");
   }
+
+  /* Case 4: the claimed sector is on a supported volume, but the claiming file header is on a
+   * volume with an unsupported format -> the claim itself cannot be trusted, no finding. */
+  void caseHeaderVolumeUnsupported (const std::string &dir)
+  {
+    const std::string v0 = dir + "/c4_v0";
+    const std::string v1 = dir + "/c4_v1";
+    const std::string lg = dir + "/c4_lgat";
+    const std::string vinf = dir + "/c4_vinf";
+    for (int fmt : {1, 5})
+      {
+	writeVol (v0, 0, 4, 0x03, /*storageFormat=*/1);
+	writeVol (v1, 1, 4, 0x03, /*storageFormat=*/fmt);
+	writeFakeLgat (lg, "11.5.0");
+	writeFileHeader (v1, 1, 64, FILE_HEAP, {{1, 1, 0x0FULL}, {0, 2, 0x0FULL}}, 50);
+	writeVinf (vinf, {{-5, vinf}, {-2, lg}, {0, v0}, {1, v1}});
+
+	Options opts;
+	opts.dbArg = vinf;
+	opts.check = true;
+	opts.noTracker = true;
+	opts.fullSweep = true;
+	VolumeRepository vols;
+	CHECK (vols.resolveAndOpen (opts));
+	CHECK (vols.count () == 2);
+	CHECK (vols.findByVolId (1)->isUnsupportedStorageFormat () == (fmt == 5));
+	FileRegistry files;
+	FileDiscovery disc (vols, files, true, true);
+	CHECK (disc.discoverAll ());
+	BufferPoolSnapshot bm;
+	RecordInspector insp (vols, files);
+	const auto unres = disc.unreservedSectorsSnapshot ();
+	CHECK (unres.size () == 1);
+	const DiagnosticReport rep = DiagnosticsEngine::evaluate (opts, vols, files, bm, insp, disc.sweepLeft (),
+								  disc.dupSectorClaims (), disc.firstDupVol (),
+								  disc.firstDupSect (), &unres);
+	CHECK (countKind (rep, "file_sector_not_reserved") == (fmt == 5 ? 0 : 1));
+      }
+    std::printf ("  [4] file header on an unsupported-format volume -> no finding: OK\n");
+  }
 } // namespace
 
 int main ()
@@ -277,6 +317,7 @@ int main ()
   caseMultiSectorUnreserved (dir);
   caseSingleSectorStaleOnly (dir);
   caseUnsupportedFormatSkipped (dir);
+  caseHeaderVolumeUnsupported (dir);
   std::string cmd = "rm -rf " + dir;
   CHECK (std::system (cmd.c_str ()) == 0);
   std::printf ("repro_m2_unreserved: PASS\n");
