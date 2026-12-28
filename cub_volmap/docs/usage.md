@@ -312,6 +312,7 @@ cub_volmap --plain --check -B cbench.bcb cbench         # 볼륨별 buf/unflushe
 cub_volmap /path/to/olddb_vinf                          # 서버 없는 장비에서 10.x 백업 볼륨 분석 (이동된 _vinf 는 같은 디렉터리 파일 우선)
 ```
 
+- **결과 저장**: 도구는 어떤 파일도 만들거나 쓰지 않는다. 결과는 표준 출력으로만 나오므로 `> 파일` 로 저장한다(터미널이 아니면 색·제어 문자는 자동으로 빠진다). `sudo cub_volmap ... > 파일` 에서 파일을 여는 것은 `sudo` 가 아니라 호출한 셸이므로 저장은 호출한 계정의 권한으로 일어난다.
 - **이동된 `_vinf` 처리**: 연 `_vinf` 의 디렉터리가 내부 `-5` 항목의 디렉터리와 다르면(다른 장비·디렉터리로 복사된 백업 등) `chain_notes` 에 `vinf relocated: <원래 디렉터리> -> <연 디렉터리>` 를 남기고, 각 볼륨·`_lgat` 를 ① 연 `_vinf` 옆의 같은 이름 파일 우선, ② 없으면 `_vinf` 에 적힌 저장 경로(있을 때만 `chain_notes` 표시; `_lgat` 이 저장 경로에서 열리고 잠겨 있으면 `server.state` 는 `"running_unverified"`, 잠겨 있지 않으면 `"not_running"`), ③ 둘 다 없으면 볼륨은 `skipped_volumes` 에, `_lgat` 는 `chain_notes` 에 `active log not found: <경로>` 로 기록한다(`_lgat` 부재만으로는 종료코드가 바뀌지 않음). 서버 판정(`_lgat` 잠금·`/proc/<pid>/fd` 대조)은 항상 ①②로 고른 `_lgat` 에 대해 하며, 이동된 `_vinf` 에서는 원본 서버의 PID·I/O·유틸리티 상태를 사본에 귀속하지 않는다(`log_lock_pid` 와 `chain_notes`·`state_detail` 로만 알린다).
 
 ## 6. 화면이 깨질 때 (Troubleshooting)
@@ -329,6 +330,7 @@ cub_volmap /path/to/olddb_vinf                          # 서버 없는 장비�
 - **외부 소스 빌드**: `SRC=/path/to/cubrid-src sh tools/build_standalone.sh` (`BUILD` 미지정 시 `$SRC/build_release` 사용, `config.h` 가 없으면 stderr 안내 후 내장 `gen/`·`stub/` 폴백). 내장 기준 커밋과 호환되는 CUBRID 11.5 (`develop`) 소스 전용이며 `11.4` 이하 소스에서는 컴파일되지 않는다.
 - **버전·출처 확인 (`--version`)**: 기본 빌드는 `cub_volmap 0.7 (headers: <해시12자>, CUBRID <버전>, vendored; supported volumes: <최소>-<최대>)`, 외부 소스는 `external SRC` 로 표시한다. 지원 범위는 `src/storage/VolumeLayout.cpp` 의 단일 목록(`kSupportedVersions[]`)에서 산출하며, 내장 기준 헤더는 `CUBRID/cubrid` `develop` 의 특정 커밋(`third_party/cubrid_headers/HEADER_SOURCE.txt`)에 고정돼 있다.
 - **회귀 검사 스크립트 (`tools/`)**:
+  - `tools/check-readonly.sh [db_vinf]` — `src/` 에 쓰기 호출이 없는지, 배치·인터랙티브 실행이 파일을 쓰기로 열지 않는지(`strace`) 검증
   - `tools/check-heap-slots.sh` — `PAGE_HEAP` 슬롯 0·bestspace map dead 제외, 라벨, `[OOS]` 조건 검증
   - `tools/check-version-detect.sh` — `_lgat` 릴리스 검증, 미검증 폴백 차단, v10.0 `BelowMin` 처리 검증
   - `tools/check-proc-monitor.sh` — 유틸리티별 값 옵션 파싱 및 `_lgat` `F_GETLK` 서버 PID 매칭 검증
