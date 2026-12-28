@@ -239,6 +239,17 @@ FINDINGS
 **지원 범위 밖 버전 (10.0 이하·11.5 초과·중간 미등록 버전)**: 볼륨이나 `_lgat` 에서 버전을 판별할 수 있으면 거부하지 않고 지원 목록(`src/storage/VolumeLayout.cpp` 의 `kSupportedVersions[]`)에서 가장 가까운 스펙으로 열어 보여 준다:
 - 최소 지원 버전보다 낮으면(`9.x`·`10.0` 등): 가장 낮은 스펙(`10.1`) 적용 (16B 헤더 9.x 단독 파일도 오프셋 16 매직으로 자동 식별; 헤더 레이아웃이 다르므로 `purpose`·`stab`·`sys_lastpage` 를 신뢰하지 않고 `purpose: "unknown"`·`stab_trusted: false` 로 표시)
 - 최대 지원 버전보다 높으면(`12.0` 등): 가장 높은 스펙(`11.5`) 적용
+
+**저장 형식(`storage_format`) 지원 범위 (`11.5` 는 개발 중이라 형식이 더 바뀔 수 있음)**:
+
+| `storage_format` | 도입 시점 / 대상 | 지원 상태 | 비고 |
+|---|---|---|---|
+| `0` | `10.1`~`11.4` 및 초기 `11.5` | 지원 | OOS/내부 LOB 없음 |
+| `1` | `11.5` (CBRD-26357) | 지원(실DB `lbvdb`, `oos1db`) | `FILE_OOS`(13), `OOS_RECORD_HEADER_V1`(32B) |
+| `2` | `11.5` (CBRD-27761) | 지원(합성+형식4 맵 실측) | `HEAP_BSMAP` bestspace map 페이지, OOS 헤더 V1 |
+| `3` | `11.5` (CBRD-26780/26929) | 지원(합성 검증) | `FILE_INTERNAL_LOB`(14), `OOS_RECORD_HEADER`(40B, `INT64 total_data_length`) |
+| `4` | `11.5` (CBRD-26890, develop `2c4acd1ba214`) | 지원(실DB `fmt4db`) | 내부 LOB LZ4 unit 헤더(8B, big-endian) |
+| `>= 5` | 미지원 신규 형식 | best-effort(종료코드 `3`) | 가장 가까운 형식(`4`)으로 표시, `notes[]` 에 `storage_format_unsupported`, 해당 볼륨의 `--check` 소견 생략 |
 - 사이 버전인데 목록에 없으면: 그보다 작거나 같은 스펙 중 가장 높은 스펙 적용
 - 어느 경우든 stderr·배치 머리(`warning:`)·`-i` 고정 상단 헤더·드릴다운 info 박스·JSON `notes[]` (`unsupported_volume_version`)에 `unsupported volume version <판별버전> - shown using <스펙> layout, values may be wrong` 문구를 항상 표시한다(`CORRUPT` 손상 표기와 구분, `findings[]` 비포함, 선택된 볼륨에 해당할 때 종료코드 `3`). 헤더의 섹터/테이블 값이 파일 크기를 벗어나면 해당 값을 쓰지 않고 지도·미리보기는 `?` 로, 배치·TUI 요약의 예약·유휴·미상 통계는 `unknown` / `unknown n/a`(JSON 은 `"stab_trusted": false` 와 함께 `sectors_reserved`/`unknown_sectors`/`idle_pages`/`idle_pct`/`fragmentation_pct` 를 `null`)으로 표시하며 계속 동작한다. 버전을 전혀 알 수 없는 경우만 `unknown`/`unrecognized` 로 둔다.
 
