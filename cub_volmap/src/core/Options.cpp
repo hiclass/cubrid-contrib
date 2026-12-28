@@ -174,6 +174,11 @@ namespace cub_volmap
 #define VOLMAP_VERSION "0.7"
 #endif
 
+  const char *OptionParser::toolVersion ()
+  {
+    return VOLMAP_VERSION;
+  }
+
   void OptionParser::printUsage (const char *argv0)
   {
     const char *prog = (argv0 != nullptr && argv0[0] != '\0') ? argv0 : "cub_volmap";

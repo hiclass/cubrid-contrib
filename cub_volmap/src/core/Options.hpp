@@ -90,6 +90,7 @@ namespace cub_volmap
       static ParseStatus parse (int argc, char **argv, Options &out);
       static void printUsage (const char *argv0);
       static void printVersion ();
+      static const char *toolVersion ();
   };
 } // namespace cub_volmap
 

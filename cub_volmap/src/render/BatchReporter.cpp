@@ -38,16 +38,15 @@ namespace cub_volmap
     const auto &lg = vols_.logInfo ();
     if (lg.shutdownState == 1)
       {
-	std::fprintf (fp, "  log: release %s, shut down cleanly\n", lg.release.c_str ());
+	return;			/* said on the server line */
       }
-    else if (lg.shutdownState == 0)
+    if (lg.shutdownState == 0)
       {
-	/* An open log is normal while a server runs; the server line says so. */
-	const char *why = proc_.snapshot ().serverPid > 0 ? ""
-			  : (std::strcmp (proc_.serverStateName (), "unknown") == 0)
-			    ? ", not shut down cleanly (or a server is still running)"
-			    : ", not shut down cleanly (restart recovery needed)";
-	std::fprintf (fp, "  log: release %s%s\n", lg.release.c_str (), why);
+	/* An open log is normal while a server runs, and the server line covers a stopped one. */
+	if (std::strcmp (proc_.serverStateName (), "unknown") == 0)
+	  {
+	    std::fprintf (fp, "  log: not shut down cleanly (or a server is still running)\n");
+	  }
       }
     else if (vols_.vinfPath ().empty () && !lg.found)
       {
@@ -63,7 +62,8 @@ namespace cub_volmap
   void BatchReporter::printEnvironment (FILE *fp) const
   {
     const std::string st = proc_.serverStateDescription (vols_.logInfo ().shutdownState);
-    std::fprintf (fp, "  server: %s\n", st.c_str ());
+    const bool cleanStop = vols_.logInfo ().shutdownState == 1 && proc_.snapshot ().serverPid <= 0;
+    std::fprintf (fp, "  server: %s%s\n", st.c_str (), cleanStop ? ", log shut down cleanly" : "");
     const auto &ps = proc_.snapshot ();
     if (!ps.util.empty ())
       {
@@ -241,11 +241,45 @@ namespace cub_volmap
 	fmtInfo = ", storage format " + std::to_string (static_cast<int> (vols_.at (0).storageFormat ()));
       }
 
-    std::fprintf (fp, "\n%sCUBRID VOLUME MAP%s  db %s  %s\n\n  volumes %d, files %d, total %s%s\n",
-		  opts_.plain ? "" : ansi::kBold, opts_.plain ? "" : ansi::kReset,
-		  opts_.dbName.empty () ? "?" : opts_.dbName.c_str (), ts,
+    const std::string &rel = vols_.logInfo ().release;
+    std::fprintf (fp, "\n%sCUBRID VOLUME MAP%s  cub_volmap %s\n\n  run: %s\n",
+		  opts_.plain ? "" : ansi::kBold, opts_.plain ? "" : ansi::kReset, OptionParser::toolVersion (), ts);
+    std::fprintf (fp, "  instance: %s, release %s, volumes %d, files %d, total %s%s\n",
+		  opts_.dbName.empty () ? "?" : opts_.dbName.c_str (), rel.empty () ? "unknown" : rel.c_str (),
 		  vols_.count (), files_.activeCount (), FormatUtil::humanBytes (totalBytes).c_str (), fmtInfo.c_str ());
-
+    if (untrustedStabVols > 0 && untrustedStabVols == vols_.count ())
+      {
+	int64_t allVolAlloc = 0;
+	for (int vi = 0; vi < vols_.count (); vi++)
+	  {
+	    const Volume &v = vols_.at (vi);
+	    const auto &vr = v.read ();
+	    for (DKNSECTS s = 0; s < v.nSectTotal (); s++)
+	      {
+		allVolAlloc += vr.alloc[static_cast<size_t> (s)];
+	      }
+	  }
+	std::fprintf (fp, "            pages unknown reserved / %lld allocated  (sector table untrusted on all %d volume(s))\n",
+		      static_cast<long long> (allVolAlloc), untrustedStabVols);
+      }
+    else if (totalReservedPages > 0)
+      {
+	const int64_t idlep = (totalReservedPages - totalAllocPages > 0) ? (totalReservedPages - totalAllocPages) : 0;
+	const int psz = (vols_.count () > 0) ? vols_.at (0).ioPageSize () : 16384;
+	const double ip = 100.0 * static_cast<double> (idlep) / static_cast<double> (totalReservedPages);
+	char exclNote[80] = "";
+	if (untrustedStabVols > 0)
+	  {
+	    std::snprintf (exclNote, sizeof (exclNote), "  [excludes %d volume(s) with untrusted sector table]",
+			   untrustedStabVols);
+	  }
+	std::fprintf (fp, "            pages %lld reserved / %lld allocated  (idle %s = %.2f%%)%s\n",
+		      static_cast<long long> (totalReservedPages), static_cast<long long> (totalAllocPages),
+		      FormatUtil::humanBytes (idlep * psz).c_str (), ip,
+		      exclNote);
+      }
+    io_.finishBatchWindow (proc_.snapshot ().serverPid);
+    printEnvironment (fp);
     printShutdown (fp);
     if (vols_.hasUnsupportedSelected (opts_.volFilter))
       {
@@ -270,41 +304,7 @@ namespace cub_volmap
       {
 	std::fprintf (fp, "  %s\n", cn.c_str ());
       }
-    io_.finishBatchWindow (proc_.snapshot ().serverPid);
-    printEnvironment (fp);
     printDiscovery (fp);
-
-    if (untrustedStabVols > 0 && untrustedStabVols == vols_.count ())
-      {
-	int64_t allVolAlloc = 0;
-	for (int vi = 0; vi < vols_.count (); vi++)
-	  {
-	    const Volume &v = vols_.at (vi);
-	    const auto &vr = v.read ();
-	    for (DKNSECTS s = 0; s < v.nSectTotal (); s++)
-	      {
-		allVolAlloc += vr.alloc[static_cast<size_t> (s)];
-	      }
-	  }
-	std::fprintf (fp, "  pages unknown reserved / %lld allocated  (sector table untrusted on all %d volume(s))\n",
-		      static_cast<long long> (allVolAlloc), untrustedStabVols);
-      }
-    else if (totalReservedPages > 0)
-      {
-	const int64_t idlep = (totalReservedPages - totalAllocPages > 0) ? (totalReservedPages - totalAllocPages) : 0;
-	const int psz = (vols_.count () > 0) ? vols_.at (0).ioPageSize () : 16384;
-	const double ip = 100.0 * static_cast<double> (idlep) / static_cast<double> (totalReservedPages);
-	char exclNote[80] = "";
-	if (untrustedStabVols > 0)
-	  {
-	    std::snprintf (exclNote, sizeof (exclNote), "  [excludes %d volume(s) with untrusted sector table]",
-			   untrustedStabVols);
-	  }
-	std::fprintf (fp, "  pages %lld reserved / %lld allocated  (idle %s = %.2f%%)%s\n",
-		      static_cast<long long> (totalReservedPages), static_cast<long long> (totalAllocPages),
-		      FormatUtil::humanBytes (idlep * psz).c_str (), ip,
-		      exclNote);
-      }
     std::fprintf (fp, "\n");
 
     bool hasTemp = false;
