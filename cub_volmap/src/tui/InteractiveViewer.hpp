@@ -142,6 +142,7 @@ namespace cub_volmap
       static const std::array<KeyHandler, 256> &keyTable () noexcept;
       void stepVolume (int delta);
       bool keyQuit (const KeyContext &ctx);
+      bool keyCtrlD (const KeyContext &ctx);
       bool keyNextVolume (const KeyContext &ctx);
       bool keyPrevVolume (const KeyContext &ctx);
       bool keyEscape (const KeyContext &ctx);
@@ -258,6 +259,7 @@ namespace cub_volmap
       long l0AnchorPg_ = -1;
 
       std::string status2_;
+      bool ctrlDArmed_ = false;
       std::string ovLive_;
       std::string ovPin_;
       std::string ovHeap_;

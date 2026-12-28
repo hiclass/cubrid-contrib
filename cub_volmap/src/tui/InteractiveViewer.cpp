@@ -1835,6 +1835,19 @@ namespace cub_volmap
     return false;
   }
 
+  /* Ctrl-D twice in a row quits; any other key in between disarms it. */
+  bool
+  InteractiveViewer::keyCtrlD (const KeyContext &)
+  {
+    if (ctrlDArmed_)
+      {
+	return false;
+      }
+    ctrlDArmed_ = true;
+    status2_ = loc ("press Ctrl-D again to quit", "\xec\xa2\x85\xeb\xa3\x8c\xed\x95\x98\xeb\xa0\xa4\xeb\xa9\xb4 Ctrl-D \xeb\xa5\xbc \xed\x95\x9c \xeb\xb2\x88 \xeb\x8d\x94");
+    return true;
+  }
+
   bool
   InteractiveViewer::keyNextVolume (const KeyContext &)
   {
@@ -2464,6 +2477,7 @@ namespace cub_volmap
       auto bind = [&] (unsigned char k, KeyHandler fn) { t[k] = fn; };
       auto bindPair = [&] (unsigned char a, unsigned char b, KeyHandler fn) { t[a] = fn; t[b] = fn; };
       bindPair ('q', 'Q', &InteractiveViewer::keyQuit);
+      bind (0x04, &InteractiveViewer::keyCtrlD);
       bindPair ('>', '.', &InteractiveViewer::keyNextVolume);
       bindPair ('<', ',', &InteractiveViewer::keyPrevVolume);
       bind (0x1b, &InteractiveViewer::keyEscape);
@@ -2497,6 +2511,11 @@ namespace cub_volmap
     if (vols_.count () <= 0)
       {
 	return false;
+      }
+    if (ctrlDArmed_ && ch != 0x04)
+      {
+	ctrlDArmed_ = false;
+	status2_.clear ();
       }
     const KeyHandler fn = keyTable ()[ch];
     if (fn == nullptr)
