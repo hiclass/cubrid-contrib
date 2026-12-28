@@ -215,13 +215,15 @@ FINDINGS
 | fragmented_object | 위 영구 볼륨에서 가장 끼어 있는 객체 2개: 섹터 수·익스텐트 수·끼어든 상대 객체·경계 수 |
 | bufmap_snapshot_mismatch | `--bufmap` 스냅샷의 버퍼 페이지가 64장 이상이고 그중 90% 를 넘는 수가 이 영구 볼륨에 미할당 — 오래됐거나 다른 DB 의 스냅샷(임시 목적 볼륨과 `sweep_skipped` 로 미프로브된 미상 섹터가 남은 볼륨은 제외). 그 미만의 미할당분은 정상(해제 페이지가 BCB 에 남음)이라 볼륨 헤더 `freed N` 으로만 표기 |
 
-소견과 별도로 **note** 가 있다(텍스트 `note:` 줄, JSON `notes[]`). `tde_encrypted_pages`·`sweep_skipped`·`deep_page_id_mismatch`·`deep_sector_read_failed` 는 안내라 종료 코드에 들어가지 않으며, `unsupported_volume_version` 은 범위 밖 버전으로 열었을 때 불완전/근접 스펙 표시로 종료 코드 `3` 을 낸다.
+소견과 별도로 **note** 가 있다(텍스트 `note:` 줄, JSON `notes[]`). `tde_encrypted_pages`·`sweep_skipped`·`deep_page_id_mismatch`·`deep_sector_read_failed` 는 안내라 종료 코드에 들어가지 않으며, `unsupported_volume_version` 과 `storage_format_unsupported` 는 지원 범위 밖의 볼륨을 가까운 스펙으로 표시한 것이라 종료 코드 `3` 을 낸다.
 
 | note | 뜻 |
 |---|---|
 | tde_encrypted_pages | TDE 암호 페이지 존재(표본 수) — 키 없이 내용 해석 불가 |
 | sweep_skipped | 소유자 미상 섹터가 256개를 넘어 pass-1 스윕을 생략함 — `--full-sweep` 재실행 안내 (종료 코드 비반영) |
 | unsupported_volume_version | `-V` 로 선택된 볼륨 중 지원 범위 밖 버전을 근접 스펙으로 연 경우(`detected_version`·`applied_spec`·`message` 기록, 종료코드 `3`) |
+| storage_format_unsupported | 저장 형식이 `VOLMAP_MAX_STORAGE_FORMAT` 보다 큰 볼륨을 가장 가까운 형식으로 표시함(`storage_format`·`read_as` 기록, 종료코드 `3`) |
+| storage_format_mixed | 선택된 볼륨들의 `storage_format` 값이 서로 다름 (종료 코드 비반영) |
 | deep_page_id_mismatch | `--deep` 이 헤더의 (volid, pageid) 가 위치와 다른 할당 페이지를 건너뛴 수(`volid`·`pages`). deep 요약줄 `skipped: id mismatch N pages` 와 같은 값. 실행 중 DB 에서는 아직 디스크에 쓰이지 않은 새 페이지가 이렇게 보일 수 있어 소견이 아니라 note (종료 코드 비반영) |
 | deep_sector_read_failed | `--deep` 이 읽기 실패(짧은 read)로 건너뛴 섹터 수(`volid`·`sectors`). deep 요약줄 `read failed N sectors` 와 같은 값 (종료 코드 비반영) |
 
@@ -271,15 +273,15 @@ JSON 최상위에는 정수 필드 `"schema_version": 1` 이 포함된다.
 | `server` | object | `{state, state_detail, pid, registered, up_sec, log_lock_pid}` (`state` 는 아래 고정 열거값 5종, `state_detail` 은 부가 설명 문자열 또는 `null`). `registered` 는 boolean 또는 `null`: `true` = 등록 소켓 확인, `false` = 서버는 있으나 소켓 없음, `null` = `pid` 가 0(서버 미발견 — 정지된 DB 와 그 사본 모두 해당)이거나 등록 여부를 볼 수 없음 |
 | `maintenance` | object\|null | 실행 중인 유틸리티 `{utility, pid, elapsed_sec}` 또는 `null` |
 | `disk` | object\|null | `{device, busy_pct, mb_s, server_mb_s}` (블록 장치 미확인·`/proc/<pid>/io` 가독 시 `device`/`busy_pct`/`mb_s` 는 `null`, `server_mb_s` 만 수치) 또는 `null` |
-| `chain_notes` | array | vinf 없이 볼륨 파일 직접 열기 시 헤더 체인 안내(`basename fallback`·`chain broken`·`single volume`) 문자열 배열 (`chain broken`·`single volume` 은 `skipped_volumes` 에도 함께 기록) |
+| `chain_notes` | array | 이동된 `_vinf` 를 열어 사본을 읽었을 때의 경로 안내(`vinf relocated` 등)와, vinf 없이 볼륨 파일 직접 열기 시 헤더 체인 안내(`basename fallback`·`chain broken`·`single volume`) 문자열 배열 (`chain broken`·`single volume` 은 `skipped_volumes` 에도 함께 기록) |
 | `bufmap` | object (선택) | `--bufmap` 시 `{snapshot_epoch, num_buffers, resident, unflushed_pages, log_append_lsa, log_flushed_lsa, log_eof_lsa, oldest_dirty_lsa}` (`unflushed_pages` 는 `DIRTY \| FLUSHING` 합산) |
 | `volumes` | array | 볼륨별 통계 (`volid`, `path`, `purpose`=`permanent`\|`temporary`\|`unknown`, `iopagesize`, `storage_format`, `stab_trusted`, `sectors_total`, `sectors_reserved`, `pages_allocated`, `owner_switches`, `unknown_sectors`, `unverified_owner_sectors`, `tde_pages_probed`, `idle_pages`, `idle_pct`, `fragmentation_pct`, `media_rotational`, `buffered_pages`, `unflushed_pages`, `flushing_pages`, `buffered_freed_pages`; `stab_trusted` 가 `false` 면 `sectors_reserved`·`unknown_sectors`·`idle_pages`·`idle_pct`·`fragmentation_pct` 는 `null`, `unverified_owner_sectors` 는 헤더 볼륨이 스킵된 기존 파일에서 저우선순위 폴백으로만 소유가 추정된 섹터 수(정상 실행 시 `0`), `<= 10.0` 등 헤더 호환 불가 시 `purpose`=`"unknown"`) |
 | `files` | array | 파일별 통계 (`vfid`, `type`, `class`, `index`, `pages_total`, `pages_user`, `pages_free`, `pages_ftab`, `sectors`, `alloc_pages`, `tracked`: `true`\|`"deleted"`\|`false`\|`null`) |
 | `by_kind` | object | 파일 종류별 집계 (`data`, `index`, `catalog`, `system`, `temp`) |
-| `compaction_priority` | array | 영구 볼륨 대상 단편화·정비 우선순위 후보 목록 (임시 볼륨 제외) |
+| `compaction_priority` | array | 영구 볼륨 대상 단편화·정비 우선순위 후보 목록 (임시 볼륨 제외). 항목별 `sectors`, `extents`(이어진 구간 수), `extents_per_1k_sectors`, `ideal_sequential_reads`, `actual_extent_starts`, `interleaved_with`(가장 많이 끼어 있는 객체), `boundaries`(그 객체와의 경계 수) |
 | `skipped_volumes` | array | 열지 못한 볼륨 목록 (`listed_volid`, `path`, `damaged`, `cause`, `reason`; vinf 없는 체인 끊김·볼륨 0 누락 포함. cubrid.conf 의 temp_volume_path 디렉터리를 열 수 없으면 `listed_volid: -1`, `path` = 그 디렉터리인 항목 1개) |
 | `findings` | array | 진단 소견 객체 배열 (`finding` 키로 구분) |
-| `notes` | array | 정보성·범위 참고 항목 배열 (`note` 키로 구분, 예: `tde_encrypted_pages`, `sweep_skipped`, `unsupported_volume_version` — `unsupported_volume_version` 만 종료코드 `3`) |
+| `notes` | array | 정보성·범위 참고 항목 배열 (`note` 키로 구분, 예: `tde_encrypted_pages`, `sweep_skipped`, `unsupported_volume_version`, `storage_format_unsupported` — 뒤의 두 가지만 종료코드 `3`) |
 
 ### `server.state` 열거값 (`schema_version = 1`)
 
@@ -291,8 +293,7 @@ JSON 최상위에는 정수 필드 `"schema_version": 1` 이 포함된다.
 | `"not_running"` | 해당 DB 의 `cub_server` 프로세스가 없음 (`_lgat` 미잠금·`/proc/<pid>/fd` 미일치 포함). 이동된 `_vinf` 옆에 `_lgat` 가 있는 사본은 원본 서버가 떠 있어도 사본의 `_lgat` 로 판정하므로 여기에 든다 | 정상 종료 시 `null`, 비정상 종료(`is_shutdown == 0`) 시 `"not shut down cleanly: restart recovery has not run (or runs elsewhere)"` |
 | `"unknown"` | `/proc` 을 읽을 수 없거나, 비-root 환경에서 `hidepid=1`/`2`·권한 제한으로 후보를 확인할 수 없거나, 미잠금 `_lgat` 에 대해 `/proc/<pid>/fd` 권한이 거부됨 | `"/proc not readable"` 또는 `"/proc hidepid or permission restricted"` |
 
-- **stdout 은 JSON 문서만 담는다.** 볼륨 열기 실패·레이아웃 판별 경고·`-B` 로드 실패·`--deep` 스킵 안내 같은 진단 메시지는 stderr 로만 나간다
-  (`-o` 파일도 같다). 라이브 서버에서 spill 볼륨이 스캔 도중 사라져도 문서는 깨지지 않는다.
+- **stdout 은 JSON 문서만 담는다.** 볼륨 열기 실패·레이아웃 판별 경고·`-B` 로드 실패·`--deep` 스킵 안내 같은 진단 메시지는 stderr 로만 나간다. 라이브 서버에서 spill 볼륨이 스캔 도중 사라져도 문서는 깨지지 않는다.
 - **`-V` 는 `volumes[]`, `compaction_priority[]`, `skipped_volumes[]`, 볼륨별·파일별 `findings[]`, `unsupported_volume_version` (`notes[]`/경고/종료코드 3) 를 함께 거른다**(`files[]`, `by_kind`, 그리고 DB 전체 범위 밖 여부에 따른 전역 탐색 소견 `duplicate_sector_owner`·`file_limit_exceeded`·`stale_file_entry` 건너뜀 여부는 DB 전체 기준). 지정한 volid 가 DB 에 존재하지 않으면 오류를 출력하고 종료코드 1 로 종료한다.
 - 클래스·인덱스 이름 등은 JSON 문자열로 이스케이프된다(따옴표·백슬래시·제어문자·`0x7F` 및 비유효 UTF-8 바이트는 `\u00XX` 로 변환, 유효 UTF-8 은 유지). 텍스트 리포트는 원래 이름 그대로다.
 

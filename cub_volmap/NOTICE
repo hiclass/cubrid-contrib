@@ -20,13 +20,14 @@ limitations under the License.
 
 1. src/ondisk/storage_ondisk_layout.hpp 는 CUBRID 엔진 소스(src/storage/disk_manager.c,
    src/storage/file_manager.h, src/storage/file_manager.c, src/storage/slotted_page.h,
-   src/storage/oos_file.hpp)의 온디스크 구조체 정의를 모은 사본입니다.
+   src/storage/oos_file.hpp, src/storage/heap_file.c, src/storage/internal_lob_unit.hpp)의
+   온디스크 구조체 정의를 모은 사본입니다.
    엔진 코드의 사본이므로 원본 저작권 표기(Copyright 2008 Search Solution Corporation,
    Copyright 2016 CUBRID Corporation, Apache-2.0)를 그대로 유지합니다.
 
    사본이므로 엔진에서 구조체가 바뀌어도 컴파일 단계에서 드러나지 않습니다.
-   기준 커밋 변경 시 tools/update-headers.sh --check 및 README.md 절차로
-   원본 파일 변경 여부를 확인합니다.
+   기준 커밋 변경 시 tools/update-headers.sh --check 및 README.md 절차로 정의가 바뀌었는지
+   확인합니다. 사본으로 가진 정의의 전체 목록은 tools/mirrored-defs.txt 에 있습니다.
 
 2. third_party/cubrid_headers/ 구성 (기준 커밋은 HEADER_SOURCE.txt 참고):
    - include/, src/: CUBRID/cubrid 에서 가져온 Apache-2.0 공식 헤더 16개 원본
