@@ -3279,7 +3279,7 @@ namespace cub_volmap
 	  }
 
 	std::string bar;
-	if (!ovLive_.empty () && !status2_.empty () && !panelOn_)
+	if (!ovLive_.empty () && !status2_.empty ())
 	  {
 	    std::string live = ovLive_;
 	    for (char &ch : live)
