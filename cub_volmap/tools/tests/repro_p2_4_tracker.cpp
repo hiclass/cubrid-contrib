@@ -281,6 +281,50 @@ namespace
     CHECK (!disc.refresh (&ioErr, &stop));
     std::printf ("PASS case (c): walkTracker aborts promptly when stopFlag is set\n");
   }
+  /* A dropped file leaves its header page on disk; a new file can be tracked before its sector is reserved. */
+  void caseTrackedOrGone (const std::string &dir)
+  {
+    const std::string v0 = dir + "/gone_v0";
+    const std::string vinf = dir + "/gone_vinf";
+    writeVol (v0, 0, 6, 0x1F, 64);
+    writeFileHeader (v0, 0, 64, FILE_HEAP, 100, {{0, 1, 0x03ULL}}, 10);
+    writeBootHeapPage (v0, 0, 65, {128, 0});
+    writeFileHeader (v0, 0, 128, FILE_TRACKER, 101, {{0, 2, 0x03ULL}}, 11, {129, 0});
+    writeFileHeader (v0, 0, 192, FILE_HEAP, 102, {{0, 3, 0x0FULL}}, 12);
+    writeFileHeader (v0, 0, 256, FILE_HEAP, 103, {{0, 4, 0x0FULL}}, 13);
+    writeTrackerPage (v0, 0, 129, {{64, 0, FILE_HEAP, 0, {0}}, {192, 0, FILE_HEAP, 0, {0}}, {256, 0, FILE_HEAP, 0, {0}}},
+		      50, 0, -1);
+    writeVinf (vinf, v0);
+    Options opts;
+    opts.dbArg = vinf;
+    VolumeRepository vols;
+    FileRegistry files;
+    FileDiscovery disc (vols, files, false, false);
+    CHECK (vols.resolveAndOpen (opts) && disc.discoverAll () && disc.trackerState () == 1);
+    CHECK (disc.refresh () && files.find (0, 256) >= 0);
+
+    /* file 256 dropped, its sector 4 now belongs to file 192 */
+    writeTrackerPage (v0, 0, 129, {{64, 0, FILE_HEAP, 0, {0}}, {192, 0, FILE_HEAP, 0, {0}}}, 51, 0, -1);
+    writeFileHeader (v0, 0, 192, FILE_HEAP, 102, {{0, 3, 0x0FULL}, {0, 4, 0x01ULL}}, 14);
+    CHECK (disc.refresh () && disc.refresh ());
+    CHECK (files.find (0, 256) < 0);
+    std::printf ("PASS case (d): a dropped file goes away although its header page is still on disk\n");
+
+    /* new file in sector 5: header and tracker are on disk, the sector table is not */
+    writeFileHeader (v0, 0, 320, FILE_HEAP, 104, {{0, 5, 0x0FULL}}, 15);
+    writeTrackerPage (v0, 0, 129, {{64, 0, FILE_HEAP, 0, {0}}, {192, 0, FILE_HEAP, 0, {0}}, {320, 0, FILE_HEAP, 0, {0}}},
+		      52, 0, -1);
+    CHECK (disc.refresh () && disc.refresh ());
+    CHECK (files.find (0, 320) >= 0 && files[files.find (0, 320)].tracked == 1);
+    const int fd = ::open (v0.c_str (), O_RDWR);
+    const uint64_t mask = 0x3F;
+    CHECK (::pwrite (fd, &mask, sizeof (mask), kPgSz + userAreaOffset ()) == static_cast<ssize_t> (sizeof (mask)));
+    ::close (fd);
+    CHECK (disc.refresh ());
+    const int idx = files.find (0, 320);
+    CHECK (idx >= 0 && files[idx].tracked == 1 && vols.at (0).read ().owner[5] == idx);
+    std::printf ("PASS case (e): a tracked file stays listed until its sector is reserved\n");
+  }
 } // namespace
 
 int main ()
@@ -290,6 +334,7 @@ int main ()
   CHECK (d != nullptr);
   const std::string dir (d);
   caseTdeTracker (dir);
+  caseTrackedOrGone (dir);
   caseUserSizeClamp (dir, "clamp_overflow", INT16_MAX);
   const int prv = userAreaOffset ();
   const int alignedHdr = static_cast<int> (DB_ALIGN (sizeof (FILE_EXTENSIBLE_DATA), MAX_ALIGNMENT));

@@ -1818,6 +1818,11 @@ namespace cub_volmap
       files_.writeInvalidate (fi);
     };
 
+    /* Same rule as a fresh open: a file is listed when the tracker has it or it owns a sector. */
+    auto isGone = [&] (const FileEntry &f) {
+      return f.sectorsSeen == 0 && f.nSectorTotal > 0 && !(trackerState () == 1 && f.tracked != 0);
+    };
+
     auto reapplySects = [&] (FileEntry &f, int fi, bool invalidateIfEmpty, bool onlySkippedVols = false) {
       f.allocPages = 0;
       f.sectorsSeen = 0;
@@ -1880,7 +1885,7 @@ namespace cub_volmap
 	{
 	  f.hdrLsa = 0;
 	}
-      if (invalidateIfEmpty && f.sectorsSeen == 0 && f.nSectorTotal > 0)
+      if (invalidateIfEmpty && isGone (f))
 	{
 	  invalidateFile (fi);
 	}
@@ -1911,7 +1916,8 @@ namespace cub_volmap
 	    continue;
 	  }
 	const DKNSECTS hdrSect = f.vfid.fileid / kSectNPages;
-	if (hdrSect >= 0 && hdrSect < vol->writeNSectTotal () && !vol->write ().stab[static_cast<size_t> (hdrSect)])
+	if (hdrSect >= 0 && hdrSect < vol->writeNSectTotal () && !vol->write ().stab[static_cast<size_t> (hdrSect)]
+	    && !(trackerState () == 1 && f.tracked != 0))
 	  {
 	    invalidateFile (fi);
 	    continue;
@@ -2010,6 +2016,10 @@ namespace cub_volmap
 	/* Only cache the sector list if BOTH tables walked to completion. */
 	f.hdrLsa = complete ? LsaUtil::headerLsaForCache (iopage.data ()) : 0;
 	rfWalked_++;
+	if (!anySkipped && isGone (f))
+	  {
+	    invalidateFile (fi);
+	  }
       }
 
     if (anyCleared)
