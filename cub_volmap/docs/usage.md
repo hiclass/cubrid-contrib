@@ -171,7 +171,7 @@ SGR 마우스 릴리스(`'m'`) 이벤트는 재그리기를 건너뛰며, OVF �
 | 카탈로그 슬롯 표시 | `PAGE_CATALOG` 페이지의 슬롯은 OID 뒤에 **어느 클래스의 무엇인지** 붙는다. 슬롯 0 = `catalog page header  dir records N, overflow page v|p`, 그 외 = `repr directory of <클래스>  (N entries)` / `class info of <클래스>  pages N, objects N` / `disk representation #R of <클래스>  (n fixed, m variable attrs)`. 루트 클래스 힙의 클래스 레코드에서 `rep_dir` OID 를 따라가 카탈로그 디렉터리 → 항목(`CATALOG_REPR_ITEM`) 순으로 대응표를 만들며(서버 불필요, 첫 조회 때 1회), 디렉터리에 없는 표현 레코드는 속성의 클래스 OID 로 역추적한다. 그래도 못 찾으면 `catalog record  (owner class unknown)` 로 그대로 둔다 |
 | `[` `]` | (드릴다운 오버레이가 열린 상태에서) 패널에 표시할 페이지를 커서 섹터의 할당 페이지 사이에서 순회 |
 | `f` | **파일 뷰** — 볼륨의 파일 목록 오버레이(이름·섹터 수). 위/아래로 고르면 **그 파일/객체 소유 셀은 종류별 배경색(힙 남색·인덱스 진초록·오버플로 어두운 주황)으로 마킹, 나머지는 회색**(volume→file→sector 역방향 탐색). 열 때 선택 중인 것의 파일이 자동 선택되고(지도=커서 셀, **드릴다운 중=앵커 페이지의 파일**) 지도 커서 이동을 따라간다. 목록 행은 표준 종류 배지(` H ` / ` I ` / ` ∞ ` / ` ǒ ` 색 칩)로 구분. space/enter=첫 섹터로 커서 점프, f/esc=닫기. 하단바에 파일 상세(VFID·유형·섹터/페이지 통계) |
-| `r` | 즉시 새로고침 (직전 정상·임시 볼륨 부재 상태에서 `_lgat` `append_lsa`/`chkpt_lsa`/`mvcc_next_id` 와 모든 볼륨 `(size, mtime)` 이 동일하면 파일별 `pread` 0회 전역 단락; 변경 시 섹터 테이블과 파일·트래커 페이지의 LSA 만 보고 바뀐 것만 다시 읽는 증분 방식. 초기 기동 시 `FILE_TRACKER` 읽기에 실패해 `trackerState == -1` 이었으면 함께 재시도하며, 일부 볼륨의 섹터 테이블 읽기 I/O 오류 시 실패한 볼륨의 직전 상태만 보존한 채 정상 볼륨은 커밋하고(같은 새로고침에서 무효화·재사용된 파일이 보존 볼륨에 가진 섹터는 소유자 미상(`?`)으로 표시하고, 헤더 볼륨이 스킵된 기존 파일의 정상 볼륨 섹터 중 다른 활성·신규 파일이 소유하지 않은 섹터만 저우선순위 폴백으로 표시하며 `unverified - header vol skipped` / `unverified_owner_sectors` 로 구분한다) 하단 상태줄과 `[!]` 진단에 에러 세부(`errno`)를 알린다. 백그라운드 작업으로 볼륨 목록 배리어가 타임아웃되면 볼륨 재스캔을 예약해 새로고침 완료 직후 자동 실행하고, 재스캔 뒤 `-V` 선택 볼륨이 0개가 되면 종료한다) |
+| `r` | 즉시 새로고침 (직전 정상·임시 볼륨 부재 상태에서 `_lgat` `append_lsa`/`chkpt_lsa`/`mvcc_next_id` 와 모든 볼륨 `(size, mtime)` 이 동일하면 파일별 `pread` 0회 전역 단락(열기·전체 스캔 직후의 첫 새로고침은 항상 전체 확인); 변경 시 섹터 테이블과 파일·트래커 페이지의 LSA 만 보고 바뀐 것만 다시 읽는 증분 방식. 초기 기동 시 `FILE_TRACKER` 읽기에 실패해 `trackerState == -1` 이었으면 함께 재시도하며, 일부 볼륨의 섹터 테이블 읽기 I/O 오류 시 실패한 볼륨의 직전 상태만 보존한 채 정상 볼륨은 커밋하고(같은 새로고침에서 무효화·재사용된 파일이 보존 볼륨에 가진 섹터는 소유자 미상(`?`)으로 표시하고, 헤더 볼륨이 스킵된 기존 파일의 정상 볼륨 섹터 중 다른 활성·신규 파일이 소유하지 않은 섹터만 저우선순위 폴백으로 표시하며 `unverified - header vol skipped` / `unverified_owner_sectors` 로 구분한다) 하단 상태줄과 `[!]` 진단에 에러 세부(`errno`)를 알린다. 백그라운드 작업으로 볼륨 목록 배리어가 타임아웃되면 볼륨 재스캔을 예약해 새로고침 완료 직후 자동 실행하고, 재스캔 뒤 `-V` 선택 볼륨이 0개가 되면 종료한다) |
 | `a` | 자동 새로고침 토글(주기 `--tick=SEC`, 기본 2초) — 라이브 모니터(매 틱 `_vinf` + temp 재스캔 및 `--bufmap` 동기화·삭제 감지; 워커 A OOM 시 자동 중단·상태줄 오류) |
 | `!` | **라이브 무결성 진단 뷰** — 현재 `DiagnosticsEngine` 소견·참고(notes)·서버/디스크/hold 상태·영구 볼륨 inode 교체·FD pin 한계 초과 및 최근 I/O 오류 내역을 스크롤 페이저(`HelpPager`)로 즉시 확인(상단 헤더에 소견 개수 `⚠ N [!]` 실시간 배지 연동) |
 | `m` | 캐시 상주 배경색 토글 — **전 뎁스 적용**: 지도 + 오버레이 섹터·페이지 배경(≥80% 밝은 회색/≥30% 어두운 회색), 페이지 박스는 제목에 `res n/4` 표기 |
@@ -246,9 +246,9 @@ FINDINGS
 |---|---|---|---|
 | `0` | `10.1`~`11.4` 및 초기 `11.5` | 지원 | OOS/내부 LOB 없음 |
 | `1` | `11.5` (CBRD-26357) | 지원(실DB `lbvdb`, `oos1db`) | `FILE_OOS`(13), `OOS_RECORD_HEADER_V1`(32B) |
-| `2` | `11.5` (CBRD-27761) | 지원(합성+형식4 맵 실측) | `HEAP_BSMAP` bestspace map 페이지, OOS 헤더 V1 |
-| `3` | `11.5` (CBRD-26780/26929) | 지원(합성 검증) | `FILE_INTERNAL_LOB`(14), `OOS_RECORD_HEADER`(40B, `INT64 total_data_length`) |
-| `4` | `11.5` (CBRD-26890, develop `2c4acd1ba214`) | 지원(실DB `fmt4db`) | 내부 LOB LZ4 unit 헤더(8B, big-endian) |
+| `2` | `11.5` (CBRD-27761) | 지원(실DB `fmt2db`) | `HEAP_BSMAP` bestspace map 페이지, OOS 헤더 V1 |
+| `3` | `11.5` (CBRD-26780/26929) | 지원(실DB `fmt3db`) | `FILE_INTERNAL_LOB`(14), `OOS_RECORD_HEADER`(40B, `INT64 total_data_length`) |
+| `4` | `11.5` (CBRD-26890, develop `2c4acd1ba214`) | 지원(실DB `fmt4db`, `fmt4c`) | 내부 LOB LZ4 unit 헤더(8B, big-endian) |
 | `>= 5` | 미지원 신규 형식 | best-effort(종료코드 `3`) | 가장 가까운 형식(`4`)으로 표시, `notes[]` 에 `storage_format_unsupported`, 해당 볼륨의 `--check` 소견 생략 |
 - 사이 버전인데 목록에 없으면: 그보다 작거나 같은 스펙 중 가장 높은 스펙 적용
 - 어느 경우든 stderr·배치 머리(`warning:`)·`-i` 고정 상단 헤더·드릴다운 info 박스·JSON `notes[]` (`unsupported_volume_version`)에 `unsupported volume version <판별버전> - shown using <스펙> layout, values may be wrong` 문구를 항상 표시한다(`CORRUPT` 손상 표기와 구분, `findings[]` 비포함, 선택된 볼륨에 해당할 때 종료코드 `3`). 헤더의 섹터/테이블 값이 파일 크기를 벗어나면 해당 값을 쓰지 않고 지도·미리보기는 `?` 로, 배치·TUI 요약의 예약·유휴·미상 통계는 `unknown` / `unknown n/a`(JSON 은 `"stab_trusted": false` 와 함께 `sectors_reserved`/`unknown_sectors`/`idle_pages`/`idle_pct`/`fragmentation_pct` 를 `null`)으로 표시하며 계속 동작한다. 버전을 전혀 알 수 없는 경우만 `unknown`/`unrecognized` 로 둔다.
@@ -320,7 +320,7 @@ cub_volmap --plain --check -B cbench.bcb cbench         # 볼륨별 buf/unflushe
 cub_volmap /path/to/olddb_vinf                          # 서버 없는 장비에서 10.x 백업 볼륨 분석 (이동된 _vinf 는 같은 디렉터리 파일 우선)
 ```
 
-- **이동된 `_vinf` 처리**: 연 `_vinf` 의 디렉터리가 내부 `-5` 항목의 디렉터리와 다르면(다른 장비·디렉터리로 복사된 백업 등) `chain_notes` 에 `vinf relocated: <원래 디렉터리> -> <연 디렉터리>` 를 남기고, 각 볼륨·`_lgat` 를 ① 연 `_vinf` 옆의 같은 이름 파일 우선, ② 없으면 `_vinf` 에 적힌 저장 경로(있을 때만 `chain_notes` 표시; `_lgat` 이 저장 경로에서 열리고 잠겨 있으면 `server.state` 는 `"running_unverified"`, 잠겨 있지 않으면 `"not_running"`), ③ 둘 다 없으면 `skipped_volumes` 에 기록한다. 서버 판정(`_lgat` 잠금·`/proc/<pid>/fd` 대조)은 항상 ①②로 고른 `_lgat` 에 대해 하며, 이동된 `_vinf` 에서는 원본 서버의 PID·I/O·유틸리티 상태를 사본에 귀속하지 않는다(`log_lock_pid` 와 `chain_notes`·`state_detail` 로만 알린다). `-o` 덮어쓰기 보호는 복사본과 살아 있는 원본 경로 모두에 적용된다(삭제된 원본 디렉터리는 `-o` 를 막지 않음).
+- **이동된 `_vinf` 처리**: 연 `_vinf` 의 디렉터리가 내부 `-5` 항목의 디렉터리와 다르면(다른 장비·디렉터리로 복사된 백업 등) `chain_notes` 에 `vinf relocated: <원래 디렉터리> -> <연 디렉터리>` 를 남기고, 각 볼륨·`_lgat` 를 ① 연 `_vinf` 옆의 같은 이름 파일 우선, ② 없으면 `_vinf` 에 적힌 저장 경로(있을 때만 `chain_notes` 표시; `_lgat` 이 저장 경로에서 열리고 잠겨 있으면 `server.state` 는 `"running_unverified"`, 잠겨 있지 않으면 `"not_running"`), ③ 둘 다 없으면 볼륨은 `skipped_volumes` 에, `_lgat` 는 `chain_notes` 에 `active log not found: <경로>` 로 기록한다(`_lgat` 부재만으로는 종료코드가 바뀌지 않음). 서버 판정(`_lgat` 잠금·`/proc/<pid>/fd` 대조)은 항상 ①②로 고른 `_lgat` 에 대해 하며, 이동된 `_vinf` 에서는 원본 서버의 PID·I/O·유틸리티 상태를 사본에 귀속하지 않는다(`log_lock_pid` 와 `chain_notes`·`state_detail` 로만 알린다). `-o` 덮어쓰기 보호는 복사본과 살아 있는 원본 경로 모두에 적용된다(삭제된 원본 디렉터리는 `-o` 를 막지 않음).
 
 ## 6. 화면이 깨질 때 (Troubleshooting)
 
