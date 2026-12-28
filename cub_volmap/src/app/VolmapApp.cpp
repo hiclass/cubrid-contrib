@@ -839,6 +839,11 @@ namespace cub_volmap
 	vols.warnIfUnsupported (opts.volFilter);
 	return EXIT_FAILURE;
       }
+    if (!opts.tempPath.empty () && !vols.tempDirError ().empty ())
+      {
+	std::fprintf (stderr, "volmap: --temp-path=%s: %s\n", opts.tempPath.c_str (), vols.tempDirError ().c_str ());
+	return EXIT_FAILURE;
+      }
     if (!vols.dbName ().empty ())
       {
 	opts.dbName = vols.dbName ();

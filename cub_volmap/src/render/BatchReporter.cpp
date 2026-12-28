@@ -154,6 +154,11 @@ namespace cub_volmap
 	  {
 	    continue;
 	  }
+	if (sk.listedVolId < 0)
+	  {
+	    std::fprintf (fp, "  [temp dir] %s: %s\n", sk.path.c_str (), sk.reason.c_str ());
+	    continue;
+	  }
 	std::fprintf (fp, "  [vol %d] %s: %s%s\n", sk.listedVolId, sk.path.c_str (), sk.reason.c_str (),
 		      sk.cause == SkipCause::Damaged ? " (damaged header)" : "");
       }

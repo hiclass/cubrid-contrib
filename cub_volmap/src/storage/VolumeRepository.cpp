@@ -470,6 +470,7 @@ namespace cub_volmap
 	if (!opts.tempPath.empty ())
 	  {
 	    tempPath_ = opts.tempPath;
+	    tempPathExplicit_ = true;
 	  }
 	else
 	  {
@@ -554,6 +555,7 @@ namespace cub_volmap
     if (!opts.tempPath.empty ())
       {
 	tempPath_ = opts.tempPath;
+	tempPathExplicit_ = true;
       }
     else
       {
@@ -652,7 +654,29 @@ namespace cub_volmap
     DIR *dh = opendir (dir.c_str ());
     if (dh == nullptr)
       {
+	const int err = errno;
+	skipped_.erase (std::remove_if (skipped_.begin (), skipped_.end (),
+					[&dir] (const SkippedVolume &sk) {
+					  return sk.fromTempScan && sk.scanDir == dir;
+					}),
+			skipped_.end ());
+	/* A configured temp directory (--temp-path or temp_volume_path) that cannot be listed is reported
+	 * as a directory-level skip (listedVolId -1) so the result is marked incomplete. */
+	if (!tempPath_.empty () && dir == tempPath_ && !FormatUtil::sameDir (dir.c_str (), baseDir_.c_str ()))
+	  {
+	    tempDirError_ = std::strerror (err);
+	    const std::string reason = "temp volume directory not readable: " + tempDirError_;
+	    if (!quiet && !tempPathExplicit_)
+	      {
+		std::fprintf (stderr, "volmap: warning: %s: %s\n", dir.c_str (), reason.c_str ());
+	      }
+	    skipped_.push_back (SkippedVolume{dir, -1, SkipCause::Unreadable, reason, true, dir});
+	  }
 	return false;
+      }
+    if (!tempPath_.empty () && dir == tempPath_)
+      {
+	tempDirError_.clear ();
       }
     bool changed = false;
     std::vector<SkippedVolume> newSkips;

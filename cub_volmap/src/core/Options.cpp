@@ -117,9 +117,9 @@ namespace cub_volmap
 
   bool VolIdFilter::isSelected (int volid) const noexcept
   {
-    if (!enabled_)
+    if (!enabled_ || volid == -1)
       {
-	return true;
+	return true; /* -1 = directory-level skip entry, never filtered out */
       }
     if (volid < 0 || volid > kMaxVolId)
       {

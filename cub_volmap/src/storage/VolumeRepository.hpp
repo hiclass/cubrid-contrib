@@ -76,6 +76,8 @@ namespace cub_volmap
       const std::string &activeLogPath () const noexcept { return activeLogPath_; }
       const std::vector<std::string> &chainNotes () const noexcept { return chainNotes_; }
       const std::string &tempPath () const noexcept { return tempPath_; }
+      /* Non-empty when the configured temp directory could not be listed (strerror text). */
+      const std::string &tempDirError () const noexcept { return tempDirError_; }
       VolumeLayout layout () const noexcept { return layout_; }
       const LogHeaderInfo &logInfo () const noexcept { return logInfo_; }
       const VersionMatch &versionMatch () const noexcept { return versionMatch_; }
@@ -112,6 +114,8 @@ namespace cub_volmap
       std::string activeLogPath_;
       std::vector<std::string> chainNotes_;
       std::string tempPath_;
+      std::string tempDirError_;
+      bool tempPathExplicit_ = false;
       VolumeLayout layout_ = VolumeLayout::Unknown;
       LogHeaderInfo logInfo_;
       VersionMatch versionMatch_;

@@ -83,6 +83,8 @@ cub_volmap [옵션] <database-name | vinf-path | volume-file>
                        (temp 볼륨 제외. --check 없이 단독 지정 시 idle_over_threshold 만 종료코드 2 를 유발;
                        --check 와 함께 주면 모든 소견이 종료코드 2. 범위 밖·비숫자 값은 종료코드 1)
       --temp-path=DIR  temp 볼륨을 이 디렉터리에서도 찾는다 (기본: cubrid.conf 의 temp_volume_path, 없으면 DB 디렉터리)
+                       DIR 을 열 수 없으면 오류를 출력하고 종료코드 1. cubrid.conf 의 temp_volume_path 를 열 수 없으면 stderr 경고와 함께
+                       `SKIPPED VOLUMES` / JSON `skipped_volumes` 에 `[temp dir]`(listed_volid -1) 항목으로 남기고 종료코드 3 (`-V` 와 무관)
       --version        도구 버전과 빌드에 쓰인 엔진 헤더 출처(커밋 해시·버전·경로) 출력
   -h, --help           도움말
   -o, --output-file=F  파일 저장 (자동 plain; DB 열기·`-V`·탐색·`--deep` 검증 성공 뒤 `O_TRUNC` 없이 열어 `fstat` 재검증 후 일반 파일만 절단한다.
@@ -267,7 +269,7 @@ JSON 최상위에는 정수 필드 `"schema_version": 1` 이 포함된다.
 | `files` | array | 파일별 통계 (`vfid`, `type`, `class`, `index`, `pages_total`, `pages_user`, `pages_free`, `pages_ftab`, `sectors`, `alloc_pages`, `tracked`: `true`\|`"deleted"`\|`false`\|`null`) |
 | `by_kind` | object | 파일 종류별 집계 (`data`, `index`, `catalog`, `system`, `temp`) |
 | `compaction_priority` | array | 영구 볼륨 대상 단편화·정비 우선순위 후보 목록 (임시 볼륨 제외) |
-| `skipped_volumes` | array | 열지 못한 볼륨 목록 (`listed_volid`, `path`, `damaged`, `cause`, `reason`; vinf 없는 체인 끊김·볼륨 0 누락 포함) |
+| `skipped_volumes` | array | 열지 못한 볼륨 목록 (`listed_volid`, `path`, `damaged`, `cause`, `reason`; vinf 없는 체인 끊김·볼륨 0 누락 포함. cubrid.conf 의 temp_volume_path 디렉터리를 열 수 없으면 `listed_volid: -1`, `path` = 그 디렉터리인 항목 1개) |
 | `findings` | array | 진단 소견 객체 배열 (`finding` 키로 구분) |
 | `notes` | array | 정보성·범위 참고 항목 배열 (`note` 키로 구분, 예: `tde_encrypted_pages`, `sweep_skipped`, `unsupported_volume_version` — `unsupported_volume_version` 만 종료코드 `3`) |
 
