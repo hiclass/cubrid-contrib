@@ -268,7 +268,7 @@ JSON 최상위에는 정수 필드 `"schema_version": 1` 이 포함된다.
 | `release` | string | 활성 로그 헤더에서 읽은 CUBRID 릴리스 문자열 (없으면 `""`) |
 | `shutdown_state` | string | `"clean"` / `"not_clean"` / `"unknown"` |
 | `discovery` | object | `{tracker: "read"\|"off"\|"unreadable", tracker_files, probed_sectors, reason}` |
-| `server` | object | `{state, state_detail, pid, registered, up_sec, log_lock_pid}` (`state` 는 아래 고정 열거값 5종, `state_detail` 은 부가 설명 문자열 또는 `null`) |
+| `server` | object | `{state, state_detail, pid, registered, up_sec, log_lock_pid}` (`state` 는 아래 고정 열거값 5종, `state_detail` 은 부가 설명 문자열 또는 `null`). `registered` 는 boolean 또는 `null`: `true` = 등록 소켓 확인, `false` = 서버는 있으나 소켓 없음, `null` = `pid` 가 0(서버 미발견 — 정지된 DB 와 그 사본 모두 해당)이거나 등록 여부를 볼 수 없음 |
 | `maintenance` | object\|null | 실행 중인 유틸리티 `{utility, pid, elapsed_sec}` 또는 `null` |
 | `disk` | object\|null | `{device, busy_pct, mb_s, server_mb_s}` (블록 장치 미확인·`/proc/<pid>/io` 가독 시 `device`/`busy_pct`/`mb_s` 는 `null`, `server_mb_s` 만 수치) 또는 `null` |
 | `chain_notes` | array | vinf 없이 볼륨 파일 직접 열기 시 헤더 체인 안내(`basename fallback`·`chain broken`·`single volume`) 문자열 배열 (`chain broken`·`single volume` 은 `skipped_volumes` 에도 함께 기록) |
