@@ -78,7 +78,6 @@ cub_volmap [옵션] <database-name | vinf-path | volume-file>
       --no-tracker     엔진의 파일 트래커를 읽지 않는다. 기본은 트래커(볼륨 0 헤더 → 부트 힙 → trk_vfid → 트래커
                        페이지)로 파일 목록을 먼저 얻고, 어느 파일도 소유하지 않는 섹터만 첫 페이지를 프로브한다.
                        이 옵션은 모든 예약 섹터의 첫 페이지를 프로브하는 첫 페이지 프로브 방식이며, 두 방식의 결과 대조용이다
-      --plain          ANSI 없이 ASCII (표준 출력이 터미널이 아니면 자동 적용; 색을 강제로 켜는 옵션은 없음)
       --tick=SEC       인터랙티브 자동 새로고침 주기 (기본 2초, 범위 1..3600)
       --warn-idle=PCT  영구 볼륨 idle 공간이 PCT%(1..100) 이상이면 idle_over_threshold 소견으로 보고 — 종료코드 2
                        (temp 볼륨 제외. --check 없이 단독 지정 시 idle_over_threshold 만 종료코드 2 를 유발;
@@ -138,16 +137,16 @@ JSON(`server`·`maintenance`·`disk`)에 적히고, 인터랙티브에서는 2�
 - 오버레이 같은 가상 파일시스템 위의 볼륨은 블록 장치(`device`/`busy_pct`/`mb_s`)를 찾지 못하지만, `/proc/<cub_server pid>/io` 를 읽을 수 있으면 JSON `{"device": null, "busy_pct": null, "mb_s": null, "server_mb_s": X.X}` 로 서버 I/O 는 계속 표시한다(읽을 수 없으면 `null`). 배치의 `disk:` 줄은 장치 값이 있을 때만 나온다.
 - 유틸리티가 어느 단계에 있는지(백업의 진행률 등). 프로세스의 존재와 경과 시간만 안다.
 
-**배치 출력의 머리글** (`--plain`·리다이렉션·파이프 공통):
+**배치 출력의 머리글** (터미널·리다이렉션·파이프 공통):
 
-- 제목 줄에는 이 도구의 버전과 실행 시각, `instance:` 에는 DB 이름·엔진 릴리스(활성 로그 헤더에서 읽음)·볼륨 수·파일 수·전체 크기·저장 형식과 페이지 합계를 적는다.
+- 제목 줄에는 이 도구의 버전과 실행 시각(실행 환경의 시간대, `+0900` 처럼 UTC 와의 차이를 붙임), `instance:` 에는 DB 이름·엔진 릴리스(활성 로그 헤더에서 읽음)·볼륨 수·파일 수·전체 크기·저장 형식과 페이지 합계를 적는다.
 - `process:` 줄에 로그의 종료 상태를 함께 적는다. 서버가 없고 로그가 정상 종료면 `log shut down cleanly`, 정상 종료가 아니면 `restart recovery has not run` 이 붙는다. 뒤의 경우 로그에만 있는 변경이 볼륨에 없을 수 있고, 재시작 때 이중 쓰기 버퍼로 교체될 찢어진 페이지가 남아 있을 수 있다. 서버가 실행 중일 때도 볼륨이 로그보다 뒤처져 있을 수 있다.
 - `log:` 줄은 활성 로그를 읽지 못했거나 종료 상태를 판정하지 못했을 때만 나온다.
 - `storage format N` 은 볼륨 헤더의 저장 형식 번호다(3절 표). 모든 볼륨이 같으면 요약 줄에 한 번만, 섞여 있거나 미지원 형식이 있으면 볼륨마다 적는다.
 - 볼륨마다 `[vol 볼륨 ID]` 옆에 실제로 읽은 파일의 절대 경로를 적고(심볼릭 링크는 풀어서), 그 끝에 볼륨 크기를 적는다.
 - `files:` 줄은 트래커를 읽지 못했거나, `--no-tracker` 이거나, 트래커에 없는 파일을 찾았을 때만 나온다.
 - 작은 DB 에서 `idle` 비율이 높은 것은 정상이다. 파일마다 1MB 섹터 단위로 예약한다.
-- `--plain` 지도에서 같은 종류 안의 글자 변화(`@`→`0`→`8`)는 파일 경계를 뜻한다.
+- 색은 표준 출력이 터미널일 때만 쓴다. 파이프·파일에서는 색과 제어 코드 없이 같은 점 문자를 쓰고, 지도 각 행 아래에 종류 줄을 붙인다: `d` 데이터, `i` 인덱스, `c` 카탈로그, `s` 시스템, `o` OOS/OVF, `t` 임시, `_` 예약만 됨, 빈칸 = 예약 안 됨·메타데이터·소유자 미상. 대소문자가 바뀌는 곳이 파일 경계다. 적을 것이 없는 행에는 붙이지 않는다. `-m`·`-B` 의 셀별 배경색은 터미널에서만 보이고 볼륨별 합계는 항상 나온다.
 
 범례와 볼륨 정보는 배치 출력과 대화형 화면이 같은 용어와 순서를 쓴다(`MapText`). 대화형은 폭이 모자라면 대괄호를 빼고, 그래도 모자라면 짧은 말로 바꾼다.
 
@@ -328,11 +327,11 @@ cub_volmap --format=json cbench > m.json
 cub_volmap -f cbench > map.txt          # 페이지 단위 전량 덤프
 cub_top -b --bcb-dump cbench.bcb cbench &               # (터미널 1) 버퍼풀 스냅샷을 매 프레임 갱신
 cub_volmap -i -m -B cbench.bcb cbench                   # (터미널 2) 페이지캐시(-m)+버퍼풀(-B) 층을 한 지도에
-cub_volmap --plain --check -B cbench.bcb cbench         # 볼륨별 buf/unflushed/freed + 스냅샷 정합 소견
+cub_volmap --check -B cbench.bcb cbench                 # 볼륨별 buf/unflushed/freed + 스냅샷 정합 소견
 cub_volmap /path/to/olddb_vinf                          # 서버 없는 장비에서 10.x 백업 볼륨 분석 (사본은 연 디렉터리의 파일만 본다)
 ```
 
-- **결과 저장**: 도구는 어떤 파일도 만들거나 쓰지 않는다. 결과는 표준 출력으로만 나오므로 `> 파일` 로 저장한다(터미널이 아니면 `--plain` 과 같은 출력이 되어 색·제어 문자와 특수 문자가 빠진다). 쓰기에 실패하면(디스크 가득 참 등) 종료코드 1 로 끝난다(`--version`·`--help` 포함). `| head` 처럼 읽는 쪽이 먼저 닫으면 `SIGPIPE` 로 끝나 셸에는 141 로 보인다. `sudo cub_volmap ... > 파일` 에서 파일을 여는 것은 `sudo` 가 아니라 호출한 셸이므로 저장은 호출한 계정의 권한으로 일어난다.
+- **결과 저장**: 도구는 어떤 파일도 만들거나 쓰지 않는다. 결과는 표준 출력으로만 나오므로 `> 파일` 로 저장한다(터미널이 아니면 색과 제어 문자가 빠진다). 쓰기에 실패하면(디스크 가득 참 등) 종료코드 1 로 끝난다(`--version`·`--help` 포함). `| head` 처럼 읽는 쪽이 먼저 닫으면 `SIGPIPE` 로 끝나 셸에는 141 로 보인다. `sudo cub_volmap ... > 파일` 에서 파일을 여는 것은 `sudo` 가 아니라 호출한 셸이므로 저장은 호출한 계정의 권한으로 일어난다.
 - **이동된 사본 처리**: 연 파일의 디렉터리와 그 파일에 적힌 자기 경로의 디렉터리를 장치·inode 로 비교해(`_vinf` 는 `-5` 항목, 볼륨 파일은 볼륨 헤더의 경로) 다르거나 적힌 디렉터리가 없으면 "이동됨"으로 본다. 심볼릭 링크나 bind mount 로 같은 디렉터리를 연 것은 이동이 아니다. 헤더 경로를 읽을 수 없거나 지원 범위 밖 버전의 헤더 경로가 연 디렉터리와 맞지 않으면 역시 연 디렉터리만 본다.
   - 이동된 사본은 **원본 경로로 넘어가지 않는다**. 볼륨과 `_lgat` 를 연 디렉터리에서만 찾고, 없는 볼륨은 `skipped_volumes` 에 넣어 종료코드 3 을 내며(원본에서 다른 디렉터리에 둔 볼륨도 함께 복사해야 한다), 없는 `_lgat` 은 `chain_notes` 에만 남긴다. cubrid.conf 의 `temp_volume_path` 는 쓰지 않고 `--temp-path` 는 따른다.
   - 빠진 볼륨에 헤더가 있는 파일이 열린 볼륨에도 섹터를 가지면 그 섹터는 소유자를 알 수 없어 `unknown_owner_sectors` 로 나온다. `skipped_volumes` 가 있을 때는 이 소견을 손상으로 단정하지 않는다.
@@ -357,7 +356,10 @@ cub_volmap /path/to/olddb_vinf                          # 서버 없는 장비�
 
 1. 폰트를 점자 블록을 포함한 고정폭 폰트(D2Coding, Noto Sans Mono, JetBrains Mono 등)로 변경
 2. 원격 터미널(PuTTY 등)은 문자셋을 UTF-8로 설정
-3. 그래도 깨지면 `--plain` — ASCII 전용 출력으로 어떤 터미널에서도 안전 (인터랙티브 테두리·배지가 깨질 때는 `g` 키로 ASCII 전환)
+3. 인터랙티브 테두리·배지만 깨지면 `g` 키로 ASCII 로 전환
+4. 저장한 지도가 `less`·`vim` 에서만 깨지면 로캘이 원인이다(`LANG=C` 나 미설정이면 색이 없어도 `<E2><A0><A4>` 로 보인다). `LC_ALL=en_US.UTF-8` 같은 UTF-8 로캘을 쓰거나 `LESSCHARSET=utf-8 less map.txt`, `vim --cmd 'set encoding=utf-8' map.txt` 로 연다. `cat` 은 로캘의 영향을 받지 않는다
+
+점자는 유니코드에만 있으므로 EUC-KR·CP949 같은 문자셋의 터미널에서는 지도를 볼 수 없고, ASCII 지도는 없다. 이때도 머리글·볼륨별 수치·`BY KIND` 는 읽을 수 있고, `--format=json` 은 터미널과 무관하다.
 
 ## 7. 빌드 · 지원 버전 · 헤더 유지관리
 
@@ -427,7 +429,7 @@ sh tools/release.sh 0.7 --publish    # gh 인증 상태에서 초안(draft) 릴�
 sh tools/update-headers.sh --check           # latest develop (또는 REF=<태그|해시> / SRC=<경로>) 와 차이 확인
                                              #   종료코드 0 = 일치, 2 = 정의가 다르거나 저장 형식이 지원 범위를 넘음, 3 = 비교하지 못함, 4 = 그 밖의 변경(경고)
 sh tools/update-headers.sh --update --build  # 헤더·HEADER_SOURCE.txt 갱신 및 빌드 확인 (SRC 미커밋 수정 시 거부)
-sh tools/smoke-test.sh [db|volume-file]      # 오프라인 빌드·--version·--help·--plain·JSON 검증
+sh tools/smoke-test.sh [db|volume-file]      # 오프라인 빌드·--version·--help·배치 지도·JSON 검증
 git add third_party/cubrid_headers && git commit
 ```
 

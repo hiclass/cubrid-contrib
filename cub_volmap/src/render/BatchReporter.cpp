@@ -134,7 +134,7 @@ namespace cub_volmap
 	return;
       }
     std::fprintf (fp, "%sSKIPPED VOLUMES%s  %d skipped, not shown\n",
-		  opts_.plain ? "" : ansi::kBold, opts_.plain ? "" : ansi::kReset, n);
+		  opts_.color ? ansi::kBold : "", opts_.color ? ansi::kReset : "", n);
     for (const auto &sk : vols_.skipped ())
       {
 	if (!opts_.volFilter.isSelected (sk.listedVolId))
@@ -154,7 +154,7 @@ namespace cub_volmap
 
   void BatchReporter::printFindings (FILE *fp, const DiagnosticReport &report) const
   {
-    std::fprintf (fp, "%sFINDINGS%s\n", opts_.plain ? "" : ansi::kBold, opts_.plain ? "" : ansi::kReset);
+    std::fprintf (fp, "%sFINDINGS%s\n", opts_.color ? ansi::kBold : "", opts_.color ? ansi::kReset : "");
     for (const auto &f : report.findings)
       {
 	std::fprintf (fp, "  %s\n", f.humanLine.c_str ());
@@ -226,7 +226,7 @@ namespace cub_volmap
     char ts[32] = "";
     if (localtime_r (&now, &tmv) != nullptr)
       {
-	std::strftime (ts, sizeof (ts), "%Y-%m-%d %H:%M:%S", &tmv);
+	std::strftime (ts, sizeof (ts), "%Y-%m-%d %H:%M:%S %z", &tmv);
       }
 
     /* One format for all volumes goes in the summary; otherwise each volume shows its own. */
@@ -243,7 +243,7 @@ namespace cub_volmap
 
     const std::string &rel = vols_.logInfo ().release;
     std::fprintf (fp, "\n%sCUBRID VOLUME MAP%s  %s, %s\n\n",
-		  opts_.plain ? "" : ansi::kBold, opts_.plain ? "" : ansi::kReset, OptionParser::toolVersion (), ts);
+		  opts_.color ? ansi::kBold : "", opts_.color ? ansi::kReset : "", OptionParser::toolVersion (), ts);
     std::fprintf (fp, "  instance: %s, release %s, volumes %d, files %d, total %s%s\n",
 		  opts_.dbName.empty () ? "?" : opts_.dbName.c_str (), rel.empty () ? "unknown" : rel.c_str (),
 		  vols_.count (), files_.activeCount (), FormatUtil::humanBytes (totalBytes).c_str (), fmtInfo.c_str ());
@@ -312,13 +312,13 @@ namespace cub_volmap
       {
 	hasTemp = hasTemp || vols_.at (vi).isTempPurpose ();
       }
-    std::fprintf (fp, "%sLEGEND%s\n%s\n", opts_.plain ? "" : ansi::kBold, opts_.plain ? "" : ansi::kReset,
-		  MapText::legendBlock (opts_.plain, hasTemp).c_str ());
+    std::fprintf (fp, "%sLEGEND%s\n%s\n", opts_.color ? ansi::kBold : "", opts_.color ? ansi::kReset : "",
+		  MapText::legendBlock (opts_.color, hasTemp).c_str ());
 
     if (bufmap_.hasPath ())
       {
 	const std::string bsum = bufmap_.summary ();
-	if (opts_.plain)
+	if (!opts_.color)
 	  {
 	    std::fprintf (fp,
 			  "BUFMAP  %s\n        (per-volume 'buf N pages (unflushed M)' = pages of that volume in cub_server's buffer pool; unflushed = DIRTY or FLUSHING)\n\n",
@@ -437,9 +437,9 @@ namespace cub_volmap
 
 	char absBuf[PATH_MAX];
 	const std::string absPath = (realpath (vol.path ().c_str (), absBuf) != nullptr) ? absBuf : vol.path ();
-	const char *const dim = opts_.plain ? "" : ansi::kDim;
-	const char *const reset = opts_.plain ? "" : ansi::kReset;
-	std::fprintf (fp, "%s[vol %d] %s%s  %s\n", opts_.plain ? "" : ansi::kBold, static_cast<int> (vol.volId ()),
+	const char *const dim = opts_.color ? ansi::kDim : "";
+	const char *const reset = opts_.color ? ansi::kReset : "";
+	std::fprintf (fp, "%s[vol %d] %s%s  %s\n", opts_.color ? ansi::kBold : "", static_cast<int> (vol.volId ()),
 		      absPath.c_str (), reset, MapText::volumeSize (vol).c_str ());
 	std::string note;
 	if (switches > visibleSwitches)
@@ -461,15 +461,15 @@ namespace cub_volmap
 	  {
 	    std::fprintf (fp,
 			  "%s            fragmentation detail mostly hidden by cell zoom - use -f or --check for per-page view%s\n",
-			  opts_.plain ? "" : ansi::kDim, opts_.plain ? "" : ansi::kReset);
+			  opts_.color ? ansi::kDim : "", opts_.color ? ansi::kReset : "");
 	  }
 
 	const auto &ds = vol.deep ();
 	if (opts_.deep && ds.dataPages == 0 && ds.tdeSkipped > 0)
 	  {
 	    std::fprintf (fp, "%s            deep: no readable data pages - %lld TDE pages excluded (not decrypted)%s\n",
-			  opts_.plain ? "" : ansi::kDim, static_cast<long long> (ds.tdeSkipped),
-			  opts_.plain ? "" : ansi::kReset);
+			  opts_.color ? ansi::kDim : "", static_cast<long long> (ds.tdeSkipped),
+			  opts_.color ? ansi::kReset : "");
 	  }
 	if (opts_.deep && ds.dataPages > 0)
 	  {
@@ -488,16 +488,27 @@ namespace cub_volmap
 	    std::fprintf (fp,
 			  "%s            deep: data pages %lld, records %lld, in-page free %s of %s, forwarding %.2f%%%s%s"
 			  "  (page cache returned %s, kept %s pre-warm)%s\n",
-			  opts_.plain ? "" : ansi::kDim, static_cast<long long> (ds.dataPages),
+			  opts_.color ? ansi::kDim : "", static_cast<long long> (ds.dataPages),
 			  static_cast<long long> (ds.recs),
 			  FormatUtil::humanBytes (ds.freeBytes).c_str (),
 			  FormatUtil::humanBytes (ds.dataPages * vol.userSize ()).c_str (),
 			  ds.slots > 0 ? 100.0 * static_cast<double> (ds.fwdSlots) / static_cast<double> (ds.slots) : 0.0,
 			  tde, skipped, FormatUtil::humanBytes (ds.cacheReturned).c_str (),
-			  FormatUtil::humanBytes (ds.cacheKept).c_str (), opts_.plain ? "" : ansi::kReset);
+			  FormatUtil::humanBytes (ds.cacheKept).c_str (), opts_.color ? ansi::kReset : "");
 	  }
 
 	int prevMaj = -1, tone = 0;
+	std::string kinds;		/* without colour: the line below each map row */
+	const auto endRow = [&] ()
+	{
+	  std::fprintf (fp, "%s\n", opts_.color ? ansi::kReset : "");
+	  kinds.erase (kinds.find_last_not_of (' ') + 1);
+	  if (!kinds.empty ())
+	    {
+	      std::fprintf (fp, "%s\n", kinds.c_str ());
+	      kinds.clear ();
+	    }
+	};
 	vol.updateHwm ();
 	for (long c = 0; c < cells; c++)
 	  {
@@ -506,25 +517,29 @@ namespace cub_volmap
 	      {
 		break;
 	      }
-	    if (c % opts_.width == 0)
+	    if (c > 0 && c % opts_.width == 0)
 	      {
-		if (c > 0)
-		  {
-		    std::fprintf (fp, "%s\n", opts_.plain ? "" : ansi::kReset);
-		  }
+		endRow ();
 	      }
 	    const MapCell cell = CellRenderer::classify (vol, files_, opts_.residency, bufmap_, false, emptyHl,
 							 p0, perPages, totalPages, prevMaj, tone, true);
+	    if (!opts_.color)
+	      {
+		std::fputs (CellRenderer::glyph (cell), fp);
+		kinds += CellRenderer::kindLetter (cell, files_);
+		continue;
+	      }
 	    char cbuf[kCellStrMax];
-	    CellRenderer::paint (cell, files_, emptyHl, opts_.plain, kPaintBgReset, cbuf, sizeof (cbuf));
+	    CellRenderer::paint (cell, files_, emptyHl, kPaintBgReset, cbuf, sizeof (cbuf));
 	    std::fputs (cbuf, fp);
 	  }
-	std::fprintf (fp, "%s\n\n", opts_.plain ? "" : ansi::kReset);
+	endRow ();
+	std::fprintf (fp, "\n");
       }
 
     /* BY KIND summary */
     static const char *const kKinds[5] = {"DATA", "INDEX", "CATALOG", "SYSTEM", "ETC(temp)"};
-    std::fprintf (fp, "%sBY KIND%s\n", opts_.plain ? "" : ansi::kBold, opts_.plain ? "" : ansi::kReset);
+    std::fprintf (fp, "%sBY KIND%s\n", opts_.color ? ansi::kBold : "", opts_.color ? ansi::kReset : "");
     const int psz = (vols_.count () > 0) ? vols_.at (0).ioPageSize () : 16384;
     for (int ki = 0; ki < 5; ki++)
       {

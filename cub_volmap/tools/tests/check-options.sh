@@ -53,6 +53,7 @@ expect_rc 1 "--warn-idle=x rejected"      --warn-idle=x "$DB"
 expect_rc 1 "--warn-idle=50x rejected"    --warn-idle=50x "$DB"
 expect_rc 1 "--format=xml rejected"       --format=xml "$DB"
 expect_rc 1 "--no-overlay removed"        --no-overlay "$DB"
+expect_rc 1 "--plain removed"           --plain "$DB"
 expect_rc 1 "unknown option rejected"     --definitely-unknown "$DB"
 
 # A bad option inside a bundle or as the last argument: exit 1, and no output-option hint for it.
@@ -104,10 +105,10 @@ fi
 
 if [ "$max_perm_idle" -ge 10 ]; then
   low=$((max_perm_idle - 5))
-  expect_rc 2 "--warn-idle=$low triggers exit 2 (max perm idle ~${max_perm_idle}%)" --plain --warn-idle="$low" "$DB"
+  expect_rc 2 "--warn-idle=$low triggers exit 2 (max perm idle ~${max_perm_idle}%)" --warn-idle="$low" "$DB"
 fi
 if [ "$max_perm_idle" -lt 99 ]; then
-  expect_rc 0 "--warn-idle=100 exits 0 (max perm idle ~${max_perm_idle}%)" --plain --warn-idle=100 "$DB"
+  expect_rc 0 "--warn-idle=100 exits 0 (max perm idle ~${max_perm_idle}%)" --warn-idle=100 "$DB"
 fi
 
 if [ "$rc" = 0 ]; then echo "→ PASS"; else echo "→ FAIL"; exit 1; fi

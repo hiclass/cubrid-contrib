@@ -58,7 +58,7 @@ namespace cub_volmap
     int ioLimitMbS = kDefaultIoLimitMbS; // 0 = unlimited
 
     bool wide = false;
-    bool plain = false;
+    bool color = true;     // off when stdout is not a terminal
     bool deep = false;
     bool fullSweep = false;
     bool noTracker = false;

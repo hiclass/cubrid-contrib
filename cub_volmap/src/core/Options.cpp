@@ -33,7 +33,6 @@ namespace cub_volmap
     {
       OPT_DEEP = 10850,
       OPT_FULL_SWEEP,
-      OPT_PLAIN,
       OPT_WIDE,
       OPT_CHECK,
       OPT_FORMAT,
@@ -209,7 +208,6 @@ namespace cub_volmap
       "                           there are at most 256 of them)\n"
       "      --no-tracker         do not read the engine's file tracker; find files by probing the\n"
       "                           first page of every reserved sector (the tracker is tried first by default)\n"
-      "      --plain              ASCII output without ANSI colors (automatic when stdout is not a terminal)\n"
       "      --tick=SEC           interactive auto-refresh period in seconds (default 2)\n"
       "      --warn-idle=PCT      report permanent volumes whose idle space >= PCT%% as a finding (exit 2;\n"
       "                           without --check, only idle_over_threshold triggers exit 2)\n"
@@ -248,7 +246,6 @@ namespace cub_volmap
       {"rows", required_argument, nullptr, 'r'},
       {"deep", no_argument, nullptr, OPT_DEEP},
       {"full-sweep", no_argument, nullptr, OPT_FULL_SWEEP},
-      {"plain", no_argument, nullptr, OPT_PLAIN},
       {"volume", required_argument, nullptr, 'V'},
       {"wide", no_argument, nullptr, OPT_WIDE},
       {"full", no_argument, nullptr, 'f'},
@@ -322,9 +319,6 @@ namespace cub_volmap
 	    break;
 	  case OPT_FULL_SWEEP:
 	    out.fullSweep = true;
-	    break;
-	  case OPT_PLAIN:
-	    out.plain = true;
 	    break;
 	  case OPT_WIDE:
 	    out.wide = true;

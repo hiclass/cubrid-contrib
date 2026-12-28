@@ -711,7 +711,7 @@ namespace cub_volmap
 	cellAlloc_[idx] = cell.nalloc;
 
 	char *cr = cellRender_[idx].data ();
-	CellRenderer::paint (cell, files_, highlight_, false, kPaintLeadReset, cr, kCellStrMax);
+	CellRenderer::paint (cell, files_, highlight_, kPaintLeadReset, cr, kCellStrMax);
 	cellPrinter_.putCell (cr, c == curY_ * mapw_ + curX_, cursorBorder_);
       }
   }

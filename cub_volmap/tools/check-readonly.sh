@@ -84,18 +84,18 @@ with open(snap, "wb") as f:
     for p in pages:
         f.write(struct.pack("<hhiIiQQ", 0, 1, p, 0, 1, 0, 0))
 
-r = subprocess.run([BIN, "--plain", "-B", snap, DB], capture_output=True, text=True)
+r = subprocess.run([BIN, "-B", snap, DB], capture_output=True, text=True)
 if "BUFMAP " not in r.stdout:
     bad += 1
     print("  FAIL  -B: the snapshot was not used: " + r.stderr[-200:])
 
-for i, a in enumerate((["--plain"], ["--format=json"], ["--check"], ["--deep"], ["-m"], ["-B", snap])):
+for i, a in enumerate(([], ["--format=json"], ["--check"], ["--deep"], ["-m"], ["-B", snap])):
     log = f"{TMP}/{i}.log"
     r = subprocess.run(["strace", "-f", "-o", log, "-e", "trace=" + CALLS, BIN] + a + [DB], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
     if r.returncode not in (0, 2, 3):
         bad += 1
-        print(f"  FAIL  {a[0]}: exit {r.returncode} {r.stderr[-200:]}")
-    judge(a[0], log, False)
+        print(f"  FAIL  {(a or ['batch map'])[0]}: exit {r.returncode} {r.stderr[-200:]}")
+    judge(a[0] if a else "batch map", log, False)
 
 log = TMP + "/i.log"
 pid, fd = pty.fork()

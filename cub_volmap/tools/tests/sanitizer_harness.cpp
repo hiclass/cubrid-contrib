@@ -526,7 +526,7 @@ namespace
 		    const MapCell mc = CellRenderer::classify (v, files, opts.residency, bm, false, hl, p, kSectNPages,
 							       tot, prevMaj, tone, false);
 		    char sbuf[kCellStrMax];
-		    CellRenderer::paint (mc, files, hl, false, kPaintLeadReset | kPaintBgReset, sbuf, sizeof (sbuf));
+		    CellRenderer::paint (mc, files, hl, kPaintLeadReset | kPaintBgReset, sbuf, sizeof (sbuf));
 		  }
 		(void) insp.fileIdentityLine (v, 0, disc.trackerState ());
 	      }
@@ -851,7 +851,7 @@ namespace
 		const MapCell mc = CellRenderer::classify (vol, files, opts.residency, bm, disc.isScanActive (), hl, p,
 							   step, tot, prevMaj, tone, false);
 		char sbuf[kCellStrMax];
-		CellRenderer::paint (mc, files, hl, false, kPaintLeadReset | kPaintBgReset, sbuf, sizeof (sbuf));
+		CellRenderer::paint (mc, files, hl, kPaintLeadReset | kPaintBgReset, sbuf, sizeof (sbuf));
 	      }
 	    for (int r = 0; r < flo.count () && r < 10; r++)
 	      {

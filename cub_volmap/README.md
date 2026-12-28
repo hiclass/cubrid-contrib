@@ -27,6 +27,14 @@ tar xzf cub_volmap-$V-linux-x86_64.tar.gz && cub_volmap-$V/cub_volmap --version
 
 For a specific version set `TAG=cub_volmap-v<X.Y>` by hand instead of the lookup. `wget` works the same way, and the files can also be taken from the [release page](https://github.com/CUBRID/cubrid-contrib/releases) in a browser. On a CentOS 6 host whose `curl` cannot reach GitHub (TLS 1.2 required), download on another machine and `scp` the single file over.
 
+## Environment requirements
+
+- **Platform**: Linux x86-64. Run it on the host that holds the volume files, with an account that can read them; the server state needs a readable `/proc`.
+- **UTF-8 terminal**: maps are drawn with braille dots (U+2800 block), which exist only in Unicode. The terminal must use UTF-8 and a fixed-width font that has them (D2Coding, Noto Sans Mono, JetBrains Mono, ...). On a legacy charset (EUC-KR, CP949, Latin-1) the map is unreadable, and there is no ASCII map; the figures around it stay readable, and `--format=json` does not depend on the terminal.
+- **Colour**: used only when stdout is a terminal (256 colours). In a pipe or a file the same dots are written without colour or control codes, and a line of kind letters is added below each map row.
+- **Viewing a saved map**: `cat` passes it through. `less` and `vim` follow the locale, not the terminal, so under `LANG=C` or an unset locale they show `<E2><A0><A4>` or garbage even without colour. Use a UTF-8 locale (`LC_ALL=en_US.UTF-8`, or `C.UTF-8` where it exists), or `LESSCHARSET=utf-8 less map.txt` and `vim --cmd 'set encoding=utf-8' map.txt`.
+- **Time**: the time in the title is local time with its UTC offset, e.g. `2026-12-28 18:38:28 +0900`; set `TZ` to change it.
+
 ## Build from source
 
 To build from source instead:
@@ -41,7 +49,7 @@ SRC=/path/to/cubrid-src sh tools/build_standalone.sh
 ./cub_volmap --version
 # cub_volmap 0.7 (headers: <commit-sha>, CUBRID 11.5.0, vendored; supported volumes: 10.1-11.5)
 
-# Optional smoke test (pass a volume file, *_vinf, or database name to run --plain and JSON checks;
+# Optional smoke test (pass a volume file, *_vinf, or database name to run the batch map and JSON checks;
 # without an argument, build + CLI basics run and volume analysis is skipped)
 sh tools/smoke-test.sh /path/to/<db>/<db>
 ```
@@ -62,11 +70,12 @@ Vendored headers in `third_party/cubrid_headers/` comprise 16 unmodified CUBRID 
 Accepts a database name, `*_vinf` path, or volume file path directly (without `vinf` or CUBRID env vars, permanent volumes follow the volume header chain).
 
 ```sh
-cub_volmap --check --plain <db>              # batch map + structural findings (exit 2 if any)
+cub_volmap --check <db>                      # batch map + structural findings (exit 2 if any)
+cub_volmap <db> > map.txt                    # save the map: same dots, no colour, kind letters below each row
 cub_volmap -i <db>                           # interactive TUI browser
 cub_volmap -i -m -B bcb.dump <db>           # OS page cache (-m) + buffer pool (-B) overlay
 cub_volmap --format=json <db> > out.json     # schema v1 JSON output
-cub_volmap --plain /path/to/<db>/<db>        # open directly from a volume file
+cub_volmap /path/to/<db>/<db>                # open directly from a volume file
 ```
 
 | Option | Summary |
@@ -76,7 +85,7 @@ cub_volmap --plain /path/to/<db>/<db>        # open directly from a volume file
 | `-V, --volume=N[,N...]` | Restrict view, findings, `--warn-idle`, and unsupported version / storage format warnings and exit 3 to selected volume IDs |
 | `-m, -B FILE, --deep, --io-limit=N` | OS `mincore` residency, optional buffer-pool overlay (`cub_top --bcb-dump`, pending in PR #7; standalone without `cub_top`), full-space density/forwarding scan, self read-rate cap in MB/s (default `0` = unlimited) |
 | `--check, --warn-idle=PCT` | Integrity findings report (`exit 2`), permanent-volume idle threshold alert |
-| `--format=json, --plain` | JSON v1 output, ASCII no-ANSI output (automatic when stdout is not a terminal); there is no output-file option, redirect stdout to save (`> FILE`) |
+| `--format=json` | JSON v1 output. There is no output-file option: redirect stdout to save (`> FILE`) |
 | `--version, -h, --help` | Print version/header origin or CLI usage |
 
 **Diagnostics are experimental.** The `!` screen and `--check` share the same rules, and both can be wrong: they may report a healthy database, or miss real damage. While a server is running, the sector table and file pages reach disk at different times, so findings can appear that are not damage. "none found" only means these rules found nothing in the volumes that could be read; page contents are examined only by `--check --deep`. Treat findings (and exit code `2`) as places to look at, not as a verdict, and confirm with `cubrid checkdb` before acting on them.

@@ -133,9 +133,9 @@ run_asan() {
   VOLMAP="$BIN" sh "$SELF/check-tracker.sh" "$DB"
   VOLMAP="$BIN" sh "$SELF/check-bufmap-flags.sh"
   "$BIN" --check --format=json -m "$DB" >/dev/null || [ "$?" = 2 ]
-  "$BIN" --no-tracker --full-sweep --plain "$DB" >/dev/null
+  "$BIN" --no-tracker --full-sweep "$DB" >/dev/null
   "$BIN" --deep -V 0 "$DB" >/dev/null
-  VOLMAP_REFRESH_LOOPS=2 "$BIN" --plain "$DB" >/dev/null
+  VOLMAP_REFRESH_LOOPS=2 "$BIN" "$DB" >/dev/null
   "$HARNESS" --mode=memory "$DB"
   echo "→ ASan + UBSan + LSan PASS"
 }

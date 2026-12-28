@@ -138,7 +138,7 @@ jobs:
         run: |
           cd "$TOOL_DIR"
           docker run --rm -v "$PWD/dist:/dist:ro" centos:6 /dist/cub_volmap --version
-          docker run --rm -v "$PWD/dist:/dist:ro" centos:6 sh -c '/dist/cub_volmap --plain /no/such/volume; test $? -eq 1'
+          docker run --rm -v "$PWD/dist:/dist:ro" centos:6 sh -c '/dist/cub_volmap /no/such/volume; test $? -eq 1'
 
       - name: Offline smoke test (host g++ build, CLI only)
         shell: bash

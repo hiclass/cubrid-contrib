@@ -81,7 +81,7 @@ namespace cub_volmap
       }
     if (!isatty (STDOUT_FILENO))
       {
-	opts.plain = true;
+	opts.color = false;
       }
 
     /* 1. Resolve & open volumes. */

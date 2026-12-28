@@ -92,7 +92,11 @@ namespace cub_volmap
 			       long p0, long perPages, long totalPages, int &prevMaj, int &tone, bool toneBefore);
 
       static void paint (const MapCell &cell, const FileRegistry &files, const HighlightState &hl,
-			 bool plain, int style, char *buf, size_t bufsz);
+			 int style, char *buf, size_t bufsz);
+
+      /* The same map without colour: the glyph, and the letter for the kind line below it. */
+      static const char *glyph (const MapCell &cell) noexcept;
+      static char kindLetter (const MapCell &cell, const FileRegistry &files) noexcept;
 
       static int mapToneAt (const Volume &vol, const FileRegistry &files, bool residencyOn,
 			    const BufferPoolSnapshot &bufmap, bool scanActive, const HighlightState &hl,
@@ -104,7 +108,7 @@ namespace cub_volmap
   {
     public:
       static std::string legendLine (bool ko, int maxCols);
-      static std::string legendBlock (bool plain, bool hasTemp);
+      static std::string legendBlock (bool color, bool hasTemp);
       static std::string volumeSize (const Volume &vol);
       static std::string volumeFacts (const Volume &vol, long resSectors, long perPages, bool narrow);
       /* unknown < 0: not known yet, left out. */

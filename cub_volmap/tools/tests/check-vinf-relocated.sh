@@ -55,7 +55,7 @@ sed -i "s|$DB_DIR|$ORIG|g" "$ORIG/${DB_NAME}_vinf"
 # --- Case 1: Both original and copy exist ---
 cp -a "$ORIG/." "$COPY1/"
 # Valid copy: volumes must resolve to COPY1, NOT ORIG.
-J1=$("$BIN" --plain --check --format=json "$COPY1/${DB_NAME}_vinf")
+J1=$("$BIN" --check --format=json "$COPY1/${DB_NAME}_vinf")
 python3 - "$J1" "$COPY1" "$ORIG" <<'PY'
 import json, sys
 j = json.loads(sys.argv[1])
@@ -74,7 +74,7 @@ PY
 cp "$COPY1/$DB_NAME" "$TMP/saved_v0"
 dd if=/dev/zero of="$COPY1/$DB_NAME" bs=16384 count=1 conv=notrunc status=none
 set +e
-J1D=$("$BIN" --plain --check --format=json "$COPY1/${DB_NAME}_vinf" 2>"$TMP/c1_dmg.err")
+J1D=$("$BIN" --check --format=json "$COPY1/${DB_NAME}_vinf" 2>"$TMP/c1_dmg.err")
 RC_C1D=$?
 set -e
 mv "$TMP/saved_v0" "$COPY1/$DB_NAME"
@@ -93,7 +93,7 @@ PY
 cp -a "$ORIG/." "$COPY2/"
 sed -i "s|$ORIG|$TMP/deleted_orig_dir|g" "$COPY2/${DB_NAME}_vinf"
 set +e
-"$BIN" --plain --check --format=json "$COPY2/${DB_NAME}_vinf" >"$TMP/c2_report.json" 2>"$TMP/c2.err"
+"$BIN" --check --format=json "$COPY2/${DB_NAME}_vinf" >"$TMP/c2_report.json" 2>"$TMP/c2.err"
 RC2=$?
 set -e
 [ "$RC2" -eq 0 ] || { echo "FAIL 2: expected rc=0, got $RC2 (stderr=$(cat "$TMP/c2.err"))" >&2; exit 1; }
@@ -204,7 +204,7 @@ start_srv "$ORIG/${DB_NAME}_lgat" "$TMP/c5.ready" "$TMP/c5.pid" lock
 SRV_PID=$(cat "$TMP/c5.pid")
 trap 'kill "$SRV_PID" 2>/dev/null || true; rm -rf "$TMP"' EXIT
 set +e
-J5=$("$BIN" --plain --check --format=json "$COPY5/${DB_NAME}_vinf" 2>"$TMP/c5.err")
+J5=$("$BIN" --check --format=json "$COPY5/${DB_NAME}_vinf" 2>"$TMP/c5.err")
 RC5=$?
 set -e
 kill "$SRV_PID" 2>/dev/null || true
@@ -226,7 +226,7 @@ start_srv "$ORIG/${DB_NAME}_lgat" "$TMP/c5b.ready" "$TMP/c5b.pid" open
 SRV_PID=$(cat "$TMP/c5b.pid")
 trap 'kill "$SRV_PID" 2>/dev/null || true; rm -rf "$TMP"' EXIT
 set +e
-J5B=$("$BIN" --plain --check --format=json "$COPY5/${DB_NAME}_vinf" 2>"$TMP/c5b.err")
+J5B=$("$BIN" --check --format=json "$COPY5/${DB_NAME}_vinf" 2>"$TMP/c5b.err")
 RC5B=$?
 set -e
 kill "$SRV_PID" 2>/dev/null || true
@@ -240,7 +240,7 @@ print("  ok  5b: original open without lock (file_lock=no) + _lgat beside the co
 PY
 
 # 5c: original stopped (no lock holder) and _lgat beside the copy.
-J5C=$("$BIN" --plain --check --format=json "$COPY5/${DB_NAME}_vinf")
+J5C=$("$BIN" --check --format=json "$COPY5/${DB_NAME}_vinf")
 python3 - "$J5C" <<'PY'
 import json, sys
 srv = json.loads(sys.argv[1]).get("server", {})
@@ -258,7 +258,7 @@ start_srv "$ORIG/${DB_NAME}_lgat" "$TMP/c5d.ready" "$TMP/c5d.pid" lock
 SRV_PID=$(cat "$TMP/c5d.pid")
 trap 'kill "$SRV_PID" 2>/dev/null || true; rm -rf "$TMP"' EXIT
 set +e
-J5D=$("$BIN" --plain --check --format=json "$COPY5D/${DB_NAME}_vinf" 2>"$TMP/c5d.err")
+J5D=$("$BIN" --check --format=json "$COPY5D/${DB_NAME}_vinf" 2>"$TMP/c5d.err")
 RC5D=$?
 set -e
 kill "$SRV_PID" 2>/dev/null || true

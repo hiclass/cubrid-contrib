@@ -453,12 +453,6 @@ namespace cub_volmap
     return anchorType >= 1 && anchorType <= 4;
   }
 
-  const char *FileTypeInfo::plainFamily (int kind) noexcept
-  {
-    static const char *const kFamily[5] = {"@08", "/\\X", "+=*", "$", "~"};
-    return kFamily[(kind >= 0 && kind < 5) ? kind : 4];
-  }
-
   const char *FileTypeInfo::brailleRamp (int level) noexcept
   {
     static const char *const kRamp[5] = {

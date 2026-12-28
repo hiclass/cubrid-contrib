@@ -33,12 +33,12 @@ try:
     shutil.copy2(os.path.join(DBDIR, 'lbvdb'), os.path.join(d0, 'lbvdb'))
     v0 = os.path.join(d0, 'lbvdb')
 
-    p = subprocess.run([BIN, '--plain', v0], capture_output=True, text=True)
+    p = subprocess.run([BIN, v0], capture_output=True, text=True)
     if p.returncode != 3:
-        raise AssertionError(f"only0 --plain expected rc=3, got {p.returncode}\n{p.stderr}")
+        raise AssertionError(f"only0 batch expected rc=3, got {p.returncode}\n{p.stderr}")
     if 'chain broken at vol 1' not in p.stdout or 'SKIPPED VOLUMES' not in p.stdout:
-        raise AssertionError(f"only0 --plain missing chain broken / SKIPPED VOLUMES:\n{p.stdout}")
-    print("  ok  only0 --plain rc=3 with chain broken + SKIPPED VOLUMES")
+        raise AssertionError(f"only0 batch missing chain broken / SKIPPED VOLUMES:\n{p.stdout}")
+    print("  ok  only0 batch rc=3 with chain broken + SKIPPED VOLUMES")
 
     p = subprocess.run([BIN, '--format=json', v0], capture_output=True, text=True)
     if p.returncode != 3:
@@ -52,10 +52,10 @@ try:
         raise AssertionError(f"only0 json unexpected chain_notes: {cn}")
     print("  ok  only0 json rc=3 with skipped_volumes=1 (vol 1, unreadable) and the chain note")
 
-    p = subprocess.run([BIN, '--plain', '-V', '0', v0], capture_output=True, text=True)
+    p = subprocess.run([BIN, '-V', '0', v0], capture_output=True, text=True)
     if p.returncode != 0:
-        raise AssertionError(f"only0 --plain -V 0 expected rc=0, got {p.returncode}\n{p.stderr}")
-    print("  ok  only0 --plain -V 0 rc=0")
+        raise AssertionError(f"only0 batch -V 0 expected rc=0, got {p.returncode}\n{p.stderr}")
+    print("  ok  only0 batch -V 0 rc=0")
 
     p = subprocess.run([BIN, '--format=json', '-V', '0', v0], capture_output=True, text=True)
     if p.returncode != 0:

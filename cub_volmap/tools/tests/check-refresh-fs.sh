@@ -45,7 +45,7 @@ LAST=$(ls "$TMP/mix" | grep -E "^${DB}_x[0-9]+$" | tail -1); LAST=${LAST:-$DB}
 rm "$TMP/mix/$LAST"; ln -s "$TMP/ram/$LAST" "$TMP/mix/$LAST"
 bad=0
 t() { # <name> <dir> <expected count of short-circuited refreshes> <expected count of "not on the list">
-  VOLMAP_REFRESH_LOOPS=3 "$BIN" --plain "$TMP/$2/${DB}_vinf" 2>&1 >/dev/null | grep '^refresh ' > "$TMP/o" || true
+  VOLMAP_REFRESH_LOOPS=3 "$BIN" "$TMP/$2/${DB}_vinf" 2>&1 >/dev/null | grep '^refresh ' > "$TMP/o" || true
   sc=$(grep -c 'nothing re-read' "$TMP/o" || true); nl=$(grep -c 'not on the verified local list' "$TMP/o" || true)
   if [ "$(wc -l < "$TMP/o")" -eq 3 ] && [ "$sc" -eq "$3" ] && [ "$nl" -eq "$4" ]; then
     echo "  ok     $1: $(tail -1 "$TMP/o" | sed 's/.*; //')"

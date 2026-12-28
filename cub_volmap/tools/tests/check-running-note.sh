@@ -42,7 +42,7 @@ cat > "$TMP/t.py" <<'PY'
 import json, subprocess, sys
 BIN, db, state, damaged = sys.argv[1:5]; pre = sys.argv[5:]
 def run(*a): return subprocess.run([*pre, BIN, "--check", *a, db], capture_output=True, text=True)
-r = run("--format=json"); j = json.loads(r.stdout); t = run("--plain")
+r = run("--format=json"); j = json.loads(r.stdout); t = run()
 notes = [n for n in j["notes"] if n["note"] == "findings_while_server_running"]
 kinds = [f["finding"] for f in j["findings"]]
 assert j["server"]["state"] == state, j["server"]

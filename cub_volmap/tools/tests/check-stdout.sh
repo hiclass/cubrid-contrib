@@ -24,7 +24,7 @@ BIN=${BIN:-$ROOT/cub_volmap}
 DB=${1:?usage: sh tools/tests/check-stdout.sh <db_vinf>}
 
 python3 - "$BIN" "$DB" <<'PY'
-import os, pty, subprocess, sys, tempfile
+import os, pty, re, subprocess, sys, tempfile
 BIN, DB = sys.argv[1:3]
 bad = 0
 
@@ -56,7 +56,7 @@ def to_pipe(args):
 def ctrl(b):
     return sum(1 for c in b if (c < 32 and c != 10) or c == 127)
 
-for name, args in (("(none)", []), ("--plain", ["--plain"]), ("--format=json", ["--format=json"])):
+for name, args in (("(none)", []), ("--format=json", ["--format=json"])):
     for where, fn in (("terminal", on_pty), ("file", to_file), ("pipe", to_pipe)):
         out = fn(args)
         n = ctrl(out)
@@ -64,6 +64,22 @@ for name, args in (("(none)", []), ("--plain", ["--plain"]), ("--format=json", [
         ok = len(out) > 0 and (n > 0) == want
         bad += not ok
         print(f"  {'ok  ' if ok else 'FAIL'} {name:14s} {where:8s} control characters {n} ({'expected' if want else 'want 0'})")
+DOTS = "\u283f\u283e\u2836\u2834\u2824\u2802"
+def maps(b):
+    t = re.sub(r"\x1b\[[0-9;]*m", "", b.decode("utf-8"))
+    return [l for l in t.split("\n") if l and not set(l) - set(DOTS + "#?")]
+want = maps(on_pty(["-w", "80"]))
+kinds = 0
+for where, fn in (("file", to_file), ("pipe", to_pipe)):
+    out = fn(["-w", "80"])
+    lines = out.decode("utf-8").split("\n")
+    same = len(want) > 0 and maps(out) == want
+    rows = [(a, b) for a, b in zip(lines, lines[1:]) if a and not set(a) - set(DOTS + "#?")]
+    lined = all(len(b) <= len(a) and all((g in DOTS[:5]) == (k.isalpha()) for g, k in zip(a, b.ljust(len(a))))
+                for a, b in rows)
+    bad += not same or not lined
+    print(f"  {'ok  ' if same else 'FAIL'} {where}: the {len(want)} map rows equal the terminal ones")
+    print(f"  {'ok  ' if lined else 'FAIL'} {where}: a kind letter below every allocated cell, none elsewhere")
 for name, args in (("--version", ["--version"]), ("--help", ["--help"]), ("(none)", [DB]), ("--format=json", ["--format=json", DB])):
     fd = "stderr" if name == "--help" else "stdout"        # usage goes to stderr
     for what, shell in (("/dev/full", "> /dev/full"), ("closed", ">&-"), ("/dev/null", "> /dev/null")):

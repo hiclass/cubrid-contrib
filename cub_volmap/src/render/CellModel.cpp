@@ -199,25 +199,45 @@ namespace cub_volmap
     return {col, false};
   }
 
-  void CellRenderer::paint (const MapCell &cell, const FileRegistry &files, const HighlightState &hl,
-			    bool plain, int style, char *buf, size_t bufsz)
+  const char *CellRenderer::glyph (const MapCell &cell) noexcept
   {
-    if (plain)
+    switch (cell.state)
       {
-	char out = cell.state;
-	if (cell.state == 'F')
-	  {
-	    const char *fam = FileTypeInfo::plainFamily (cell.kind);
-	    out = fam[cell.maj % static_cast<int> (std::strlen (fam))];
-	  }
-	else if (cell.state == ' ')
-	  {
-	    out = ' ';
-	  }
-	std::snprintf (buf, bufsz, "%c", out);
-	return;
+      case ' ':
+	return " ";
+      case '#':
+	return "#";
+      case '?':
+	return "?";
+      case '~':
+	return "\xe2\xa0\x92";
+      case '.':
+      case '_':
+	return "\xe2\xa0\x82";
+      default:
+	return FileTypeInfo::brailleRamp (cell.lvl);
       }
+  }
 
+  char CellRenderer::kindLetter (const MapCell &cell, const FileRegistry &files) noexcept
+  {
+    if (cell.state == '_')
+      {
+	return '_';
+      }
+    if (cell.state != 'F' || cell.maj < 0 || cell.maj >= files.count ())
+      {
+	return ' ';
+      }
+    const FILE_TYPE ftype = files[cell.maj].ftype;
+    const int kind = FileTypeInfo::kindIndex (ftype);
+    const char c = (FileTypeInfo::objectRole (ftype) == 2) ? 'o' : (kind >= 0 && kind < 5) ? "dicst"[kind] : 't';
+    return cell.tone ? static_cast<char> (c - 'a' + 'A') : c;
+  }
+
+  void CellRenderer::paint (const MapCell &cell, const FileRegistry &files, const HighlightState &hl,
+			    int style, char *buf, size_t bufsz)
+  {
     const char *bg = "";
     if (cell.resBg == 1)
       {
@@ -419,14 +439,14 @@ namespace cub_volmap
     return {};
   }
 
-  std::string MapText::legendBlock (bool plain, bool hasTemp)
+  std::string MapText::legendBlock (bool color, bool hasTemp)
   {
-    if (plain)
+    if (!color)
       {
-	return std::string ("  [@ 0 8] data  [/ \\ X] index  [+ = *] catalog  [$] sys")
-	       + (hasTemp ? "  [~] temp" : "")
-	       + "  (character change = other file)\n"
-		 "  [_] reserved  [.] not reserved  [#] metadata  [?] unknown\n";
+	return std::string ("  [\xe2\xa0\xbf\xe2\xa0\xbe\xe2\xa0\xb6\xe2\xa0\xb4\xe2\xa0\xa4] 100..20% allocated"
+			    "  [\xe2\xa0\x82] empty (_ reserved)  [#] metadata  [?] unknown\n"
+			    "  d data  i index  c cat  s sys  o oos/ovf")
+	       + (hasTemp ? "  t temp" : "") + "  (case change = other file)\n";
       }
     std::string s = " ";
     for (size_t i = 0; i < kLegendCount; i++)

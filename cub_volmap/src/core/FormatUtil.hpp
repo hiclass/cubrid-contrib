@@ -94,7 +94,6 @@ namespace cub_volmap
       static std::string pageTypeTag (int ptype, signed char &colorOut);
       static bool isValidAnchor (int anchorType) noexcept;
 
-      static const char *plainFamily (int kind) noexcept;
       static const char *brailleRamp (int level) noexcept;
       static int filePaletteColor (int index) noexcept;
   };

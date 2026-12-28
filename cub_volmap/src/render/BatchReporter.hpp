@@ -29,7 +29,7 @@
 
 namespace cub_volmap
 {
-  /* Renders human-readable ANSI or --plain volume maps, BY KIND summary,
+  /* Renders human-readable volume maps (coloured on a terminal), BY KIND summary,
    * skipped volumes, and optional --check/--warn-idle findings. */
   class BatchReporter : public Reporter
   {
