@@ -5,3 +5,6 @@
 /dist/
 *.o
 csql.err
+csql.access
+dev/logs/
+dev/tools/__pycache__/
