@@ -130,6 +130,8 @@ namespace cub_volmap
       long lastRefreshWalked () const noexcept { return rfWalked_; }
       bool lastRefreshTrackerWalked () const noexcept { return rfTrackerWalked_; }
       bool lastRefreshShortCircuited () const noexcept { return rfShortCircuited_; }
+      /* Why the last refresh read the volumes instead of short-circuiting (any thread). */
+      std::string lastRefreshModeText () const;
 
       FileRegistry &files () noexcept { return files_; }
       void invalidateTrackerCache () noexcept
@@ -187,7 +189,11 @@ namespace cub_volmap
 		 && size == o.size && mtimeSec == o.mtimeSec && mtimeNsec == o.mtimeNsec;
 	}
       };
-      bool captureVolSigs (std::vector<VolStatSig> &out, bool &hasTempOut, bool *racyOut = nullptr) const;
+      enum class FullPass : int
+      {
+	NotRun, None, SkippedVolume, LogUnreadable, TempVolume, UnverifiedFs, StatFailed, RecentWrite, FirstRefresh, Changed
+      };
+      FullPass captureVolSigs (std::vector<VolStatSig> &out);
       std::string resolveLgatPath () const;
       void captureRefreshSnap (bool hadSkipped = false);
       bool tryGlobalRefreshShortCircuit ();
@@ -230,6 +236,8 @@ namespace cub_volmap
       long rfWalked_ = 0;
       bool rfTrackerWalked_ = false;
       bool rfShortCircuited_ = false;
+      std::atomic<FullPass> rfFullPass_{FullPass::NotRun};
+      std::atomic<unsigned long> rfFsMagic_{0};
       unsigned rfEpoch_ = 0;
 
       /* Cooperative cancellation & integrity stats. */

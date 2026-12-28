@@ -2090,6 +2090,7 @@ namespace cub_volmap
 	               io_.isBusy () ? "yes" : "no");
 	lines.emplace_back (ib);
       }
+    lines.emplace_back ("  refresh: " + discovery_.lastRefreshModeText ());
     std::string hr;
     if (proc_.holdReason (hr))
       {

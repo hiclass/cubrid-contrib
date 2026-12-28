@@ -209,9 +209,10 @@ namespace cub_volmap
 	for (int li = 0; li < loops; li++)
 	  {
 	    (void) discovery.refresh ();
-	    std::fprintf (stderr, "refresh %d: %ld files from cache, %ld re-walked, tracker %s\n",
+	    std::fprintf (stderr, "refresh %d: %ld files from cache, %ld re-walked, tracker %s; %s\n",
 			  li + 1, discovery.lastRefreshCached (), discovery.lastRefreshWalked (),
-			  discovery.lastRefreshTrackerWalked () ? "re-walked" : "unchanged, skipped");
+			  discovery.lastRefreshTrackerWalked () ? "re-walked" : "unchanged, skipped",
+			  discovery.lastRefreshModeText ().c_str ());
 	  }
       }
 

@@ -26,6 +26,7 @@
 #include <fcntl.h>
 #include <sys/mman.h>
 #include <sys/select.h>
+#include <sys/vfs.h>
 #include <unistd.h>
 #include <unordered_set>
 
@@ -951,6 +952,23 @@ namespace cub_volmap
       const int64_t threshNs = (mtime.tv_nsec == 0) ? 1000000000LL : 50000000LL;
       return ageNs < threshNs;
     }
+
+    /* Local filesystems whose mtime this kernel stamps itself on every write. Network and
+     * FUSE filesystems may cache or invent it, so anything not listed is not trusted. */
+    bool isTrustedMtimeFs (unsigned long magic)
+    {
+      switch (magic)
+	{
+	case 0xEF53UL:		/* ext2, ext3, ext4 */
+	case 0x58465342UL:	/* xfs */
+	case 0x9123683EUL:	/* btrfs */
+	case 0x01021994UL:	/* tmpfs */
+	case 0x794C7630UL:	/* overlay */
+	  return true;
+	default:
+	  return false;
+	}
+    }
   } // namespace
 
   std::string FileDiscovery::resolveLgatPath () const
@@ -967,22 +985,13 @@ namespace cub_volmap
     return {};
   }
 
-  bool FileDiscovery::captureVolSigs (std::vector<VolStatSig> &out, bool &hasTempOut, bool *racyOut) const
+  FileDiscovery::FullPass FileDiscovery::captureVolSigs (std::vector<VolStatSig> &out)
   {
     out.clear ();
-    hasTempOut = false;
-    if (racyOut != nullptr)
-      {
-	*racyOut = false;
-      }
     struct timespec nowTs{};
     if (clock_gettime (CLOCK_REALTIME, &nowTs) != 0)
       {
-	if (racyOut != nullptr)
-	  {
-	    *racyOut = true;
-	  }
-	return false;
+	return FullPass::StatFailed;
       }
     out.reserve (static_cast<size_t> (vols_.count ()));
     for (int vi = 0; vi < vols_.count (); vi++)
@@ -990,22 +999,27 @@ namespace cub_volmap
 	const Volume &vol = vols_.at (vi);
 	if (vol.isTempPurpose () || vol.stabOutOfRange ())
 	  {
-	    hasTempOut = true;
-	    return false;
+	    return FullPass::TempVolume;
 	  }
 	struct stat st{};
+	struct statfs sf{};
 	const int rfd = vol.rawFd ();
+	if ((rfd >= 0 ? fstatfs (rfd, &sf) : statfs (vol.path ().c_str (), &sf)) != 0)
+	  {
+	    sf.f_type = 0;
+	  }
+	if (!isTrustedMtimeFs (static_cast<unsigned long> (sf.f_type)))
+	  {
+	    rfFsMagic_.store (static_cast<unsigned long> (sf.f_type), std::memory_order_relaxed);
+	    return FullPass::UnverifiedFs;
+	  }
 	if ((rfd >= 0 ? fstat (rfd, &st) : stat (vol.path ().c_str (), &st)) != 0)
 	  {
-	    return false;
+	    return FullPass::StatFailed;
 	  }
 	if (isRacyMtime (st.st_mtim, nowTs))
 	  {
-	    if (racyOut != nullptr)
-	      {
-		*racyOut = true;
-	      }
-	    return false;
+	    return FullPass::RecentWrite;
 	  }
 	VolStatSig sig;
 	sig.volid = vol.volId ();
@@ -1016,7 +1030,40 @@ namespace cub_volmap
 	sig.mtimeNsec = static_cast<int64_t> (st.st_mtim.tv_nsec);
 	out.push_back (sig);
       }
-    return !out.empty ();
+    return out.empty () ? FullPass::StatFailed : FullPass::None;
+  }
+
+  std::string FileDiscovery::lastRefreshModeText () const
+  {
+    switch (rfFullPass_.load (std::memory_order_relaxed))
+      {
+      case FullPass::NotRun:
+	return "not refreshed yet";
+      case FullPass::None:
+	return "short-circuited (log and volumes unchanged)";
+      case FullPass::SkippedVolume:
+	return "full pass (a volume was skipped)";
+      case FullPass::LogUnreadable:
+	return "full pass (active log header not readable)";
+      case FullPass::TempVolume:
+	return "full pass (temporary-purpose or out-of-range volume open)";
+      case FullPass::UnverifiedFs:
+	{
+	  char b[128];
+	  std::snprintf (b, sizeof (b), "full pass (filesystem type 0x%lx not on the verified local list)",
+			 rfFsMagic_.load (std::memory_order_relaxed));
+	  return b;
+	}
+      case FullPass::StatFailed:
+	return "full pass (volume status not readable)";
+      case FullPass::RecentWrite:
+	return "full pass (a volume was written moments ago)";
+      case FullPass::FirstRefresh:
+	return "full pass (first refresh after open or scan)";
+      case FullPass::Changed:
+	return "full pass (log or volumes changed)";
+      }
+    return {};
   }
 
   void FileDiscovery::captureRefreshSnap (bool hadSkipped)
@@ -1038,25 +1085,37 @@ namespace cub_volmap
   {
     rfShortCircuited_ = false;
     preReadOk_ = false;
+    const auto fullPass = [this] (FullPass why)
+    {
+      rfFullPass_.store (why, std::memory_order_relaxed);
+      return false;
+    };
     if (!vols_.skipped ().empty () || vols_.count () == 0)
       {
-	return false;
+	return fullPass (FullPass::SkippedVolume);
       }
     const std::string lg = resolveLgatPath ();
     if (lg.empty () || !DatabaseConfig::readActiveLogLsa (lg, preLsa_))
       {
-	return false;
+	return fullPass (FullPass::LogUnreadable);
       }
-    bool hasTemp = false;
-    bool racy = false;
-    if (!captureVolSigs (preSig_, hasTemp, &racy) || hasTemp || racy)
+    const FullPass sigState = captureVolSigs (preSig_);
+    if (sigState != FullPass::None)
       {
-	return false;
+	return fullPass (sigState);
       }
     preReadOk_ = true;
-    if (!hasPrevRefreshSnap_ || prevHadSkipped_ || !(preLsa_ == prevLogLsa_) || preSig_ != prevVolSig_)
+    if (!hasPrevRefreshSnap_)
       {
-	return false;
+	return fullPass (prevHadSkipped_ ? FullPass::SkippedVolume : FullPass::FirstRefresh);
+      }
+    if (prevHadSkipped_)
+      {
+	return fullPass (FullPass::SkippedVolume);
+      }
+    if (!(preLsa_ == prevLogLsa_) || preSig_ != prevVolSig_)
+      {
+	return fullPass (FullPass::Changed);
       }
     for (int vi = 0; vi < vols_.count (); vi++)
       {
@@ -1075,6 +1134,7 @@ namespace cub_volmap
     rfWalked_ = 0;
     rfTrackerWalked_ = false;
     rfShortCircuited_ = true;
+    rfFullPass_.store (FullPass::None, std::memory_order_relaxed);
     publishIoFail (-1, 0);
     return true;
   }
