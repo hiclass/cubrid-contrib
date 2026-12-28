@@ -156,6 +156,19 @@ namespace cub_volmap
       };
 
       int fetchClassRecord (OID oid, char *buf, int bufsz);
+      /* Catalog records: which class a directory / class-info / disk-representation record belongs to. */
+      struct CatalogEntry
+      {
+	std::string cls;
+	int kind = 0; /* 0 = repr directory, 1 = class info, 2 = disk representation */
+	int reprId = 0;
+	int items = 0;
+      };
+      static uint64_t oidKey (int volid, long pageid, int slotid) noexcept;
+      static std::string parseClassName (const char *rec, int reclen, bool oosFormat);
+      void addClassToCatalogMap (OID classOid, const std::string &name, char *recbuf, int recbufsz, std::vector<char> &iopage);
+      void ensureCatalogMap ();
+      std::string describeCatalogSlot (Volume &vol, const char *iopage, long page, long slotid, bool shortForm);
       void ensureOvfFileCache (int fileIdx) const;
 
       VolumeRepository &vols_;
@@ -168,6 +181,10 @@ namespace cub_volmap
 
       /* Lazily populated per-file PAGE_OVERFLOW chain link cache. */
       mutable OvfFileCache ovfCache_;
+
+      std::unordered_map<uint64_t, CatalogEntry> catalogMap_;
+      std::unordered_map<uint64_t, std::string> classNameByOid_;
+      int catalogMapNFiles_ = -1;
   };
 } // namespace cub_volmap
 

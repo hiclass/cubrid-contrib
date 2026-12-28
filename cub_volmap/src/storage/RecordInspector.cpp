@@ -710,6 +710,428 @@ namespace cub_volmap
     ovfCache_.prevOf.clear ();
   }
 
+  uint64_t RecordInspector::oidKey (int volid, long pageid, int slotid) noexcept
+  {
+    return (static_cast<uint64_t> (static_cast<uint16_t> (volid)) << 48)
+	   | (static_cast<uint64_t> (static_cast<uint32_t> (pageid)) << 16) | static_cast<uint16_t> (slotid);
+  }
+
+  namespace
+  {
+    inline int beInt (const char *p) noexcept
+    {
+      uint32_t v = 0;
+      std::memcpy (&v, p, 4);
+      return static_cast<int> (__builtin_bswap32 (v));
+    }
+    inline short beShort (const char *p) noexcept
+    {
+      uint16_t v = 0;
+      std::memcpy (&v, p, 2);
+      return static_cast<short> (__builtin_bswap16 (v));
+    }
+    /* On-disk OID (OR format): pageid int @0, slotid short @4, volid short @6. */
+    inline OID beOid (const char *p) noexcept
+    {
+      OID o;
+      o.pageid = beInt (p);
+      o.slotid = beShort (p + 4);
+      o.volid = beShort (p + 6);
+      return o;
+    }
+    constexpr int kOrcClassVarAttCount = 17;	/* ORC_LAST_INDEX, identical 10.1 .. 11.5 */
+    constexpr int kOrcRepDirOffset = 8;		/* ORC_REP_DIR_OFFSET */
+    constexpr int kCatalogReprItemSize = 16;	/* CATALOG_REPR_ITEM_SIZE */
+    constexpr int kCatalogClsInfoSize = 56;	/* CATALOG_CLS_INFO_SIZE */
+    constexpr int kCatalogDiskReprSize = 56;	/* CATALOG_DISK_REPR_SIZE */
+    constexpr int kCatalogDiskAttrSize = 88;	/* CATALOG_DISK_ATTR_SIZE */
+    constexpr int kCatalogDiskAttrClassOidOff = 20;
+  } // namespace
+
+  /* Class name from an assembled class record (OR format): var attribute 0 of the class object. */
+  std::string RecordInspector::parseClassName (const char *rec, int reclen, bool oosFormat)
+  {
+    if (reclen < 8)
+      {
+	return "";
+      }
+    const unsigned int repidAndFlags = static_cast<unsigned int> (beInt (rec));
+    const unsigned int mvccFlags = (repidAndFlags >> OR_MVCC_FLAG_SHIFT_BITS) & OR_MVCC_FLAG_MASK;
+    int hdrSize = 8;
+    hdrSize += (mvccFlags & OR_MVCC_FLAG_VALID_INSID) ? 8 : 0;
+    hdrSize += (mvccFlags & OR_MVCC_FLAG_VALID_DELID) ? 8 : 0;
+    hdrSize += (mvccFlags & OR_MVCC_FLAG_VALID_PREV_VERSION) ? 8 : 0;
+    const unsigned int offFlag = repidAndFlags & OR_OFFSET_SIZE_FLAG;
+    const int offsetSize = (offFlag == OR_OFFSET_SIZE_1BYTE) ? 1 : (offFlag == OR_OFFSET_SIZE_2BYTE) ? 2 : 4;
+    if (hdrSize + offsetSize > reclen)
+      {
+	return "";
+      }
+    const char *table = rec + hdrSize;
+    long var0Off = (offsetSize == 1) ? *reinterpret_cast<const unsigned char *> (table)
+		   : (offsetSize == 2) ? beShort (table) : beInt (table);
+    if (oosFormat)
+      {
+	var0Off &= ~static_cast<long> (OR_VAR_FLAG_MASK);
+      }
+    if (var0Off < 0 || hdrSize + var0Off + 1 > reclen)
+      {
+	return "";
+      }
+    const char *name = rec + hdrSize + var0Off;
+    const int len = *reinterpret_cast<const unsigned char *> (name);
+    size_t strLen = static_cast<size_t> (len);
+    int skip = 1;
+    if (len == 0xFF)
+      {
+	if (hdrSize + var0Off + 5 > reclen)
+	  {
+	    return "";
+	  }
+	strLen = static_cast<size_t> (static_cast<unsigned int> (beInt (name + 1)));
+	skip = 5;
+      }
+    name += skip;
+    const long avail = reclen - (name - rec);
+    if (avail <= 0)
+      {
+	return "";
+      }
+    size_t bound = std::min (static_cast<size_t> (avail), strLen);
+    if (const void *nul = std::memchr (name, '\0', bound))
+      {
+	bound = static_cast<size_t> (static_cast<const char *> (nul) - name);
+      }
+    std::string out;
+    out.reserve (bound);
+    for (size_t k = 0; k < bound; k++)
+      {
+	const unsigned char uc = static_cast<unsigned char> (name[k]);
+	out.push_back ((uc < 0x20 || uc == 0x7F) ? '?' : static_cast<char> (uc));
+      }
+    return out;
+  }
+
+  /* rep_dir OID from the class record, then the directory items -> catalogMap_. */
+  void RecordInspector::addClassToCatalogMap (OID classOid, const std::string &name, char *rec, int recbufsz,
+					       std::vector<char> &iopage)
+  {
+    const int prv = userAreaOffset ();
+    const int reclen = fetchClassRecord (classOid, rec, recbufsz);
+    if (reclen < 8)
+      {
+	return;
+      }
+    const unsigned int repidAndFlags = static_cast<unsigned int> (beInt (rec));
+    const unsigned int mvccFlags = (repidAndFlags >> OR_MVCC_FLAG_SHIFT_BITS) & OR_MVCC_FLAG_MASK;
+    int hdrSize = 8;
+    hdrSize += (mvccFlags & OR_MVCC_FLAG_VALID_INSID) ? 8 : 0;
+    hdrSize += (mvccFlags & OR_MVCC_FLAG_VALID_DELID) ? 8 : 0;
+    hdrSize += (mvccFlags & OR_MVCC_FLAG_VALID_PREV_VERSION) ? 8 : 0;
+    const unsigned int offFlag = repidAndFlags & OR_OFFSET_SIZE_FLAG;
+    const int offsetSize = (offFlag == OR_OFFSET_SIZE_1BYTE) ? 1 : (offFlag == OR_OFFSET_SIZE_2BYTE) ? 2 : 4;
+    const int varTable = ((offsetSize * (kOrcClassVarAttCount + 1)) + 3) & ~3; /* OR_VAR_TABLE_SIZE_INTERNAL */
+    const int fixedOff = hdrSize + varTable;
+    if (fixedOff + kOrcRepDirOffset + 8 > reclen)
+      {
+	return;
+      }
+    const OID repDir = beOid (rec + fixedOff + kOrcRepDirOffset);
+    if (OID_ISNULL (&repDir) || repDir.pageid < 0 || repDir.slotid < 0)
+      {
+	return;
+      }
+    CatalogEntry dir;
+    dir.cls = name;
+    dir.kind = 0;
+    const uint64_t dk = oidKey (repDir.volid, repDir.pageid, repDir.slotid);
+    catalogMap_[dk] = dir;
+
+    Volume *cv = vols_.findByVolId (repDir.volid);
+    if (cv == nullptr || iopage.size () < static_cast<size_t> (cv->ioPageSize ())
+	|| !cv->readIoPage (repDir.pageid, iopage.data ()))
+      {
+	return;
+      }
+    const auto *cprv = reinterpret_cast<const FILEIO_PAGE_RESERVED *> (iopage.data ());
+    const char *user = iopage.data () + prv;
+    const int physMax = cv->userSize () / static_cast<int> (sizeof (SPAGE_SLOT));
+    const int nslots = reinterpret_cast<const SPAGE_HEADER *> (user)->num_slots;
+    if (cprv->pageid != repDir.pageid || cprv->volid != cv->volId () || (cprv->pflag & 0x3) != 0
+	|| cprv->ptype != PAGE_CATALOG || nslots <= 0 || nslots > physMax || repDir.slotid >= nslots)
+      {
+	return;
+      }
+    const auto *slot = reinterpret_cast<const SPAGE_SLOT *> (user + cv->userSize () - sizeof (SPAGE_SLOT))
+		       - repDir.slotid;
+    if (slot->record_type != REC_HOME || slot->offset_to_record == 0
+	|| static_cast<int> (slot->offset_to_record) + static_cast<int> (slot->record_length) > cv->userSize ())
+      {
+	return;
+      }
+    const char *drec = user + slot->offset_to_record;
+    const int nitems = static_cast<int> (slot->record_length) / kCatalogReprItemSize;
+    catalogMap_[dk].items = nitems;
+    for (int i = 0; i < nitems; i++)
+      {
+	const char *it = drec + i * kCatalogReprItemSize;
+	const int ipg = beInt (it);
+	const int ivol = beShort (it + 4);
+	const int irepr = beShort (it + 8);
+	const int islot = beShort (it + 10);
+	if (ipg < 0 || islot < 0)
+	  {
+	    continue;
+	  }
+	CatalogEntry e;
+	e.cls = name;
+	e.kind = (irepr == NULL_REPRID) ? 1 : 2;
+	e.reprId = irepr;
+	catalogMap_[oidKey (ivol, ipg, islot)] = e;
+      }
+  }
+
+  /* Map every class's catalog records so a catalog slot can be named. Classes are enumerated from the
+   * Rootclass heap (covers views and classes without a file); files with a class OID are a fallback.
+   * Rebuilt when the file list changes; read-only page reads on the UI thread, once. */
+  void RecordInspector::ensureCatalogMap ()
+  {
+    const int nfiles = files_.count ();
+    if (catalogMapNFiles_ == nfiles)
+      {
+	return;
+      }
+    catalogMapNFiles_ = nfiles;
+    catalogMap_.clear ();
+    classNameByOid_.clear ();
+    const int prv = userAreaOffset ();
+    std::vector<char> rec (64 * 1024);
+    std::vector<char> iopage (static_cast<size_t> (vols_.maxIoPageSize ()));
+    std::vector<char> dirPage (static_cast<size_t> (vols_.maxIoPageSize ()));
+
+    /* 1. Root class heap (every class record lives there): the heap file owning the page of any class OID. */
+    int rootIdx = -1;
+    for (int fi = 0; fi < nfiles && rootIdx < 0; fi++)
+      {
+	const FileEntry &f = files_[fi];
+	if (f.isTombstone () || OID_ISNULL (&f.classOid) || f.classOid.pageid < 0)
+	  {
+	    continue;
+	  }
+	const Volume *cv = vols_.findByVolId (f.classOid.volid);
+	const long cs = static_cast<long> (f.classOid.pageid) / kSectNPages;
+	if (cv != nullptr && cs < cv->nSectTotal ())
+	  {
+	    const int ow = cv->read ().owner[static_cast<size_t> (cs)];
+	    if (ow >= 0 && ow < nfiles && files_[ow].ftype == FILE_HEAP)
+	      {
+		rootIdx = ow;
+	      }
+	  }
+      }
+    if (rootIdx >= 0)
+      {
+	for (int vi = 0; vi < vols_.count (); vi++)
+	  {
+	    Volume &vol = vols_.at (vi);
+	    if (iopage.size () < static_cast<size_t> (vol.ioPageSize ()))
+	      {
+		continue;
+	      }
+	    const auto &r = vol.read ();
+	    for (DKNSECTS sct = 0; sct < vol.nSectTotal (); sct++)
+	      {
+		if (r.owner[static_cast<size_t> (sct)] != rootIdx)
+		  {
+		    continue;
+		  }
+		for (int i = 0; i < kSectNPages; i++)
+		  {
+		    if (((r.pagebm[static_cast<size_t> (sct)] >> i) & 1) == 0)
+		      {
+			continue;
+		      }
+		    const long pg = static_cast<long> (sct) * kSectNPages + i;
+		    if (!vol.readIoPage (static_cast<PAGEID> (pg), iopage.data ()))
+		      {
+			continue;
+		      }
+		    const auto *pr = reinterpret_cast<const FILEIO_PAGE_RESERVED *> (iopage.data ());
+		    if (pr->pageid != pg || pr->volid != vol.volId () || (pr->pflag & 0x3) != 0 || pr->ptype != PAGE_HEAP)
+		      {
+			continue;
+		      }
+		    const char *user = iopage.data () + prv;
+		    const int physMax = vol.userSize () / static_cast<int> (sizeof (SPAGE_SLOT));
+		    const int nslots = reinterpret_cast<const SPAGE_HEADER *> (user)->num_slots;
+		    if (nslots <= 0 || nslots > physMax)
+		      {
+			continue;
+		      }
+		    for (int sid = 0; sid < nslots; sid++)
+		      {
+			const auto *slot = reinterpret_cast<const SPAGE_SLOT *> (user + vol.userSize () - sizeof (SPAGE_SLOT)) - sid;
+			if (slot->record_type != REC_HOME && slot->record_type != REC_BIGONE
+			    && slot->record_type != REC_RELOCATION)
+			  {
+			    continue; /* NEWHOME records are reached through their RELOCATION home slot */
+			  }
+			if (classifyHeapSlot (vol, iopage.data (), sid) != HeapSlotKind::UserRecord)
+			  {
+			    continue;
+			  }
+			OID co;
+			co.volid = static_cast<short> (vol.volId ());
+			co.pageid = static_cast<PAGEID> (pg);
+			co.slotid = static_cast<short> (sid);
+			const uint64_t ck = oidKey (co.volid, co.pageid, co.slotid);
+			if (classNameByOid_.count (ck) != 0)
+			  {
+			    continue;
+			  }
+			const int reclen = fetchClassRecord (co, rec.data (), static_cast<int> (rec.size ()));
+			std::string name = parseClassName (rec.data (), reclen, vol.hasOosStorageFormat ());
+			if (name.empty ())
+			  {
+			    char b[48];
+			    std::snprintf (b, sizeof (b), "class %d|%ld|%d", static_cast<int> (vol.volId ()), pg, sid);
+			    name = b;
+			  }
+			classNameByOid_[ck] = name;
+			addClassToCatalogMap (co, name, rec.data (), static_cast<int> (rec.size ()), dirPage);
+		      }
+		  }
+	      }
+	  }
+      }
+
+    /* 2. Fallback: classes known only through a file's class OID. */
+    for (int fi = 0; fi < nfiles; fi++)
+      {
+	FileEntry &f = files_[fi];
+	if (f.isTombstone () || OID_ISNULL (&f.classOid))
+	  {
+	    continue;
+	  }
+	const uint64_t ck = oidKey (f.classOid.volid, f.classOid.pageid, f.classOid.slotid);
+	if (classNameByOid_.count (ck) != 0)
+	  {
+	    continue;
+	  }
+	std::string name = resolveClassName (f);
+	if (name.empty () || name == "?")
+	  {
+	    char b[48];
+	    std::snprintf (b, sizeof (b), "class %d|%d|%d", static_cast<int> (f.classOid.volid),
+			   static_cast<int> (f.classOid.pageid), static_cast<int> (f.classOid.slotid));
+	    name = b;
+	  }
+	classNameByOid_[ck] = name;
+	addClassToCatalogMap (f.classOid, name, rec.data (), static_cast<int> (rec.size ()), dirPage);
+      }
+  }
+
+  std::string RecordInspector::describeCatalogSlot (Volume &vol, const char *iopage, long page, long slotid,
+						       bool shortForm)
+  {
+    const int prv = userAreaOffset ();
+    const char *user = iopage + prv;
+    const auto *sl = reinterpret_cast<const SPAGE_SLOT *> (user + vol.userSize () - sizeof (SPAGE_SLOT)) - slotid;
+    const bool recOk = (sl->offset_to_record != 0
+			&& static_cast<int> (sl->offset_to_record) + static_cast<int> (sl->record_length) <= vol.userSize ());
+    const char *rec = recOk ? user + sl->offset_to_record : nullptr;
+    const int len = recOk ? static_cast<int> (sl->record_length) : 0;
+    char what[200];
+
+    if (slotid == 0)
+      {
+	if (rec != nullptr && len >= 16)
+	  {
+	    std::snprintf (what, sizeof (what), "catalog page header  dir records %d, overflow page %d|%d%s",
+			   beInt (rec + 8), static_cast<int> (beShort (rec + 4)), beInt (rec),
+			   beInt (rec + 12) ? ", is overflow page" : "");
+	  }
+	else
+	  {
+	    std::snprintf (what, sizeof (what), "catalog page header");
+	  }
+      }
+    else
+      {
+	ensureCatalogMap ();
+	const auto it = catalogMap_.find (oidKey (vol.volId (), page, static_cast<int> (slotid)));
+	if (it != catalogMap_.end ())
+	  {
+	    const CatalogEntry &e = it->second;
+	    if (e.kind == 0)
+	      {
+		std::snprintf (what, sizeof (what), "repr directory of %s  (%d entries)", e.cls.c_str (), e.items);
+	      }
+	    else if (e.kind == 1)
+	      {
+		if (rec != nullptr && len >= kCatalogClsInfoSize)
+		  {
+		    std::snprintf (what, sizeof (what), "class info of %s  pages %d, objects %d", e.cls.c_str (),
+				   beInt (rec + 12), beInt (rec + 16));
+		  }
+		else
+		  {
+		    std::snprintf (what, sizeof (what), "class info of %s", e.cls.c_str ());
+		  }
+	      }
+	    else
+	      {
+		if (rec != nullptr && len >= kCatalogDiskReprSize)
+		  {
+		    std::snprintf (what, sizeof (what), "disk representation #%d of %s  (%d fixed, %d variable attrs)",
+				   e.reprId, e.cls.c_str (), beInt (rec + 4), beInt (rec + 12));
+		  }
+		else
+		  {
+		    std::snprintf (what, sizeof (what), "disk representation #%d of %s", e.reprId, e.cls.c_str ());
+		  }
+	      }
+	  }
+	else
+	  {
+	    /* Not reachable from any known class directory: try the class OID carried by the first disk attribute. */
+	    const char *cls = nullptr;
+	    if (rec != nullptr && len >= kCatalogDiskReprSize + kCatalogDiskAttrSize)
+	      {
+		const OID co = beOid (rec + kCatalogDiskReprSize + kCatalogDiskAttrClassOidOff);
+		const auto cn = classNameByOid_.find (oidKey (co.volid, co.pageid, co.slotid));
+		if (cn != classNameByOid_.end ())
+		  {
+		    cls = cn->second.c_str ();
+		  }
+	      }
+	    if (cls != nullptr)
+	      {
+		std::snprintf (what, sizeof (what), "disk representation #%d of %s  (not in its directory)",
+			       beInt (rec), cls);
+	      }
+	    else
+	      {
+		std::snprintf (what, sizeof (what), "catalog record  (owner class unknown%s)",
+			       (len > 0 && len % kCatalogReprItemSize == 0) ? ", looks like a repr directory" : "");
+	      }
+	  }
+      }
+
+    char out[320];
+    if (shortForm)
+      {
+	std::snprintf (out, sizeof (out), "OID %d|%ld|%ld\n%s", static_cast<int> (vol.volId ()), page, slotid, what);
+      }
+    else
+      {
+	std::snprintf (out, sizeof (out), "OID %d|%ld|%ld  %s  len %uB  off %uB", static_cast<int> (vol.volId ()),
+		       page, slotid, what, static_cast<unsigned> (sl->record_length),
+		       static_cast<unsigned> (sl->offset_to_record));
+      }
+    return out;
+  }
+
   void RecordInspector::ensureOvfFileCache (int fileIdx) const
   {
     if (fileIdx < 0 || fileIdx >= files_.count ())
@@ -1539,6 +1961,10 @@ namespace cub_volmap
 			   static_cast<int> (vol.volId ()), page, slotid, oh.chunk_index, oh.total_data_length, nxt,
 			   static_cast<unsigned> (sl->record_length), static_cast<unsigned> (sl->offset_to_record));
 	  }
+	else if (pr->ptype == PAGE_CATALOG && (sl->record_type == REC_HOME || sl->record_type == REC_NEWHOME))
+	  {
+	    return describeCatalogSlot (vol, iopage.data (), page, slotid, false);
+	  }
 	else if (pr->ptype == PAGE_HEAP
 		 && classifyHeapSlot (vol, iopage.data (), static_cast<int> (slotid)) != HeapSlotKind::UserRecord)
 	  {
@@ -1667,6 +2093,10 @@ namespace cub_volmap
 	std::snprintf (out, sizeof (out), "OID %d|%ld|%ld\nOOS chunk #%d  total %dB  %s",
 		       static_cast<int> (vol.volId ()), page, slotid,
 		       oh.chunk_index, oh.total_data_length, nxt);
+      }
+    else if (pr->ptype == PAGE_CATALOG && (sl->record_type == REC_HOME || sl->record_type == REC_NEWHOME))
+      {
+	return describeCatalogSlot (vol, iopage.data (), page, slotid, true);
       }
     else if (pr->ptype == PAGE_HEAP
 	     && classifyHeapSlot (vol, iopage.data (), static_cast<int> (slotid)) != HeapSlotKind::UserRecord)
