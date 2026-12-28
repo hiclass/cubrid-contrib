@@ -1852,7 +1852,7 @@ namespace cub_volmap
 				     || !OID_EQ (&newClassOid, &f.classOid);
 	if (identityChanged)
 	  {
-	    const int ftLimit = fileTypeLimitForFormat (hv->storageFormat ());
+	    const int ftLimit = fileTypeLimitForFormat (vol->storageFormat ());
 	    if (rawType < static_cast<INT32> (FILE_TRACKER) || rawType >= static_cast<INT32> (ftLimit)
 		|| fhead->n_sector_total <= 0 || fhead->n_page_total < 0)
 	      {
@@ -1864,7 +1864,7 @@ namespace cub_volmap
 		= (rfTrackerWalked_ && trackerState () == 1 && f.trkSeen == trkGen_ && f.tracked != 0);
 	    const unsigned char savedTracked = f.tracked;
 	    const unsigned savedTrkSeen = f.trkSeen;
-	    f.fillFromHeader (*fhead, hv->storageFormat ());
+	    f.fillFromHeader (*fhead, vol->storageFormat ());
 	    const bool badDeletedReuse
 		= (justTracked && savedTracked == 2 && f.ftype != FILE_HEAP && f.ftype != FILE_HEAP_REUSE_SLOTS);
 	    if (justTracked && !badDeletedReuse)
