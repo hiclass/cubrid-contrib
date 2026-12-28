@@ -146,6 +146,7 @@ namespace cub_volmap
       }
 
     private:
+      /* [mirror: file_track_item] [mirror: file_track_metadata] [mirror: file_track_heap_metadata] */
       struct TrackItem
       {
 	INT32 fileid;

@@ -20,15 +20,24 @@
 # Usage:
 #   sh tools/update-headers.sh --check             # diff vs latest develop (no writes)
 #   REF=v11.4.7 sh tools/update-headers.sh --check # diff vs specific tag/commit
-#   SRC=/path/to/cubrid sh tools/update-headers.sh --check
+#   SRC=/path/to/cubrid sh tools/update-headers.sh --check       # local clone (work tree, or REF= in it)
+#   BASE=<commit> sh tools/update-headers.sh --check             # baseline other than HEADER_SOURCE.txt
 #   sh tools/update-headers.sh --update [--build]  # update from latest develop
 #   SRC=/path/to/cubrid sh tools/update-headers.sh --update [--build]
 #
-# Exit codes (--check):
-#   0  match (headers, struct sources, and DISK_STORAGE_FORMAT_REVISION <= VOLMAP_MAX_STORAGE_FORMAT)
-#   2  blocking: upstream DISK_STORAGE_FORMAT_REVISION exceeds VOLMAP_MAX_STORAGE_FORMAT
-#   3  blocking: unverified (struct-copy sources or disk_manager.h could not be compared)
-#   4  warning only (non-blocking): storage format compatible, but headers/struct sources changed
+# --check compares, one definition at a time, everything listed in tools/mirrored-defs.txt between the baseline
+# commit and upstream. Comments and white space do not count.
+#
+# Exit codes (--check), the first that applies:
+#   2  blocking: a listed definition differs, or DISK_STORAGE_FORMAT_REVISION > VOLMAP_MAX_STORAGE_FORMAT
+#   3  blocking: a definition was not found, something could not be fetched or compared, or
+#      tools/mirrored-defs.txt misses a copy (check-mirrored-defs.sh)
+#   4  warning only: the files changed, no listed definition did
+#   0  match
+#   1  wrong SRC or a broken tool tree, 64 unknown option
+#
+# Not caught: the engine using an unchanged definition differently (e.g. a new meaning of a reserved field), and
+# a size that changes through conditional compilation or through a type defined elsewhere that is not listed.
 set -eu
 
 SELF=$(cd "$(dirname "$0")" && pwd)
@@ -58,15 +67,14 @@ src/thread/thread_compat.hpp
 src/transaction/log_lsa.hpp
 "
 
-# Upstream engine files mirrored by src/ondisk/storage_ondisk_layout.hpp.
-STRUCT_SOURCES="
-src/storage/disk_manager.c
-src/storage/file_manager.h
-src/storage/file_manager.c
-src/storage/slotted_page.h
-src/storage/oos_file.hpp
-src/storage/internal_lob_unit.hpp
-"
+DEFS_LIST="$ROOT/tools/mirrored-defs.txt"
+DEFS_AWK="$ROOT/tools/mirrored-defs.awk"
+# Engine files holding the listed definitions, and the ones of them that are not vendored.
+DEF_SOURCES=$(awk '!/^(#|ignore )/ && NF == 4 { print $2 }' "$DEFS_LIST" | sort -u)
+STRUCT_SOURCES=$(awk '!/^(#|ignore )/ && NF == 4 && $4 != "vendored" { print $2 }' "$DEFS_LIST" | sort -u)
+for h in $HEADERS; do
+  STRUCT_SOURCES=$(printf '%s\n' "$STRUCT_SOURCES" | grep -vxF "$h" || true)
+done
 
 # Parse maximum supported storage format from the single source of truth in CubridHeaders.hpp.
 MAX_FMT=$(awk '/^#define[ \t]+VOLMAP_MAX_STORAGE_FORMAT[ \t]+[0-9]+/ { print $3; exit }' "$ROOT/src/ondisk/CubridHeaders.hpp" 2>/dev/null || true)
@@ -96,6 +104,10 @@ for arg in "$@"; do
 done
 [ -n "$MODE" ] || MODE="check"
 
+# "could not compare" has its own exit code in --check
+RC_FAIL=1
+[ "$MODE" != "check" ] || RC_FAIL=3
+
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/volmap-hdrs.XXXXXX")
 trap 'rm -rf "$TMP"' EXIT
 STAGE="$TMP/stage"
@@ -116,8 +128,9 @@ if [ -n "${SRC:-}" ]; then
     echo "update-headers: SRC is not a git repository: $SRC" >&2
     exit 1
   fi
+  DIRTY=""
   # shellcheck disable=SC2086
-  DIRTY=$(git -C "$SRC" status --porcelain -- VERSION $HEADERS)
+  [ -n "${REF:-}" ] || DIRTY=$(git -C "$SRC" status --porcelain -- VERSION $HEADERS $STRUCT_SOURCES src/storage/disk_manager.h)
   if [ -n "$DIRTY" ]; then
     if [ "$MODE" = "update" ]; then
       echo "update-headers: refusing to update from SRC with uncommitted changes in target files:" >&2
@@ -127,20 +140,22 @@ if [ -n "${SRC:-}" ]; then
     echo "update-headers: warning: SRC has uncommitted changes in target files (--check only):" >&2
     printf '%s\n' "$DIRTY" >&2
   fi
-  COMMIT_SHA=$(git -C "$SRC" rev-parse HEAD)
-  COMMIT_DATE=$(git -C "$SRC" show -s --format=%cI HEAD 2>/dev/null || echo "unknown")
-  if [ -f "$SRC/VERSION" ]; then
-    ENGINE_VERSION=$(tr -d ' \t\r\n' < "$SRC/VERSION")
-  elif [ -f "$SRC/BUILD_NUMBER" ]; then
-    ENGINE_VERSION=$(tr -d ' \t\r\n' < "$SRC/BUILD_NUMBER")
+  if ! COMMIT_SHA=$(git -C "$SRC" rev-parse --verify -q "${REF:-HEAD}^{commit}"); then
+    echo "update-headers: ${REF:-HEAD} not found in SRC" >&2
+    exit "$RC_FAIL"
   fi
+  COMMIT_DATE=$(git -C "$SRC" show -s --format=%cI "$COMMIT_SHA" 2>/dev/null || echo "unknown")
+  # REF reads that commit; without it the work tree is read
+  src_get() {
+    if [ -n "${REF:-}" ]; then git -C "$SRC" show "$COMMIT_SHA:$1" 2>/dev/null; else cat "$SRC/$1" 2>/dev/null; fi
+  }
+  ENGINE_VERSION=$( { src_get VERSION || src_get BUILD_NUMBER || echo unknown; } | tr -d ' \t\r\n')
   for h in $HEADERS; do
-    if [ ! -s "$SRC/$h" ]; then
-      echo "update-headers: missing or empty header in SRC: $SRC/$h" >&2
-      exit 1
-    fi
     mkdir -p "$STAGE/$(dirname "$h")"
-    cp "$SRC/$h" "$STAGE/$h"
+    if ! src_get "$h" > "$STAGE/$h" || [ ! -s "$STAGE/$h" ]; then
+      echo "update-headers: missing or empty header in SRC: $h" >&2
+      exit "$RC_FAIL"
+    fi
   done
 else
   WANT_REF=${REF:-develop}
@@ -162,7 +177,7 @@ else
   esac
   if [ -z "$COMMIT_SHA" ]; then
     echo "update-headers: failed to resolve ref '$WANT_REF' from $GIT_URL" >&2
-    exit 1
+    exit "$RC_FAIL"
   fi
 
   COMMIT_DATE=$(curl -fsSL "$API_BASE/commits/$COMMIT_SHA" 2>/dev/null \
@@ -180,7 +195,7 @@ else
     if ! curl -fsSL "$RAW_REPO/$COMMIT_SHA/$h" -o "$STAGE/$h" || [ ! -s "$STAGE/$h" ]; then
       echo "update-headers: failed to fetch $h at $COMMIT_SHA (existing headers left untouched)" >&2
       rm -f "$STAGE/$h"
-      exit 1
+      exit "$RC_FAIL"
     fi
   done
 fi
@@ -201,112 +216,89 @@ done
 
 if [ "$MODE" = "check" ]; then
   FMT_MISMATCH=0
-  STRUCT_DIFF=0
-  STRUCT_UNVERIFIED=0
+  DEF_DIFF=0
+  UNVERIFIED=0
+  SRC_DIFF=0
+  OLD_SHA=${BASE:-$OLD_SHA}
 
-  DM_H="$TMP/disk_manager.h"
-  if [ -n "${SRC:-}" ]; then
-    if [ -f "$SRC/src/storage/disk_manager.h" ]; then
-      cp "$SRC/src/storage/disk_manager.h" "$DM_H"
-    fi
-  else
-    curl -fsSL "$RAW_REPO/$COMMIT_SHA/src/storage/disk_manager.h" -o "$DM_H" 2>/dev/null || rm -f "$DM_H"
-  fi
-  if [ -s "$DM_H" ]; then
-    UPSTREAM_FMT=$(awk '/^#define[ \t]+DISK_STORAGE_FORMAT_REVISION[ \t]+[0-9]+/ { print $3; exit }' "$DM_H" || true)
-    case "$UPSTREAM_FMT" in
-      ''|*[!0-9]*)
-        echo "UNVERIFIED: could not parse DISK_STORAGE_FORMAT_REVISION from src/storage/disk_manager.h at $COMMIT_SHA"
-        STRUCT_UNVERIFIED=1
-        ;;
-      *)
-        echo "storage format: upstream=$UPSTREAM_FMT max_supported=$MAX_FMT"
-        if [ "$UPSTREAM_FMT" -gt "$MAX_FMT" ]; then
-          echo "FORMAT MISMATCH: upstream DISK_STORAGE_FORMAT_REVISION ($UPSTREAM_FMT) > VOLMAP_MAX_STORAGE_FORMAT ($MAX_FMT)" >&2
-          FMT_MISMATCH=1
-        fi
-        ;;
-    esac
-  else
-    echo "UNVERIFIED: could not read src/storage/disk_manager.h at $COMMIT_SHA"
-    STRUCT_UNVERIFIED=1
-  fi
-
-  MIRROR_RE='disk_volume_header|DISK_VOLUME_HEADER|file_header|FILE_HEADER|file_extensible_data|FILE_EXTENSIBLE_DATA|FILE_TYPE|FILE_INTERNAL_LOB|FILE_OOS|spage_header|SPAGE_HEADER|spage_slot|SPAGE_SLOT|heap_chain|HEAP_CHAIN|heap_hdr_stats|HEAP_PAGE_FLAG_BESTSPACE|oos_record_header|OOS_RECORD_HEADER|internal_lob_unit|INTERNAL_LOB_UNIT_'
-
-  check_struct_diff_text() {
-    _file="$1"
-    _diff="$2"
-    if printf '%s\n' "$_diff" | grep -E '^[+-]' | grep -vE '^(\+\+\+|---)' | grep -Eq "$MIRROR_RE"; then
-      echo "STRUCT SOURCE CHANGED [mirrored struct/enum touched]: $_file"
+  # get_file <commit> <path> <out>; an absent or unreadable file fails
+  get_file() {
+    mkdir -p "$(dirname "$3")"
+    if [ -n "${SRC:-}" ]; then
+      if [ "$1" = "$COMMIT_SHA" ]; then src_get "$2" > "$3"; else git -C "$SRC" show "$1:$2" > "$3" 2>/dev/null; fi
     else
-      echo "STRUCT SOURCE CHANGED [no mirrored struct keyword in diff]: $_file"
-    fi
+      curl -fsSL --retry 2 "$RAW_REPO/$1/$2" -o "$3" 2>/dev/null
+    fi && [ -s "$3" ] || { rm -f "$3"; return 1; }
   }
 
-  if [ -n "$OLD_SHA" ] && [ "$OLD_SHA" != "$COMMIT_SHA" ]; then
-    if [ -n "${SRC:-}" ]; then
-      if git -C "$SRC" cat-file -e "$OLD_SHA^{commit}" 2>/dev/null; then
-        for s in $STRUCT_SOURCES; do
-          SD=$(git -C "$SRC" diff -U3 "$OLD_SHA" "$COMMIT_SHA" -- "$s" || true)
-          if [ -n "$SD" ]; then
-            check_struct_diff_text "$s" "$SD"
-            printf '%s\n' "$SD"
-            STRUCT_DIFF=1
-          fi
-        done
-      else
-        echo "UNVERIFIED: baseline commit $OLD_SHA not in local SRC; struct-copy sources could not be compared vs $COMMIT_SHA"
-        STRUCT_UNVERIFIED=1
-      fi
-    else
-      if ! curl -fsSL "$RAW_REPO/$OLD_SHA/src/base/porting.h" -o /dev/null 2>/dev/null; then
-        echo "UNVERIFIED: baseline commit $OLD_SHA not reachable on $RAW_REPO; struct-copy sources could not be compared vs $COMMIT_SHA"
-        STRUCT_UNVERIFIED=1
-      else
-        mkdir -p "$TMP/old_struct" "$TMP/new_struct"
-        for s in $STRUCT_SOURCES; do
-          mkdir -p "$TMP/old_struct/$(dirname "$s")" "$TMP/new_struct/$(dirname "$s")"
-          has_old=0; has_new=0
-          if curl -fsSL "$RAW_REPO/$OLD_SHA/$s" -o "$TMP/old_struct/$s" 2>/dev/null; then has_old=1; fi
-          if curl -fsSL "$RAW_REPO/$COMMIT_SHA/$s" -o "$TMP/new_struct/$s" 2>/dev/null; then has_new=1; fi
-          if [ "$has_old" -eq 1 ] && [ "$has_new" -eq 1 ]; then
-            if ! cmp -s "$TMP/old_struct/$s" "$TMP/new_struct/$s"; then
-              SD=$(diff -u "$TMP/old_struct/$s" "$TMP/new_struct/$s" || true)
-              check_struct_diff_text "$s" "$SD"
-              printf '%s\n' "$SD"
-              STRUCT_DIFF=1
-            fi
-          elif [ "$has_old" -ne "$has_new" ]; then
-            echo "STRUCT SOURCE ADDED/REMOVED [mirrored struct/enum check required]: $s"
-            STRUCT_DIFF=1
-          else
-            echo "UNVERIFIED: could not fetch $s at $OLD_SHA and $COMMIT_SHA from $RAW_REPO"
-            STRUCT_UNVERIFIED=1
-          fi
-        done
-      fi
-    fi
+  if ! sh "$ROOT/tools/check-mirrored-defs.sh"; then
+    UNVERIFIED=1
   fi
 
-  # exit 0 = match
-  # exit 2 = blocking: upstream DISK_STORAGE_FORMAT_REVISION > VOLMAP_MAX_STORAGE_FORMAT
-  # exit 3 = blocking: struct-copy sources or disk_manager.h could not be compared
-  # exit 4 = warning only (non-blocking): compatible format, headers/struct sources changed
-  if [ "$FMT_MISMATCH" -ne 0 ]; then
-    echo "storage format mismatch vs VOLMAP_MAX_STORAGE_FORMAT=$MAX_FMT (exit 2)" >&2
+  UPSTREAM_FMT=""
+  if get_file "$COMMIT_SHA" src/storage/disk_manager.h "$TMP/disk_manager.h"; then
+    UPSTREAM_FMT=$(awk '/^#define[ \t]+DISK_STORAGE_FORMAT_REVISION[ \t]+[0-9]+/ { print $3; exit }' "$TMP/disk_manager.h")
+  fi
+  case "$UPSTREAM_FMT" in
+    ''|*[!0-9]*)
+      echo "UNVERIFIED: could not read DISK_STORAGE_FORMAT_REVISION from src/storage/disk_manager.h at $COMMIT_SHA"
+      UNVERIFIED=1
+      ;;
+    *)
+      echo "storage format: upstream=$UPSTREAM_FMT max_supported=$MAX_FMT"
+      if [ "$UPSTREAM_FMT" -gt "$MAX_FMT" ]; then
+        echo "FORMAT MISMATCH: upstream DISK_STORAGE_FORMAT_REVISION ($UPSTREAM_FMT) > VOLMAP_MAX_STORAGE_FORMAT ($MAX_FMT)" >&2
+        FMT_MISMATCH=1
+      fi
+      ;;
+  esac
+
+  for s in $DEF_SOURCES; do
+    names=$(awk -v f="$s" '!/^(#|ignore )/ && NF == 4 && $2 == f && !seen[$1]++ { printf "%s ", $1 }' "$DEFS_LIST")
+    ok=1
+    [ -n "$OLD_SHA" ] && get_file "$OLD_SHA" "$s" "$TMP/old/$s" || { echo "UNVERIFIED: no $s at baseline '$OLD_SHA'"; ok=0; }
+    get_file "$COMMIT_SHA" "$s" "$TMP/new/$s" || { echo "UNVERIFIED: no $s at $COMMIT_SHA"; ok=0; }
+    if [ "$ok" -eq 0 ]; then
+      UNVERIFIED=1
+      continue
+    fi
+    awk -v NAMES="$names" -f "$DEFS_AWK" "$TMP/old/$s" > "$TMP/old.defs"
+    awk -v NAMES="$names" -f "$DEFS_AWK" "$TMP/new/$s" > "$TMP/new.defs"
+    r=$(awk -F '\t' -v f="$s" '
+      NR == FNR { o[$1] = $2; next }
+      $2 == "-" || o[$1] == "-" || !($1 in o) {
+        print "UNVERIFIED: definition not found " (($2 == "-") ? "upstream" : "at the baseline") ": " $1 " (" f ")"; next }
+      $2 != o[$1] {
+        print "DEFINITION CHANGED: " $1 " (" f ")"
+        n = split(o[$1], a, /[;,{]/); m = split($2, b, /[;,{]/)
+        for (i = 1; i <= m; i++) cnt[b[i]]++
+        for (i = 1; i <= n; i++) if (cnt[a[i]] > 0) cnt[a[i]]--; else print "  - " a[i]
+        split("", cnt)
+        for (i = 1; i <= n; i++) cnt[a[i]]++
+        for (i = 1; i <= m; i++) if (cnt[b[i]] > 0) cnt[b[i]]--; else print "  + " b[i]
+        split("", cnt) }' "$TMP/old.defs" "$TMP/new.defs")
+    [ -z "$r" ] || printf '%s\n' "$r"
+    case "$r" in *"DEFINITION CHANGED:"*) DEF_DIFF=1 ;; esac
+    case "$r" in *"UNVERIFIED:"*) UNVERIFIED=1 ;; esac
+    if ! cmp -s "$TMP/old/$s" "$TMP/new/$s"; then
+      SRC_DIFF=1
+      [ -n "$r" ] || echo "SOURCE CHANGED, no listed definition differs: $s"
+    fi
+  done
+
+  if [ "$FMT_MISMATCH" -ne 0 ] || [ "$DEF_DIFF" -ne 0 ]; then
+    echo "on-disk definitions differ from the baseline $OLD_SHA, or the storage format is newer than $MAX_FMT (exit 2)" >&2
     exit 2
   fi
-  if [ "$STRUCT_UNVERIFIED" -ne 0 ]; then
-    echo "struct-copy sources or DISK_STORAGE_FORMAT_REVISION could not be compared (exit 3)" >&2
+  if [ "$UNVERIFIED" -ne 0 ]; then
+    echo "some definitions could not be compared (exit 3)" >&2
     exit 3
   fi
-  if [ "$DIFF_FOUND" -ne 0 ] || [ "$STRUCT_DIFF" -ne 0 ]; then
-    [ "$DIFF_FOUND" -ne 0 ] && echo "WARNING: header differences found vs vendored tree (format compatible)" >&2
-    [ "$STRUCT_DIFF" -ne 0 ] && echo "WARNING: struct-copy upstream source differences found (manual review of src/ondisk/storage_ondisk_layout.hpp advised)" >&2
+  if [ "$DIFF_FOUND" -ne 0 ] || [ "$SRC_DIFF" -ne 0 ]; then
+    echo "WARNING: engine files changed, but no listed on-disk definition did (exit 4)" >&2
     exit 4
   fi
-  echo "headers, struct-copy sources, and storage format match vendored baseline ($COMMIT_SHA)"
+  echo "headers, on-disk definitions and storage format match the baseline ($COMMIT_SHA)"
   exit 0
 fi
 
@@ -331,7 +323,7 @@ done
   printf '\nSTUB_FILES (minimal unused declarations, not upstream originals):\n'
   printf 'stub/numeric_opfunc.h\n'
   printf 'stub/sha1.h\n'
-  printf '\nSTRUCT_COPY_SOURCES (mirrored in src/ondisk/storage_ondisk_layout.hpp):\n'
+  printf '\nSTRUCT_COPY_SOURCES (definitions listed in tools/mirrored-defs.txt):\n'
   for s in $STRUCT_SOURCES; do
     printf '%s\n' "$s"
   done

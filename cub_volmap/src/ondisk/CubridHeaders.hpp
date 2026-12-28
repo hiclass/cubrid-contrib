@@ -37,10 +37,10 @@
 #endif
 #endif
 #if !defined (OR_RECORD_FLAG_HAS_OOS)
-#define OR_RECORD_FLAG_HAS_OOS 0x08
+#define OR_RECORD_FLAG_HAS_OOS 0x08	/* [mirror: OR_RECORD_FLAG_HAS_OOS] */
 #endif
 #if !defined (OR_VAR_FLAG_MASK)
-#define OR_VAR_FLAG_MASK 0x3
+#define OR_VAR_FLAG_MASK 0x3	/* [mirror: OR_VAR_FLAG_MASK] */
 #endif
 #include "file_io.h"
 #include "storage_ondisk_layout.hpp"
@@ -93,8 +93,8 @@ namespace cub_volmap
 
   /* Legacy PAGE_OVERFLOW chunk headers (OVERFLOW_FIRST_PART = next_vpid + length,
    * OVERFLOW_REST_PART = next_vpid). */
-  constexpr int kOvfFirstHdrBytes = 12;
-  constexpr int kOvfRestHdrBytes = 8;
+  constexpr int kOvfFirstHdrBytes = 12;	/* [mirror: overflow_first_part] */
+  constexpr int kOvfRestHdrBytes = 8;	/* [mirror: overflow_rest_part] */
   static_assert (sizeof (VPID) == 8, "VPID size mismatch");
 
   inline bool isPageOos (int ptype) noexcept

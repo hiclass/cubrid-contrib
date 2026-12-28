@@ -392,22 +392,28 @@ sh tools/release.sh 0.7 --publish    # gh 인증 상태에서 초안(draft) 릴�
 
 ```sh
 sh tools/update-headers.sh --check           # latest develop (또는 REF=<태그|해시> / SRC=<경로>) 와 차이 확인
-                                             #   종료코드 0 = 일치, 2 = develop 의 저장 형식 > VOLMAP_MAX_STORAGE_FORMAT, 3 = 비교하지 못함, 4 = 형식은 호환되나 헤더·구조체 소스 변경(경고)
+                                             #   종료코드 0 = 일치, 2 = 정의가 다르거나 저장 형식이 지원 범위를 넘음, 3 = 비교하지 못함, 4 = 그 밖의 변경(경고)
 sh tools/update-headers.sh --update --build  # 헤더·HEADER_SOURCE.txt 갱신 및 빌드 확인 (SRC 미커밋 수정 시 거부)
 sh tools/smoke-test.sh [db|volume-file]      # 오프라인 빌드·--version·--help·--plain·JSON 검증
 git add third_party/cubrid_headers && git commit
 ```
 
 새 엔진 버전(11.5 이후 등)이 나오면 아래 순서로 반영한다:
-1. `sh tools/update-headers.sh --check`(또는 `SRC=<cubrid 클론> sh tools/update-headers.sh --check`)로 헤더 차이와 `STRUCT SOURCE CHANGED`(`disk_manager.c`·`file_manager.c/h`·`slotted_page.h`·`oos_file.hpp`·`internal_lob_unit.hpp`) 및 `DISK_STORAGE_FORMAT_REVISION` 을 먼저 확인. `--update` 가 기준 커밋을 옮기면 그 뒤의 `--check` 는 구조체 소스를 비교하지 않으므로 순서를 바꾸지 않는다.
+1. `sh tools/update-headers.sh --check`(또는 `SRC=<cubrid 클론> [REF=<커밋>] sh tools/update-headers.sh --check`)로 `DEFINITION CHANGED` 항목과 `DISK_STORAGE_FORMAT_REVISION` 을 먼저 확인. 비교 대상은 `tools/mirrored-defs.txt` 에 적힌 구조체·열거형·상수이며, 주석과 공백은 비교하지 않는다. `--update` 가 기준 커밋을 옮기면 그 뒤의 `--check` 는 이전 기준과 비교하지 않으므로 순서를 바꾸지 않는다(이전 기준은 `BASE=<커밋>` 으로 지정).
 
    | 종료코드 | 의미 | 릴리스 워크플로 |
    |---|---|---|
-   | `0` | 헤더·구조체 참조 소스·저장 형식 모두 일치 | 통과 |
-   | `2` | 공식 `develop` 의 `DISK_STORAGE_FORMAT_REVISION` > `VOLMAP_MAX_STORAGE_FORMAT` (형식 불일치) | **차단** |
-   | `3` | 구조체 참조 소스 또는 `disk_manager.h` 비교 불가 | **차단** |
-   | `4` | 저장 형식 호환, 단 구조체 참조 소스 또는 내장 헤더 변경됨 | 경고만(통과) |
-2. `tools/update-headers.sh --update --build` 로 기준 헤더를 갱신하고 컴파일 확인한 뒤, 1 에서 확인한 구조체 변경을 `src/ondisk/storage_ondisk_layout.hpp` 의 온디스크 구조체(`DISK_VOLUME_HEADER`·`FILE_HEADER`·`FILEIO_PAGE_RESERVED`·`SPAGE_HEADER`)에 반영.
+   | `0` | 헤더·정의·저장 형식 모두 일치 | 통과 |
+   | `2` | 목록의 정의가 기준 커밋과 다르거나, `DISK_STORAGE_FORMAT_REVISION` > `VOLMAP_MAX_STORAGE_FORMAT` | **차단** |
+   | `3` | 정의를 찾지 못했거나, 소스를 받지 못했거나, 도구의 사본이 목록에 빠져 있어 비교하지 못함 | **차단** |
+   | `4` | 엔진 파일은 바뀌었지만 목록의 정의는 같음 | 경고만(통과) |
+
+   여러 조건이 겹치면 2, 3, 4 순으로 앞의 것이 나온다. `SRC` 경로가 잘못되는 등 실행 자체의 오류는 1 이고 릴리스도 멈춘다.
+
+   잡지 못하는 경우: 정의는 그대로인데 엔진이 쓰는 방식만 바뀐 경우(예비 필드에 새 의미를 준 경우 등), 조건부 컴파일이나 목록에 없는 다른 곳의 타입 정의가 바뀌어 크기가 달라지는 경우.
+
+   엔진 정의를 새로 베껴 오면 `tools/mirrored-defs.txt` 에 추가한다. `src/ondisk/storage_ondisk_layout.hpp` 와 내장 헤더의 누락은 `tools/check-mirrored-defs.sh` 가 찾아 실패한다. 그 밖의 소스에 둔 사본은 `[mirror: 엔진 이름]` 주석을 달아야 검사되며, 주석이 없는 사본은 찾지 못한다.
+2. `tools/update-headers.sh --update --build` 로 기준 헤더를 갱신하고 컴파일 확인한 뒤, 1 에서 확인한 정의 변경을 `src/ondisk/storage_ondisk_layout.hpp` 의 온디스크 구조체(`DISK_VOLUME_HEADER`·`FILE_HEADER`·`FILEIO_PAGE_RESERVED`·`SPAGE_HEADER`)에 반영.
 3. 변경이 반영된 `src/storage/VolumeLayout.cpp` 의 `kSupportedVersions[]` 에 새 버전 스펙 추가(스펙 선택·경고 문구·`--version` 지원 범위가 함께 따라감). 필요 시 아래 소스 위치의 레이아웃 해석 로직 보완.
 4. `README.md` 와 `docs/usage.md` 의 지원 버전 문구를 새 범위에 맞게 수정하고 `tools/smoke-test.sh` 통과 확인 후 커밋.
 

@@ -98,7 +98,7 @@ jobs:
           path: ${{ env.VOLMAP_CACHE_DIR }}
           key: volmap-non-gnu-tc-clang${{ env.CLANG_MAJOR }}-${{ hashFiles(format('{0}/tools/build_release.sh', env.TOOL_DIR)) }}
 
-      - name: Verify upstream CUBRID storage format compatibility (update-headers.sh --check)
+      - name: Verify on-disk definitions and storage format against upstream (update-headers.sh --check)
         shell: bash
         run: |
           cd "$TOOL_DIR"
@@ -107,10 +107,10 @@ jobs:
           rc=$?
           set -e
           case "$rc" in
-            0) echo "headers, struct sources, and storage format match" ;;
-            4) echo "::warning::vendored headers or struct-copy sources changed upstream, but DISK_STORAGE_FORMAT_REVISION is still supported" ;;
-            2) echo "::error::upstream DISK_STORAGE_FORMAT_REVISION exceeds VOLMAP_MAX_STORAGE_FORMAT (blocking release)"; exit 2 ;;
-            3) echo "::error::could not verify upstream struct-copy sources or DISK_STORAGE_FORMAT_REVISION (blocking release)"; exit 3 ;;
+            0) echo "headers, on-disk definitions and storage format match" ;;
+            4) echo "::warning::engine files changed upstream, but no on-disk definition used by the tool did" ;;
+            2) echo "::error::an on-disk definition differs upstream, or the storage format is newer than supported (blocking release)"; exit 2 ;;
+            3) echo "::error::could not compare the on-disk definitions with upstream (blocking release)"; exit 3 ;;
             *) echo "::error::update-headers.sh --check failed (exit $rc)"; exit "$rc" ;;
           esac
 

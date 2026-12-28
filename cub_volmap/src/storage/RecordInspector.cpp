@@ -151,6 +151,7 @@ namespace cub_volmap
 	    break;
 	  }
 	const auto *hdrPrv = reinterpret_cast<const FILEIO_PAGE_RESERVED *> (iopage.data ());
+	/* [mirror: FILEIO_PAGE_FLAG_ENCRYPTED_MASK] */
 	if (hdrPrv->pageid != oid.pageid || hdrPrv->volid != vol->volId () || (hdrPrv->pflag & 0x3) != 0)
 	  {
 	    break;
@@ -742,13 +743,16 @@ namespace cub_volmap
       o.volid = beShort (p + 6);
       return o;
     }
-    constexpr int kOrcClassVarAttCount = 17;	/* ORC_LAST_INDEX, identical 10.1 .. 11.5 */
-    constexpr int kOrcRepDirOffset = 8;		/* ORC_REP_DIR_OFFSET */
-    constexpr int kCatalogReprItemSize = 16;	/* CATALOG_REPR_ITEM_SIZE */
-    constexpr int kCatalogClsInfoSize = 56;	/* CATALOG_CLS_INFO_SIZE */
-    constexpr int kCatalogDiskReprSize = 56;	/* CATALOG_DISK_REPR_SIZE */
-    constexpr int kCatalogDiskAttrSize = 88;	/* CATALOG_DISK_ATTR_SIZE */
-    constexpr int kCatalogDiskAttrClassOidOff = 20;
+    constexpr int kOrcClassVarAttCount = 17;	/* [mirror: ORC_LAST_INDEX], identical 10.1 .. 11.5 */
+    constexpr int kOrcRepDirOffset = 8;		/* [mirror: ORC_REP_DIR_OFFSET] */
+    constexpr int kCatalogReprItemSize = 16;	/* [mirror: CATALOG_REPR_ITEM_SIZE] */
+    /* Fields of a directory item, read as page VPID / repr id / slot id:
+     * [mirror: CATALOG_REPR_ITEM_PAGEID_PAGEID_OFF] [mirror: CATALOG_REPR_ITEM_PAGEID_VOLID_OFF]
+     * [mirror: CATALOG_REPR_ITEM_REPRID_OFF] [mirror: CATALOG_REPR_ITEM_SLOTID_OFF] */
+    constexpr int kCatalogClsInfoSize = 56;	/* [mirror: CATALOG_CLS_INFO_SIZE] */
+    constexpr int kCatalogDiskReprSize = 56;	/* [mirror: CATALOG_DISK_REPR_SIZE] */
+    constexpr int kCatalogDiskAttrSize = 88;	/* [mirror: CATALOG_DISK_ATTR_SIZE] */
+    constexpr int kCatalogDiskAttrClassOidOff = 20;	/* [mirror: CATALOG_DISK_ATTR_CLASSOID_OFF] */
   } // namespace
 
   /* Class name from an assembled class record (OR format): var attribute 0 of the class object. */
@@ -833,7 +837,7 @@ namespace cub_volmap
     hdrSize += (mvccFlags & OR_MVCC_FLAG_VALID_PREV_VERSION) ? 8 : 0;
     const unsigned int offFlag = repidAndFlags & OR_OFFSET_SIZE_FLAG;
     const int offsetSize = (offFlag == OR_OFFSET_SIZE_1BYTE) ? 1 : (offFlag == OR_OFFSET_SIZE_2BYTE) ? 2 : 4;
-    const int varTable = ((offsetSize * (kOrcClassVarAttCount + 1)) + 3) & ~3; /* OR_VAR_TABLE_SIZE_INTERNAL */
+    const int varTable = ((offsetSize * (kOrcClassVarAttCount + 1)) + 3) & ~3; /* [mirror: OR_VAR_TABLE_SIZE_INTERNAL] */
     const int fixedOff = hdrSize + varTable;
     if (fixedOff + kOrcRepDirOffset + 8 > reclen)
       {
@@ -1050,6 +1054,8 @@ namespace cub_volmap
       {
 	if (rec != nullptr && len >= 16)
 	  {
+	    /* [mirror: CATALOG_PGHEADER_OVFL_PGID_PAGEID_OFF] [mirror: CATALOG_PGHEADER_OVFL_PGID_VOLID_OFF] */
+	    /* [mirror: CATALOG_PGHEADER_DIR_CNT_OFF] [mirror: CATALOG_PGHEADER_PG_OVFL_OFF] */
 	    std::snprintf (what, sizeof (what), "catalog page header  dir records %d, overflow page %d|%d%s",
 			   beInt (rec + 8), static_cast<int> (beShort (rec + 4)), beInt (rec),
 			   beInt (rec + 12) ? ", is overflow page" : "");
@@ -1074,6 +1080,7 @@ namespace cub_volmap
 	      {
 		if (rec != nullptr && len >= kCatalogClsInfoSize)
 		  {
+		    /* [mirror: CATALOG_CLS_INFO_TOT_PAGES_OFF] [mirror: CATALOG_CLS_INFO_TOT_OBJS_OFF] */
 		    std::snprintf (what, sizeof (what), "class info of %s  pages %d, objects %d", e.cls.c_str (),
 				   beInt (rec + 12), beInt (rec + 16));
 		  }
@@ -1086,6 +1093,7 @@ namespace cub_volmap
 	      {
 		if (rec != nullptr && len >= kCatalogDiskReprSize)
 		  {
+		    /* [mirror: CATALOG_DISK_REPR_N_FIXED_OFF] [mirror: CATALOG_DISK_REPR_N_VARIABLE_OFF] */
 		    std::snprintf (what, sizeof (what), "disk representation #%d of %s  (%d fixed, %d variable attrs)",
 				   e.reprId, e.cls.c_str (), beInt (rec + 4), beInt (rec + 12));
 		  }

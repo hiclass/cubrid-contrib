@@ -15,6 +15,7 @@ root (`cub_volmap/`). Everything compiles against `src/` and the vendored
 | `check-storage-format.sh <db_vinf>` | any offline DB | Slot, LOB, OOS and bestspace decoding match values computed independently from the same DB |
 | `check-vinf-relocated.sh <dir>` | directory holding `lbvdb` | A copied `_vinf` opens the copy: chain notes, server state, temp path |
 | `check-refresh-fs.sh <db_vinf>` | offline DB, root (mounts a ramfs in a private namespace) | Refresh short-circuit is used only on verified local filesystems |
+| `check-update-headers.sh [cubrid-clone]` | a CUBRID clone with the baseline commit for the exit-code cases; it is only read | Missing-copy guard, `update-headers.sh --check` exit codes 0/2/3/4 |
 | `check-bufmap-flags.sh` | none | `--bufmap` snapshot bit decoding (buffered / unflushed / flushing) |
 
 Reproducers run by `check-repros.sh` (all synthetic volumes written to a temp dir):

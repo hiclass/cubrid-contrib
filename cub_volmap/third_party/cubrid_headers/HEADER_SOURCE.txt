@@ -30,9 +30,15 @@ STUB_FILES (minimal unused declarations, not upstream originals):
 stub/numeric_opfunc.h
 stub/sha1.h
 
-STRUCT_COPY_SOURCES (mirrored in src/ondisk/storage_ondisk_layout.hpp):
+STRUCT_COPY_SOURCES (definitions listed in tools/mirrored-defs.txt):
+src/base/object_representation.h
 src/storage/disk_manager.c
-src/storage/file_manager.h
 src/storage/file_manager.c
-src/storage/slotted_page.h
+src/storage/file_manager.h
+src/storage/heap_file.c
+src/storage/internal_lob_unit.hpp
 src/storage/oos_file.hpp
+src/storage/overflow_file.h
+src/storage/slotted_page.h
+src/storage/system_catalog.c
+src/transaction/log_storage.hpp

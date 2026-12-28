@@ -705,7 +705,7 @@ namespace cub_volmap
     const size_t n = std::fread (buf, 1, sizeof (buf), fp);
     std::fclose (fp);
 
-    static constexpr char kLogActiveMagic[] = "CUBRID/LogActive";
+    static constexpr char kLogActiveMagic[] = "CUBRID/LogActive";	/* [mirror: CUBRID_MAGIC_LOG_ACTIVE] */
     static constexpr size_t kLogActiveMagicLen = sizeof (kLogActiveMagic) - 1;
     size_t scanStart = n;
     for (size_t off = 0; off + kLogActiveMagicLen <= n; off++)
@@ -782,7 +782,7 @@ namespace cub_volmap
 	return false;
       }
     const size_t n = static_cast<size_t> (got);
-    static constexpr char kLogActiveMagic[] = "CUBRID/LogActive";
+    static constexpr char kLogActiveMagic[] = "CUBRID/LogActive";	/* [mirror: CUBRID_MAGIC_LOG_ACTIVE] */
     static constexpr size_t kLogActiveMagicLen = sizeof (kLogActiveMagic) - 1;
     size_t scanStart = n;
     for (size_t off = 0; off + kLogActiveMagicLen <= n; off++)
@@ -818,7 +818,7 @@ namespace cub_volmap
 		&& (logp == 4096 || logp == 8192 || logp == 16384)
 		&& buf[i + 24] <= 1)
 	      {
-		/* Verified identical across CUBRID 10.1-11.5 relative to db_release:
+		/* [mirror: log_header] Verified identical across CUBRID 10.1-11.5 relative to db_release:
 		 * +32 mvcc_next_id, +64 append_lsa, +72 chkpt_lsa. */
 		std::memcpy (&out.mvccNextId, buf + i + 32, sizeof (out.mvccNextId));
 		std::memcpy (&out.appendLsa, buf + i + 64, sizeof (out.appendLsa));

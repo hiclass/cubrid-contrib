@@ -1,0 +1,115 @@
+# Engine definitions this tool holds a copy of. The only list: update-headers.sh --check compares each one between
+# the baseline commit and upstream, and check-mirrored-defs.sh verifies that no copy in the tree is missing here.
+#
+# <engine name> <engine file> <name in this tool> <file in this tool>
+#   "vendored"       the copy is the unmodified engine header under third_party/cubrid_headers
+#   other src files  the copy carries a "[mirror: <engine name>]" comment
+# ignore <name> <reason>
+#   a name of a vendored header (or of storage_ondisk_layout.hpp) that does not describe disk contents
+
+FILE_TYPE                       src/storage/file_manager.h        FILE_TYPE                       src/ondisk/storage_ondisk_layout.hpp
+file_heap_des                   src/storage/file_manager.h        file_heap_des                   src/ondisk/storage_ondisk_layout.hpp
+file_ovf_heap_des               src/storage/file_manager.h        file_ovf_heap_des               src/ondisk/storage_ondisk_layout.hpp
+file_oos_des                    src/storage/file_manager.h        file_oos_des                    src/ondisk/storage_ondisk_layout.hpp
+file_btree_des                  src/storage/file_manager.h        file_btree_des                  src/ondisk/storage_ondisk_layout.hpp
+file_ovf_btree_des              src/storage/file_manager.h        file_ovf_btree_des              src/ondisk/storage_ondisk_layout.hpp
+file_ehash_des                  src/storage/file_manager.h        file_ehash_des                  src/ondisk/storage_ondisk_layout.hpp
+file_vacuum_data_des            src/storage/file_manager.h        file_vacuum_data_des            src/ondisk/storage_ondisk_layout.hpp
+FILE_DESCRIPTORS_SIZE           src/storage/file_manager.h        FILE_DESCRIPTORS_SIZE           src/ondisk/storage_ondisk_layout.hpp
+file_descriptors                src/storage/file_manager.h        file_descriptors                src/ondisk/storage_ondisk_layout.hpp
+file_tablespace                 src/storage/file_manager.h        file_tablespace                 src/ondisk/storage_ondisk_layout.hpp
+FILE_ALLOC_BITMAP               src/storage/file_manager.h        FILE_ALLOC_BITMAP               src/ondisk/storage_ondisk_layout.hpp
+FILE_FULL_PAGE_BITMAP           src/storage/file_manager.h        FILE_FULL_PAGE_BITMAP           src/ondisk/storage_ondisk_layout.hpp
+FILE_EMPTY_PAGE_BITMAP          src/storage/file_manager.h        FILE_EMPTY_PAGE_BITMAP          src/ondisk/storage_ondisk_layout.hpp
+FILE_ALLOC_BITMAP_NBITS         src/storage/file_manager.h        FILE_ALLOC_BITMAP_NBITS         src/ondisk/storage_ondisk_layout.hpp
+file_partial_sector             src/storage/file_manager.h        file_partial_sector             src/ondisk/storage_ondisk_layout.hpp
+FILE_PARTIAL_SECTOR_INITIALIZER src/storage/file_manager.h        FILE_PARTIAL_SECTOR_INITIALIZER src/ondisk/storage_ondisk_layout.hpp
+spage_header                    src/storage/slotted_page.h        spage_header                    src/ondisk/storage_ondisk_layout.hpp
+spage_slot                      src/storage/slotted_page.h        spage_slot                      src/ondisk/storage_ondisk_layout.hpp
+disk_volume_header              src/storage/disk_manager.c        disk_volume_header              src/ondisk/storage_ondisk_layout.hpp
+file_header                     src/storage/file_manager.c        file_header                     src/ondisk/storage_ondisk_layout.hpp
+file_extensible_data            src/storage/file_manager.c        file_extensible_data            src/ondisk/storage_ondisk_layout.hpp
+oos_record_header               src/storage/oos_file.hpp          oos_record_header               src/ondisk/storage_ondisk_layout.hpp
+internal_lob_unit_header        src/storage/internal_lob_unit.hpp InternalLobUnitHeader           src/ondisk/storage_ondisk_layout.hpp
+INTERNAL_LOB_UNIT_CHUNKS        src/storage/internal_lob_unit.hpp kInternalLobUnitChunks          src/ondisk/storage_ondisk_layout.hpp
+INTERNAL_LOB_UNIT_HEADER_SIZE   src/storage/internal_lob_unit.hpp kInternalLobUnitHeaderSize      src/ondisk/storage_ondisk_layout.hpp
+INTERNAL_LOB_UNIT_COMPRESSED    src/storage/internal_lob_unit.hpp kInternalLobUnitCompressedFlag  src/ondisk/storage_ondisk_layout.hpp
+HEAP_PAGE_FLAG_BESTSPACE        src/storage/heap_file.c           HEAP_PAGE_FLAG_BESTSPACE        src/ondisk/storage_ondisk_layout.hpp
+heap_chain                      src/storage/heap_file.c           heap_chain                      src/ondisk/storage_ondisk_layout.hpp
+heap_hdr_stats                  src/storage/heap_file.c           heap_hdr_stats_prefix           src/ondisk/storage_ondisk_layout.hpp
+overflow_first_part             src/storage/overflow_file.h       kOvfFirstHdrBytes               src/ondisk/CubridHeaders.hpp
+overflow_rest_part              src/storage/overflow_file.h       kOvfRestHdrBytes                src/ondisk/CubridHeaders.hpp
+file_track_item                 src/storage/file_manager.c        TrackItem                       src/storage/FileDiscovery.hpp
+file_track_metadata             src/storage/file_manager.c        TrackItem                       src/storage/FileDiscovery.hpp
+file_track_heap_metadata        src/storage/file_manager.c        TrackItem                       src/storage/FileDiscovery.hpp
+log_header                      src/transaction/log_storage.hpp   readActiveLogLsa                src/core/DatabaseConfig.cpp
+CATALOG_REPR_ITEM_SIZE          src/storage/system_catalog.c      kCatalogReprItemSize            src/storage/RecordInspector.cpp
+CATALOG_CLS_INFO_SIZE           src/storage/system_catalog.c      kCatalogClsInfoSize             src/storage/RecordInspector.cpp
+CATALOG_DISK_REPR_SIZE          src/storage/system_catalog.c      kCatalogDiskReprSize            src/storage/RecordInspector.cpp
+CATALOG_DISK_ATTR_SIZE          src/storage/system_catalog.c      kCatalogDiskAttrSize            src/storage/RecordInspector.cpp
+CATALOG_DISK_ATTR_CLASSOID_OFF  src/storage/system_catalog.c      kCatalogDiskAttrClassOidOff     src/storage/RecordInspector.cpp
+CATALOG_PGHEADER_OVFL_PGID_PAGEID_OFF src/storage/system_catalog.c      describeCatalogSlot             src/storage/RecordInspector.cpp
+CATALOG_PGHEADER_OVFL_PGID_VOLID_OFF src/storage/system_catalog.c      describeCatalogSlot             src/storage/RecordInspector.cpp
+CATALOG_PGHEADER_DIR_CNT_OFF    src/storage/system_catalog.c      describeCatalogSlot             src/storage/RecordInspector.cpp
+CATALOG_PGHEADER_PG_OVFL_OFF    src/storage/system_catalog.c      describeCatalogSlot             src/storage/RecordInspector.cpp
+CATALOG_CLS_INFO_TOT_PAGES_OFF  src/storage/system_catalog.c      describeCatalogSlot             src/storage/RecordInspector.cpp
+CATALOG_CLS_INFO_TOT_OBJS_OFF   src/storage/system_catalog.c      describeCatalogSlot             src/storage/RecordInspector.cpp
+CATALOG_DISK_REPR_N_FIXED_OFF   src/storage/system_catalog.c      describeCatalogSlot             src/storage/RecordInspector.cpp
+CATALOG_DISK_REPR_N_VARIABLE_OFF src/storage/system_catalog.c      describeCatalogSlot             src/storage/RecordInspector.cpp
+CATALOG_REPR_ITEM_PAGEID_PAGEID_OFF src/storage/system_catalog.c      addClassToCatalogMap            src/storage/RecordInspector.cpp
+CATALOG_REPR_ITEM_PAGEID_VOLID_OFF src/storage/system_catalog.c      addClassToCatalogMap            src/storage/RecordInspector.cpp
+CATALOG_REPR_ITEM_REPRID_OFF    src/storage/system_catalog.c      addClassToCatalogMap            src/storage/RecordInspector.cpp
+CATALOG_REPR_ITEM_SLOTID_OFF    src/storage/system_catalog.c      addClassToCatalogMap            src/storage/RecordInspector.cpp
+FILEIO_PAGE_FLAG_ENCRYPTED_MASK src/storage/file_io.h             resolveClassName                src/storage/RecordInspector.cpp
+ORC_LAST_INDEX                  src/base/object_representation.h  kOrcClassVarAttCount            src/storage/RecordInspector.cpp
+ORC_REP_DIR_OFFSET              src/base/object_representation.h  kOrcRepDirOffset                src/storage/RecordInspector.cpp
+OR_VAR_TABLE_SIZE_INTERNAL      src/base/object_representation.h  parseClassName                  src/storage/RecordInspector.cpp
+OR_VAR_FLAG_MASK                src/base/object_representation.h  OR_VAR_FLAG_MASK                src/ondisk/CubridHeaders.hpp
+CUBRID_MAGIC_LOG_ACTIVE         src/storage/storage_common.h      kLogActiveMagic                 src/core/DatabaseConfig.cpp
+PAGE_TYPE                       src/storage/storage_common.h      PAGE_TYPE                       vendored
+REC_HOME                        src/storage/storage_common.h      REC_HOME                        vendored
+DISK_SECTOR_NPAGES              src/storage/storage_common.h      DISK_SECTOR_NPAGES              vendored
+CUBRID_MAGIC_DATABASE_VOLUME    src/storage/storage_common.h      CUBRID_MAGIC_DATABASE_VOLUME    vendored
+CUBRID_MAGIC_MAX_LENGTH         src/storage/storage_common.h      CUBRID_MAGIC_MAX_LENGTH         vendored
+DB_VOLPURPOSE                   src/compat/dbtype_def.h           DB_VOLPURPOSE                   vendored
+DB_VOLTYPE                      src/compat/dbtype_def.h           DB_VOLTYPE                      vendored
+hfid                            src/storage/storage_common.h      hfid                            vendored
+btid                            src/storage/storage_common.h      btid                            vendored
+VOLID                           src/storage/storage_common.h      VOLID                           vendored
+PAGEID                          src/storage/storage_common.h      PAGEID                          vendored
+SECTID                          src/storage/storage_common.h      SECTID                          vendored
+DKNPAGES                        src/storage/storage_common.h      DKNPAGES                        vendored
+DKNSECTS                        src/storage/storage_common.h      DKNSECTS                        vendored
+PGNSLOTS                        src/storage/storage_common.h      PGNSLOTS                        vendored
+MVCCID                          src/storage/storage_common.h      MVCCID                          vendored
+fileio_page                     src/storage/file_io.h             fileio_page                     vendored
+fileio_page_reserved            src/storage/file_io.h             fileio_page_reserved            vendored
+fileio_page_watermark           src/storage/file_io.h             fileio_page_watermark           vendored
+log_lsa                         src/transaction/log_lsa.hpp       log_lsa                         vendored
+db_identifier                   src/compat/dbtype_def.h           db_identifier                   vendored
+vpid                            src/compat/dbtype_def.h           vpid                            vendored
+vfid                            src/compat/dbtype_def.h           vfid                            vendored
+vsid                            src/compat/dbtype_def.h           vsid                            vendored
+OID                             src/compat/dbtype_def.h           OID                             vendored
+OR_MVCC_FLAG_VALID_DELID        src/base/object_representation_constants.h OR_MVCC_FLAG_VALID_DELID        vendored
+OR_MVCC_FLAG_VALID_INSID        src/base/object_representation_constants.h OR_MVCC_FLAG_VALID_INSID        vendored
+OR_MVCC_FLAG_VALID_PREV_VERSION src/base/object_representation_constants.h OR_MVCC_FLAG_VALID_PREV_VERSION vendored
+OR_OFFSET_SIZE_1BYTE            src/base/object_representation_constants.h OR_OFFSET_SIZE_1BYTE            vendored
+OR_OFFSET_SIZE_2BYTE            src/base/object_representation_constants.h OR_OFFSET_SIZE_2BYTE            vendored
+OR_OFFSET_SIZE_FLAG             src/base/object_representation_constants.h OR_OFFSET_SIZE_FLAG             vendored
+OR_RECORD_FLAG_HAS_OOS          src/base/object_representation_constants.h OR_RECORD_FLAG_HAS_OOS          vendored
+OR_RECORD_FLAG_MASK             src/base/object_representation_constants.h OR_RECORD_FLAG_MASK             vendored
+OR_RECORD_FLAG_SHIFT_BITS       src/base/object_representation_constants.h OR_RECORD_FLAG_SHIFT_BITS       vendored
+OR_RECORD_MVCC_FLAG_MASK        src/base/object_representation_constants.h OR_RECORD_MVCC_FLAG_MASK        vendored
+NULL_REPRID                     src/storage/storage_common.h      NULL_REPRID                     vendored
+VOLID_MAX                       src/storage/storage_common.h      VOLID_MAX                       vendored
+OR_RECORD_FLAG_HAS_OOS          src/base/object_representation_constants.h OR_RECORD_FLAG_HAS_OOS          src/ondisk/CubridHeaders.hpp
+ignore oos_record_header_v1 frozen layout of storage formats 1 and 2
+ignore DB_PAGESIZE run-time page size, the tool detects it from the volume
+ignore OID_EQ comparison macro
+ignore OID_ISNULL comparison macro
+ignore OID_SET_NULL assignment macro
+ignore VPID_EQ comparison macro
+ignore VPID_ISNULL comparison macro
+ignore VSID_INITIALIZER initializer, not used on disk
+ignore S_ISREG portability macro

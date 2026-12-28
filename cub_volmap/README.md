@@ -91,16 +91,16 @@ Exit codes: `0` clean, `1` usage/open error (including ambiguous DB name), `2` f
 ## Updating Engine Headers & Struct Copies
 
 ```sh
-sh tools/update-headers.sh --check           # compare vendored headers + mirrored struct sources vs develop (no writes)
-                                             #   exit 0 = match, 2 = differences, 3 = baseline unavailable, struct sources not compared
+sh tools/update-headers.sh --check           # compare on-disk definitions with develop (no writes)
+                                             #   exit 0 = match, 2 = definition or storage format differs, 3 = could not compare, 4 = other changes (warning)
 sh tools/update-headers.sh --update --build  # update headers + HEADER_SOURCE.txt and verify build
 sh tools/smoke-test.sh [db-or-volume-file]   # offline build + CLI smoke check
 git add third_party/cubrid_headers && git commit
 ```
 
-Supports `REF=<tag|sha>` and `SRC=/path/to/cubrid` (refuses `--update` if target headers in `SRC` have uncommitted edits). `--check` also diffs the 5 upstream source files mirrored in `src/ondisk/storage_ondisk_layout.hpp` against the baseline commit so layout drift is flagged without automatic edits. When a new CUBRID version is released:
-1. Run `sh tools/update-headers.sh --check` (or `SRC=/path/to/cubrid sh tools/update-headers.sh --check`) to inspect both header diffs and `STRUCT SOURCE CHANGED` diffs for `disk_manager.c`, `file_manager.h`, `file_manager.c`, `slotted_page.h`, and `oos_file.hpp`.
-2. Update headers with `sh tools/update-headers.sh --update --build`, then apply any struct layout changes to `src/ondisk/storage_ondisk_layout.hpp` (plus `src/ondisk/*`, `src/storage/*`, `src/core/FormatUtil.cpp`).
+Supports `REF=<tag|sha>` and `SRC=/path/to/cubrid` (refuses `--update` if target headers in `SRC` have uncommitted edits). `--check` compares every structure, enum and constant listed in `tools/mirrored-defs.txt` between the baseline commit and upstream; `tools/check-mirrored-defs.sh` fails when a copy in `src/` is missing from that list. When a new CUBRID version is released:
+1. Run `sh tools/update-headers.sh --check` (or `SRC=/path/to/cubrid sh tools/update-headers.sh --check`) and read the `DEFINITION CHANGED` entries.
+2. Update headers with `sh tools/update-headers.sh --update --build`, then apply those changes to `src/ondisk/storage_ondisk_layout.hpp` (plus `src/ondisk/*`, `src/storage/*`, `src/core/FormatUtil.cpp`).
 3. Add the version entry to `kSupportedVersions[]` in `src/storage/VolumeLayout.cpp` (spec selection, banners, and `--version` range update automatically from that single list).
 4. Update the supported version range in `README.md` and `docs/usage.md`, then run `tools/smoke-test.sh` and commit.
 
