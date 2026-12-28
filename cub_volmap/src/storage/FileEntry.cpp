@@ -50,11 +50,12 @@ namespace cub_volmap
     return oid;
   }
 
-  void FileEntry::fillFromHeader (const FILE_HEADER &fhead)
+  void FileEntry::fillFromHeader (const FILE_HEADER &fhead, int storageFormat)
   {
     vfid = fhead.self;
     const INT32 rawType = readRawFileType (fhead);
-    ftype = (rawType >= static_cast<INT32> (FILE_TRACKER) && rawType < static_cast<INT32> (FILE_LAST))
+    const int ftLimit = fileTypeLimitForFormat (storageFormat);
+    ftype = (rawType >= static_cast<INT32> (FILE_TRACKER) && rawType < static_cast<INT32> (ftLimit))
 	      ? static_cast<FILE_TYPE> (rawType) : FILE_UNKNOWN_TYPE;
     timeCreation = fhead.time_creation;
     rootPage = fhead.vpid_sticky_first.pageid;

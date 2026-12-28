@@ -52,10 +52,10 @@ namespace cub_volmap
       int trackerSelfIndex () const noexcept { return read_.trackerSelf; }
 
       /* Write-side API (used by FileDiscovery during scan and shadow refresh). */
-      int add (const FILE_HEADER &fhead) { return writeAdd (fhead); }
+      int add (const FILE_HEADER &fhead, int storageFormat = 0) { return writeAdd (fhead, storageFormat); }
 
       int writeFind (INT16 volid, INT32 fileid) const noexcept;
-      int writeAdd (const FILE_HEADER &fhead);
+      int writeAdd (const FILE_HEADER &fhead, int storageFormat = 0);
       void writeInvalidate (int idx) noexcept;
       int writeCount () const noexcept { return static_cast<int> (write_->files.size ()); }
       bool writeIsFull () const noexcept { return write_->freeList.empty () && writeCount () >= kMaxFiles; }

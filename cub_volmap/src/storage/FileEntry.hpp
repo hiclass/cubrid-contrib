@@ -87,7 +87,7 @@ namespace cub_volmap
 
     bool isTombstone () const noexcept { return vfid.volid < 0; }
     static OID extractClassOid (const FILE_HEADER &fhead) noexcept;
-    void fillFromHeader (const FILE_HEADER &fhead);
+    void fillFromHeader (const FILE_HEADER &fhead, int storageFormat = 0);
     void invalidateCache () noexcept;
   };
 } // namespace cub_volmap

@@ -146,7 +146,8 @@ namespace cub_volmap
 	return false;
       }
     const INT32 rawType = readRawFileType (*fhead);
-    if (rawType < static_cast<INT32> (FILE_TRACKER) || rawType >= static_cast<INT32> (FILE_LAST)
+    const int ftLimit = fileTypeLimitForFormat (vol->storageFormat ());
+    if (rawType < static_cast<INT32> (FILE_TRACKER) || rawType >= static_cast<INT32> (ftLimit)
 	|| fhead->n_sector_total <= 0)
       {
 	return false;
@@ -307,7 +308,8 @@ namespace cub_volmap
 	return -1;
       }
     const INT32 rawType = readRawFileType (*fhead);
-    if (rawType < static_cast<INT32> (FILE_TRACKER) || rawType >= static_cast<INT32> (FILE_LAST)
+    const int ftLimit = fileTypeLimitForFormat (vol.storageFormat ());
+    if (rawType < static_cast<INT32> (FILE_TRACKER) || rawType >= static_cast<INT32> (ftLimit)
 	|| fhead->n_page_total < 0 || fhead->n_sector_total <= 0)
       {
 	return -1;
@@ -315,7 +317,7 @@ namespace cub_volmap
     int idx = files_.writeFind (vol.volId (), pageid);
     if (idx < 0)
       {
-	idx = files_.writeAdd (*fhead);
+	idx = files_.writeAdd (*fhead, vol.storageFormat ());
 	if (idx < 0)
 	  {
 	    return -1;
@@ -323,7 +325,7 @@ namespace cub_volmap
       }
     else
       {
-	files_.writeAt (idx).fillFromHeader (*fhead);
+	files_.writeAt (idx).fillFromHeader (*fhead, vol.storageFormat ());
       }
     FileEntry &f = files_.writeAt (idx);
     f.sects.clear ();
@@ -1850,7 +1852,8 @@ namespace cub_volmap
 				     || !OID_EQ (&newClassOid, &f.classOid);
 	if (identityChanged)
 	  {
-	    if (rawType < static_cast<INT32> (FILE_TRACKER) || rawType >= static_cast<INT32> (FILE_LAST)
+	    const int ftLimit = fileTypeLimitForFormat (hv->storageFormat ());
+	    if (rawType < static_cast<INT32> (FILE_TRACKER) || rawType >= static_cast<INT32> (ftLimit)
 		|| fhead->n_sector_total <= 0 || fhead->n_page_total < 0)
 	      {
 		invalidateFile (fi);
@@ -1861,7 +1864,7 @@ namespace cub_volmap
 		= (rfTrackerWalked_ && trackerState () == 1 && f.trkSeen == trkGen_ && f.tracked != 0);
 	    const unsigned char savedTracked = f.tracked;
 	    const unsigned savedTrkSeen = f.trkSeen;
-	    f.fillFromHeader (*fhead);
+	    f.fillFromHeader (*fhead, hv->storageFormat ());
 	    const bool badDeletedReuse
 		= (justTracked && savedTracked == 2 && f.ftype != FILE_HEAP && f.ftype != FILE_HEAP_REUSE_SLOTS);
 	    if (justTracked && !badDeletedReuse)

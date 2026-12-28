@@ -178,7 +178,7 @@ namespace cub_volmap
     return findIn (*write_, volid, fileid);
   }
 
-  int FileRegistry::writeAdd (const FILE_HEADER &fhead)
+  int FileRegistry::writeAdd (const FILE_HEADER &fhead, int storageFormat)
   {
     if (!write_->freeList.empty ())
       {
@@ -196,7 +196,7 @@ namespace cub_volmap
 	slot.tracked = 0;
 	slot.trkSeen = 0;
 	slot.refreshedGen = 0;
-	slot.fillFromHeader (fhead);
+	slot.fillFromHeader (fhead, storageFormat);
 	indexPut (*write_, idx, (write_ == &shadow_) ? this : nullptr);
 	markDirty (idx);
 	return idx;
@@ -217,7 +217,7 @@ namespace cub_volmap
 	return -1;
       }
     FileEntry entry;
-    entry.fillFromHeader (fhead);
+    entry.fillFromHeader (fhead, storageFormat);
     const int idx = writeCount ();
     write_->files.push_back (std::move (entry));
     indexPut (*write_, idx, (write_ == &shadow_) ? this : nullptr);

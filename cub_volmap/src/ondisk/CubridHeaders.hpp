@@ -62,8 +62,23 @@ namespace cub_volmap
   constexpr int kDefaultIoLimitMbS = 0;
   constexpr double kServerIoBusyMbS = 10.0;
   constexpr int kJsonSchemaVersion = 1;
+  /* Single source of truth for maximum supported DISK_STORAGE_FORMAT_REVISION.
+   * Parsed by tools/update-headers.sh --check. */
+#define VOLMAP_MAX_STORAGE_FORMAT 2
+  constexpr int kMaxSupportedStorageFormat = VOLMAP_MAX_STORAGE_FORMAT;
   static_assert (PAGE_VACUUM_DATA == 13, "PAGE_VACUUM_DATA enum value changed");
   static_assert (PAGE_OOS == 14, "PAGE_OOS enum value changed");
+
+  inline int fileTypeLimitForFormat (int storageFormat) noexcept
+  {
+    (void) storageFormat;
+    return static_cast<int> (FILE_LAST);
+  }
+
+  inline bool hasOosV3Header (int storageFormat) noexcept
+  {
+    return storageFormat >= 3;
+  }
 
   /* Legacy PAGE_OVERFLOW chunk headers (OVERFLOW_FIRST_PART = next_vpid + length,
    * OVERFLOW_REST_PART = next_vpid). */
