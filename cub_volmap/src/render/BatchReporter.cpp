@@ -320,9 +320,9 @@ namespace cub_volmap
 	std::fprintf (fp,
 		      "%sLEGEND%s\n"
 		      "  kind    [\033[34m\xe2\xa0\xbf\xe2\xa0\xbf\033[36m\xe2\xa0\xbf\xe2\xa0\xbf\033[0m] data   [\033[32m\xe2\xa0\xbf\xe2\xa0\xbf\033[35m\xe2\xa0\xbf\xe2\xa0\xbf\033[0m] index   [\033[31m\xe2\xa0\xbf\xe2\xa0\xbf\033[91m\xe2\xa0\xbf\xe2\xa0\xbf\033[0m] catalog/system   [\033[38;5;215m\xe2\xa0\xbf\xe2\xa0\xbf\033[38;5;172m\xe2\xa0\xbf\xe2\xa0\xbf\033[0m] oos/ovf   temp: one color per file\n"
-		      "          the two tones alternate at every file change\n\n"
+		      "          the two tones alternate at every file change\n"
 		      "  fill    [\xe2\xa0\xbf\xe2\xa0\xbf\xe2\xa0\xbf] 100%%   [\xe2\xa0\xbe\xe2\xa0\xbe\xe2\xa0\xbe] 80%%   [\xe2\xa0\xb6\xe2\xa0\xb6\xe2\xa0\xb6] 60%%   [\xe2\xa0\xb4\xe2\xa0\xb4\xe2\xa0\xb4] 40%%   [\xe2\xa0\xa4\xe2\xa0\xa4\xe2\xa0\xa4] 20%% or less\n"
-		      "          pages allocated in the cell\n\n"
+		      "          pages allocated in the cell\n"
 		      "  empty   [\033[38;5;208m\xe2\xa0\x82\xe2\xa0\x82\xe2\xa0\x82\033[0m] reserved, nothing allocated   [\033[38;5;242m\xe2\xa0\x82\xe2\xa0\x82\xe2\xa0\x82\033[0m] not reserved\n"
 		      "  other   [\033[38;5;238m#\033[0m] volume metadata   [?] unknown owner\n\n\n",
 		      ansi::kBold, ansi::kReset);
