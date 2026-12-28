@@ -117,12 +117,36 @@ namespace cub_volmap
     writeDupSectorClaims_++;
   }
 
+  void FileDiscovery::resetUnreservedSectors () noexcept
+  {
+    writeUnreservedSects_.clear ();
+    writeUnreservedSeen_.clear ();
+  }
+
+  void FileDiscovery::recordUnreservedSector (const Volume &sv, DKNSECTS sect, int fileIdx)
+  {
+    if (sv.refreshSkipped () || sv.stabOutOfRange () || sv.isUnsupportedVersion ()
+	|| sv.isUnsupportedStorageFormat () || fileIdx < 0)
+      {
+	return;
+      }
+    char key[64];
+    std::snprintf (key, sizeof (key), "%d:%ld:%d", static_cast<int> (sv.volId ()),
+		   static_cast<long> (sect), fileIdx);
+    if (!writeUnreservedSeen_.insert (key).second)
+      {
+	return;
+      }
+    writeUnreservedSects_.push_back (UnreservedSectorClaim{sv.volId (), sect, fileIdx});
+  }
+
   void FileDiscovery::publishDupStats ()
   {
     std::lock_guard<std::mutex> lk (diagMx_);
     firstDupVol_ = writeFirstDupVol_;
     firstDupSect_ = writeFirstDupSect_;
     dupSectorClaims_ = writeDupSectorClaims_;
+    unreservedSects_ = writeUnreservedSects_;
   }
 
   void FileDiscovery::publishIoFail (INT16 volid, int err)
@@ -239,7 +263,11 @@ namespace cub_volmap
 		const size_t sid = static_cast<size_t> (vsid.sectid);
 		if (!w.stab[sid] || (w.owner[sid] >= 0 && w.owner[sid] != fileIdx))
 		  {
-		    if (w.stab[sid] && w.owner[sid] >= 0 && w.owner[sid] != fileIdx)
+		    if (!w.stab[sid])
+		      {
+			recordUnreservedSector (*sv, vsid.sectid, fileIdx);
+		      }
+		    else if (w.owner[sid] >= 0 && w.owner[sid] != fileIdx)
 		      {
 			recordDupSector (sv->volId (), vsid.sectid);
 		      }
@@ -804,6 +832,7 @@ namespace cub_volmap
 	writeDupSectorClaims_ = 0;
 	writeFirstDupVol_ = -1;
 	writeFirstDupSect_ = -1;
+	resetUnreservedSectors ();
 	discoverTracker ();
       }
     for (int pass = firstPass; pass < 2; pass++)
@@ -1071,6 +1100,7 @@ namespace cub_volmap
     writeDupSectorClaims_ = 0;
     writeFirstDupVol_ = -1;
     writeFirstDupSect_ = -1;
+    resetUnreservedSectors ();
     publishDupStats ();
     scanPosByVol_.clear ();
     pass1PosByVol_.clear ();
@@ -1562,6 +1592,7 @@ namespace cub_volmap
     writeDupSectorClaims_ = 0;
     writeFirstDupVol_ = -1;
     writeFirstDupSect_ = -1;
+    resetUnreservedSectors ();
     INT16 writeIoFailVol = -1;
     int writeIoFailErrno = 0;
 
@@ -1751,7 +1782,11 @@ namespace cub_volmap
 	    }
 	  if (!w.stab[sid] || (w.owner[sid] >= 0 && w.owner[sid] != fi))
 	    {
-	      if (w.stab[sid] && w.owner[sid] >= 0 && w.owner[sid] != fi)
+	      if (!w.stab[sid])
+		{
+		  recordUnreservedSector (*sv, sr.sectid, fi);
+		}
+	      else if (w.owner[sid] >= 0 && w.owner[sid] != fi)
 		{
 		  recordDupSector (sv->volId (), sr.sectid);
 		}

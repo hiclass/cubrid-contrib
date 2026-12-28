@@ -35,6 +35,13 @@ namespace cub_volmap
     std::string humanLine; // human-readable line without leading indent
   };
 
+  struct UnreservedSectorClaim
+  {
+    INT16 volid = -1;
+    DKNSECTS sectid = -1;
+    int fileIdx = -1;
+  };
+
   struct DiagnosticReport
   {
     std::vector<DiagnosticItem> findings;
@@ -53,7 +60,8 @@ namespace cub_volmap
       static DiagnosticReport evaluate (const Options &opts, VolumeRepository &vols, FileRegistry &files,
 					const BufferPoolSnapshot &bufmap, RecordInspector &inspector,
 					long sweepLeft = 0, long dupSectorClaims = 0, int firstDupVol = -1,
-					long firstDupSect = -1);
+					long firstDupSect = -1,
+					const std::vector<UnreservedSectorClaim> *unreservedSects = nullptr);
   };
 } // namespace cub_volmap
 

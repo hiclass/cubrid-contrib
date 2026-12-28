@@ -22,8 +22,10 @@
 #include <mutex>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
+#include "analysis/DiagnosticsEngine.hpp"
 #include "core/DatabaseConfig.hpp"
 #include "core/IoThrottle.hpp"
 #include "ondisk/CubridHeaders.hpp"
@@ -93,6 +95,11 @@ namespace cub_volmap
 	volOut = firstDupVol_;
 	sectOut = firstDupSect_;
       }
+      std::vector<UnreservedSectorClaim> unreservedSectorsSnapshot () const
+      {
+	std::lock_guard<std::mutex> lk (diagMx_);
+	return unreservedSects_;
+      }
       INT16 lastRefreshIoFailVol () const
       {
 	std::lock_guard<std::mutex> lk (diagMx_);
@@ -161,6 +168,8 @@ namespace cub_volmap
       bool discoverFromPass (int firstPass);
       int scanOrder (int oi) const noexcept;
       void recordDupSector (INT16 volid, DKNSECTS sect) noexcept;
+      void recordUnreservedSector (const Volume &sv, DKNSECTS sect, int fileIdx);
+      void resetUnreservedSectors () noexcept;
       void publishDupStats ();
       void publishIoFail (INT16 volid, int err);
       struct VolStatSig
@@ -234,6 +243,9 @@ namespace cub_volmap
       long writeDupSectorClaims_ = 0;
       INT16 writeFirstDupVol_ = -1;
       DKNSECTS writeFirstDupSect_ = -1;
+      std::vector<UnreservedSectorClaim> unreservedSects_;
+      std::vector<UnreservedSectorClaim> writeUnreservedSects_;
+      std::unordered_set<std::string> writeUnreservedSeen_;
 
       /* Global refresh short-circuit snapshot (_lgat LSA + volume stat signatures). */
       bool hasPrevRefreshSnap_ = false;

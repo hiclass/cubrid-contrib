@@ -63,7 +63,8 @@ namespace cub_volmap
   DiagnosticReport DiagnosticsEngine::evaluate (const Options &opts, VolumeRepository &vols, FileRegistry &files,
 						const BufferPoolSnapshot &bufmap, RecordInspector &inspector,
 						long sweepLeft, long dupSectorClaims, int firstDupVol,
-						long firstDupSect)
+						long firstDupSect,
+						const std::vector<UnreservedSectorClaim> *unreservedSects)
   {
     DiagnosticReport report;
 
@@ -227,16 +228,6 @@ namespace cub_volmap
 	      }
 	  }
 
-	if (alloc > static_cast<int64_t> (res) * kSectNPages)
-	  {
-	    std::string j = formatDynamic ("{\"finding\": \"alloc_exceeds_reserved\", \"volid\": %d}",
-					   static_cast<int> (vol.volId ()));
-	    std::string h = formatDynamic (
-		"[vol %d] allocated pages exceed reserved pages - live-volume snapshot skew (rerun/refresh)",
-		static_cast<int> (vol.volId ()));
-	    report.findings.push_back (DiagnosticItem{"alloc_exceeds_reserved", std::move (j), std::move (h)});
-	  }
-
 	/* Temporary-purpose volumes are not compaction/reclamation targets and are excluded from --warn-idle. */
 	if (opts.warnIdlePct > 0 && res > 0 && !vol.isTempPurpose ())
 	  {
@@ -384,6 +375,61 @@ namespace cub_volmap
 		"[discovery] %ld sector ownership conflict(s) (first vol %d sect %ld) - two files claim the same sector",
 		dupSectorClaims, firstDupVol, firstDupSect);
 	    report.findings.push_back (DiagnosticItem{"duplicate_sector_owner", std::move (j), std::move (h)});
+	  }
+
+	if (unreservedSects != nullptr && !unreservedSects->empty ())
+	  {
+	    long unresCount = 0;
+	    int firstVol = -1;
+	    DKNSECTS firstSect = -1;
+	    INT16 firstFv = -1;
+	    INT32 firstFf = -1;
+	    for (const auto &u : *unreservedSects)
+	      {
+		if (u.fileIdx < 0 || u.fileIdx >= files.count ())
+		  {
+		    continue;
+		  }
+		const FileEntry &fe = files[u.fileIdx];
+		/* Exclude files with no remaining matched sectors to avoid duplicating stale_file_entry. */
+		if (fe.isTombstone () || fe.sectorsSeen == 0)
+		  {
+		    continue;
+		  }
+		if (!opts.volFilter.isSelected (u.volid))
+		  {
+		    continue;
+		  }
+		const Volume *sv = vols.findByVolId (u.volid);
+		if (sv == nullptr || sv->stabOutOfRange () || sv->isUnsupportedVersion ()
+		    || sv->isUnsupportedStorageFormat ())
+		  {
+		    continue;
+		  }
+		if (unresCount == 0)
+		  {
+		    firstVol = static_cast<int> (u.volid);
+		    firstSect = u.sectid;
+		    firstFv = fe.vfid.volid;
+		    firstFf = fe.vfid.fileid;
+		  }
+		unresCount++;
+	      }
+	    if (unresCount > 0)
+	      {
+		std::string j = formatDynamic (
+		    "{\"finding\": \"file_sector_not_reserved\", \"count\": %ld, \"first_volid\": %d,"
+		    " \"first_sectid\": %ld, \"first_vfid\": \"%d|%d\"}",
+		    unresCount, firstVol, static_cast<long> (firstSect),
+		    static_cast<int> (firstFv), static_cast<int> (firstFf));
+		std::string h = formatDynamic (
+		    "file-owned sectors not reserved in the sector table: %ld (first vol %d sect %ld, file %d|%d)"
+		    " - a file header claims a sector the sector table shows free;"
+		    " on a running DB rerun after a checkpoint (the two can lag)",
+		    unresCount, firstVol, static_cast<long> (firstSect),
+		    static_cast<int> (firstFv), static_cast<int> (firstFf));
+		report.findings.push_back (DiagnosticItem{"file_sector_not_reserved", std::move (j), std::move (h)});
+	      }
 	  }
 
 	if (files.overflowed ())

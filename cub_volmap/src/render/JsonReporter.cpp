@@ -321,9 +321,11 @@ namespace cub_volmap
     std::fprintf (fp, "%s],\n", sn ? "\n  " : "");
 
     /* Findings & Notes (unbounded, zero truncation risk!) */
+    const auto unres = discovery_.unreservedSectorsSnapshot ();
     DiagnosticReport report = DiagnosticsEngine::evaluate (opts_, vols_, files_, bufmap_, inspector_,
 							 discovery_.sweepLeft (), discovery_.dupSectorClaims (),
-							 discovery_.firstDupVol (), discovery_.firstDupSect ());
+							 discovery_.firstDupVol (), discovery_.firstDupSect (),
+							 &unres);
     std::fprintf (fp, "  \"findings\": [\n");
     for (size_t i = 0; i < report.findings.size (); i++)
       {

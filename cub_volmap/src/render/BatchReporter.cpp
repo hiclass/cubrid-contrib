@@ -608,9 +608,10 @@ namespace cub_volmap
     DiagnosticReport report;
     if (opts_.check || opts_.warnIdlePct > 0)
       {
+	const auto unres = discovery_.unreservedSectorsSnapshot ();
 	report = DiagnosticsEngine::evaluate (opts_, vols_, files_, bufmap_, inspector_, discovery_.sweepLeft (),
 					      discovery_.dupSectorClaims (), discovery_.firstDupVol (),
-					      discovery_.firstDupSect ());
+					      discovery_.firstDupSect (), &unres);
 	printFindings (fp, report);
       }
     return report;

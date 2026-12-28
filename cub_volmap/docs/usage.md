@@ -203,7 +203,7 @@ SGR 마우스 릴리스(`'m'`) 이벤트는 재그리기를 건너뛰며, OVF �
 ```
 FINDINGS
   [vol 0] reserved sectors with no owning file: 2 (first sectid 2185) - tracker/page mismatch?
-  [vol 32765] allocated pages exceed reserved pages - live-volume snapshot skew (rerun/refresh)
+  file-owned sectors not reserved in the sector table: 1 (first vol 1 sect 75, file 1|6784) - a file header claims a sector the sector table shows free; on a running DB rerun after a checkpoint (the two can lag)
 ```
 
 | 소견 | 의미 |
@@ -211,7 +211,7 @@ FINDINGS
 | volume_header_damaged | 열려는 볼륨(`vinf`·헤더 체인·임시 볼륨 등)의 헤더가 볼륨 헤더가 아님(bad magic, 자기검증 실패, 한 페이지보다 짧음, `nsect_total` 파일 크기 초과, 섹터 테이블 읽기 실패, `vinf`/체인 volid 불일치 또는 중복 volid) — 로그가 10.1 이상 릴리스를 가리킬 때. 그 볼륨은 지도에 없다 |
 | volume_header_unrecognized | magic 은 CUBRID 볼륨인데 자기검증 실패, 로그에서 릴리스를 못 읽음 — 10.1 미만 구포맷인지 손상인지 가릴 수 없다. 그 볼륨은 지도에 없다 |
 | unknown_owner_sectors | 예약·사용 중인데 소유 파일 미발견(볼륨 메타 영역 제외 — 지도·요약·JSON 모두 동일 정의) — 트래커/페이지 불일치 의심(`>256` 미상 섹터로 pass-1 스윕을 생략한 경우에는 이 소견 대신 아래 `sweep_skipped` note 로 보고하며 종료코드 2 를 내지 않음) |
-| alloc_exceeds_reserved | 라이브 볼륨 스냅샷 시차 — 재실행/새로고침 권고 |
+| file_sector_not_reserved | 파일 헤더(`FTAB`)가 소유한다고 기록한 섹터의 예약 비트가 섹터 테이블에 0 — 섹터가 하나도 남지 않아 `stale_file_entry` 대상인 파일과 섹터 테이블이 신뢰 불가/미지원인 볼륨은 제외. 실행 중 DB 는 두 기록의 시차일 수 있으므로 체크포인트 후 재실행 권고 |
 | stale_file_entry | 헤더는 있으나 섹터 대응 실패 — 스캔 중 drop/재사용된 파일 |
 | duplicate_sector_owner | 서로 다른 파일의 `FTAB` 이 같은 섹터를 소유한다고 주장 — 먼저 등록된 소유권을 유지하고 중복 주장은 스킵해 카운트·최초 충돌 위치(`vol|sect`)를 보고 |
 | corrupt_slotted_page | `--deep` 정밀 스캔 중 슬롯 페이지(`PAGE_HEAP`/`PAGE_BTREE`/`PAGE_CATALOG`/`PAGE_OOS` 등)의 `SPAGE_HEADER` 자기검증 실패 페이지 검출 |

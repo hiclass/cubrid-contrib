@@ -2054,8 +2054,10 @@ namespace cub_volmap
 	INT16 dupVol = -1;
 	DKNSECTS dupSect = -1;
 	discovery_.dupSectorSnapshot (dupClaims, dupVol, dupSect);
+	const auto unres = discovery_.unreservedSectorsSnapshot ();
 	const DiagnosticReport rep = DiagnosticsEngine::evaluate (opts_, vols_, files_, bufmap_, inspector_,
-	                                                          discovery_.sweepLeft (), dupClaims, dupVol, dupSect);
+	                                                          discovery_.sweepLeft (), dupClaims, dupVol, dupSect,
+	                                                          &unres);
 	lastDiagFindings_ = rep.findings;
 	lastDiagNotes_ = rep.notes;
 	lastDiagCount_ = static_cast<int> (lastDiagFindings_.size ()) + (permInodeChanged_ ? 1 : 0)
