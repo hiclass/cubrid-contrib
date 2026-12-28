@@ -74,6 +74,10 @@ namespace cub_volmap
 	std::fprintf (stderr, "volmap: -i requires a terminal on stdin and stdout\n");
 	return EXIT_FAILURE;
       }
+    if (!isatty (STDOUT_FILENO))
+      {
+	opts.plain = true;
+      }
 
     /* 1. Resolve & open volumes. */
     VolumeRepository vols;

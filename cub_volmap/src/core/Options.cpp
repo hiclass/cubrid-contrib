@@ -204,7 +204,7 @@ namespace cub_volmap
       "                           there are at most 256 of them)\n"
       "      --no-tracker         do not read the engine's file tracker; find files by probing the\n"
       "                           first page of every reserved sector (the tracker is tried first by default)\n"
-      "      --plain              ASCII output without ANSI colors\n"
+      "      --plain              ASCII output without ANSI colors (automatic when stdout is not a terminal)\n"
       "      --tick=SEC           interactive auto-refresh period in seconds (default 2)\n"
       "      --warn-idle=PCT      report permanent volumes whose idle space >= PCT%% as a finding (exit 2;\n"
       "                           without --check, only idle_over_threshold triggers exit 2)\n"

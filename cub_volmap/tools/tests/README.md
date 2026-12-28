@@ -11,6 +11,7 @@ root (`cub_volmap/`). Everything compiles against `src/` and the vendored
 | `check-chain-break.sh <dir>` | directory holding `lbvdb` and `lbvdb_x001` | No-vinf chain walk: broken/missing/recovered volumes in `skipped_volumes`, exit codes |
 | `check-tracker.sh <db_vinf>` | any offline DB | Tracker walk vs. first-page probe give the same files/sectors/findings |
 | `check-options.sh [db]` | registered DB (`lbvdb` default) | Option parsing, exit codes, `-i` conflicts, `--warn-idle` |
+| `check-stdout.sh <db_vinf>` | any offline DB | ANSI codes only on a terminal; none in a file, a pipe or JSON |
 | `check-bufmap-flags.sh` | none | `--bufmap` snapshot bit decoding (buffered / unflushed / flushing) |
 
 Reproducers run by `check-repros.sh` (all synthetic volumes written to a temp dir):

@@ -1,0 +1,69 @@
+#!/bin/sh
+#
+# Copyright 2016 CUBRID Corporation
+#
+#  Licensed under the Apache License, Version 2.0 (the "License");
+#  you may not use this file except in compliance with the License.
+#  You may obtain a copy of the License at
+#
+#      http://www.apache.org/licenses/LICENSE-2.0
+#
+#  Unless required by applicable law or agreed to in writing, software
+#  distributed under the License is distributed on an "AS IS" BASIS,
+#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+#  See the License for the specific language governing permissions and
+#  limitations under the License.
+#
+# check-stdout.sh - stdout handling: ANSI codes only on a terminal.
+#
+# Usage: sh tools/tests/check-stdout.sh <db_vinf>
+set -eu
+ROOT=$(cd "$(dirname "$0")/../.." && pwd)
+BIN=${BIN:-$ROOT/cub_volmap}
+[ -x "$BIN" ] || { echo "-> FAIL (no binary: $BIN)"; exit 1; }
+DB=${1:?usage: sh tools/tests/check-stdout.sh <db_vinf>}
+
+python3 - "$BIN" "$DB" <<'PY'
+import os, pty, subprocess, sys, tempfile
+BIN, DB = sys.argv[1:3]
+bad = 0
+
+def on_pty(args):
+    m, s = pty.openpty()
+    p = subprocess.Popen([BIN] + args + [DB], stdin=subprocess.DEVNULL, stdout=s, stderr=subprocess.DEVNULL)
+    os.close(s)
+    out = b""
+    while True:
+        try:
+            d = os.read(m, 65536)
+        except OSError:
+            break
+        if not d:
+            break
+        out += d
+    p.wait(); os.close(m)
+    return out.replace(b"\r\n", b"\n")      # tty line discipline, not the tool
+
+def to_file(args):
+    with tempfile.TemporaryFile() as f:
+        subprocess.run([BIN] + args + [DB], stdout=f, stderr=subprocess.DEVNULL)
+        f.seek(0)
+        return f.read()
+
+def to_pipe(args):
+    return subprocess.run([BIN] + args + [DB], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout
+
+def ctrl(b):
+    return sum(1 for c in b if (c < 32 and c != 10) or c == 127)
+
+for name, args in (("(none)", []), ("--plain", ["--plain"]), ("--format=json", ["--format=json"])):
+    for where, fn in (("terminal", on_pty), ("file", to_file), ("pipe", to_pipe)):
+        out = fn(args)
+        n = ctrl(out)
+        want = name == "(none)" and where == "terminal"
+        ok = len(out) > 0 and (n > 0) == want
+        bad += not ok
+        print(f"  {'ok  ' if ok else 'FAIL'} {name:14s} {where:8s} control characters {n} ({'expected' if want else 'want 0'})")
+sys.exit(1 if bad else 0)
+PY
+echo "-> PASS"

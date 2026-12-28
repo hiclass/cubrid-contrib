@@ -77,7 +77,7 @@ cub_volmap [옵션] <database-name | vinf-path | volume-file>
       --no-tracker     엔진의 파일 트래커를 읽지 않는다. 기본은 트래커(볼륨 0 헤더 → 부트 힙 → trk_vfid → 트래커
                        페이지)로 파일 목록을 먼저 얻고, 어느 파일도 소유하지 않는 섹터만 첫 페이지를 프로브한다.
                        이 옵션은 모든 예약 섹터의 첫 페이지를 프로브하는 첫 페이지 프로브 방식이며, 두 방식의 결과 대조용이다
-      --plain          ANSI 없이 ASCII
+      --plain          ANSI 없이 ASCII (표준 출력이 터미널이 아니면 자동 적용; 색을 강제로 켜는 옵션은 없음)
       --tick=SEC       인터랙티브 자동 새로고침 주기 (기본 2초, 범위 1..3600)
       --warn-idle=PCT  영구 볼륨 idle 공간이 PCT%(1..100) 이상이면 idle_over_threshold 소견으로 보고 — 종료코드 2
                        (temp 볼륨 제외. --check 없이 단독 지정 시 idle_over_threshold 만 종료코드 2 를 유발;
@@ -305,7 +305,7 @@ cub_volmap --deep -V 0 cbench           # vol0 레코드 밀도·포워딩 비�
 cub_volmap --check cbench               # 무결성 소견 (모든 소견 → 종료코드 2)
 cub_volmap --warn-idle=30 cbench        # 영구 볼륨 idle 30%↑ 만 종료코드 2 (cron 용량 경보)
 cub_volmap --format=json cbench > m.json
-cub_volmap -f --plain cbench > map.txt  # 페이지 단위 전량 덤프
+cub_volmap -f cbench > map.txt          # 페이지 단위 전량 덤프
 cub_top -b --bcb-dump cbench.bcb cbench &               # (터미널 1) 버퍼풀 스냅샷을 매 프레임 갱신
 cub_volmap -i -m -B cbench.bcb cbench                   # (터미널 2) 페이지캐시(-m)+버퍼풀(-B) 층을 한 지도에
 cub_volmap --plain --check -B cbench.bcb cbench         # 볼륨별 buf/unflushed/freed + 스냅샷 정합 소견
