@@ -303,9 +303,11 @@ trap 'rm -rf "$TMP"' EXIT
 [ "$RC5D" -eq 0 ] || { echo "FAIL 5d: expected rc=0, got $RC5D ($(cat "$TMP/c5d.err"))" >&2; exit 1; }
 python3 - "$J5D" <<'PY'
 import json, sys
-srv = json.loads(sys.argv[1]).get("server", {})
+j = json.loads(sys.argv[1])
+srv = j.get("server", {})
+assert any(n.startswith("active log not found: ") for n in j["chain_notes"]), f"missing _lgat not reported: {j['chain_notes']}"
 assert srv.get("state") == "not_running" and not srv.get("pid") and srv.get("log_lock_pid") == -1, f"same-name server attributed to a copy with no active log: {srv}"
-print("  ok  5d: relocated copy with no _lgat anywhere + same-name cub_server -> not_running, no pid")
+print("  ok  5d: relocated copy with no _lgat anywhere + same-name cub_server -> chain note, not_running, no pid")
 PY
 
 echo "-> PASS"

@@ -628,6 +628,10 @@ namespace cub_volmap
 	    else
 	      {
 		activeLogPath_ = lgRes;
+		if (vinfRelocated_)
+		  {
+		    appendChainNoteUnique ("active log not found: " + lgRes);
+		  }
 	      }
 	    break;
 	  }
