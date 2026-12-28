@@ -312,7 +312,7 @@ namespace cub_volmap
       {
 	hasTemp = hasTemp || vols_.at (vi).isTempPurpose ();
       }
-    std::fprintf (fp, "%sLEGEND%s\n%s\n\n", opts_.plain ? "" : ansi::kBold, opts_.plain ? "" : ansi::kReset,
+    std::fprintf (fp, "%sLEGEND%s\n%s\n", opts_.plain ? "" : ansi::kBold, opts_.plain ? "" : ansi::kReset,
 		  MapText::legendBlock (opts_.plain, hasTemp).c_str ());
 
     if (bufmap_.hasPath ())
@@ -497,7 +497,6 @@ namespace cub_volmap
 			  FormatUtil::humanBytes (ds.cacheKept).c_str (), opts_.plain ? "" : ansi::kReset);
 	  }
 
-	std::fprintf (fp, "\n");
 	int prevMaj = -1, tone = 0;
 	vol.updateHwm ();
 	for (long c = 0; c < cells; c++)
@@ -520,7 +519,7 @@ namespace cub_volmap
 	    CellRenderer::paint (cell, files_, emptyHl, opts_.plain, kPaintBgReset, cbuf, sizeof (cbuf));
 	    std::fputs (cbuf, fp);
 	  }
-	std::fprintf (fp, "%s\n\n\n", opts_.plain ? "" : ansi::kReset);
+	std::fprintf (fp, "%s\n\n", opts_.plain ? "" : ansi::kReset);
       }
 
     /* BY KIND summary */
