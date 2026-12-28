@@ -62,6 +62,9 @@ namespace cub_volmap
 					long sweepLeft = 0, long dupSectorClaims = 0, int firstDupVol = -1,
 					long firstDupSect = -1,
 					const std::vector<UnreservedSectorClaim> *unreservedSects = nullptr);
+      /* While a server may be writing, sector table and file pages reach disk at different times:
+       * tell the reader when a finding that depends on both is present. Findings are not changed. */
+      static void noteRunningServer (DiagnosticReport &report, const char *serverState);
   };
 } // namespace cub_volmap
 

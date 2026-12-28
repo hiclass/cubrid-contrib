@@ -612,6 +612,7 @@ namespace cub_volmap
 	report = DiagnosticsEngine::evaluate (opts_, vols_, files_, bufmap_, inspector_, discovery_.sweepLeft (),
 					      discovery_.dupSectorClaims (), discovery_.firstDupVol (),
 					      discovery_.firstDupSect (), &unres);
+	DiagnosticsEngine::noteRunningServer (report, proc_.serverStateName ());
 	printFindings (fp, report);
       }
     return report;

@@ -326,6 +326,7 @@ namespace cub_volmap
 							 discovery_.sweepLeft (), discovery_.dupSectorClaims (),
 							 discovery_.firstDupVol (), discovery_.firstDupSect (),
 							 &unres);
+    DiagnosticsEngine::noteRunningServer (report, proc_.serverStateName ());
     std::fprintf (fp, "  \"findings\": [\n");
     for (size_t i = 0; i < report.findings.size (); i++)
       {

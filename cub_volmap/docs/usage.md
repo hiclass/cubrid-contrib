@@ -205,7 +205,7 @@ FINDINGS
 | volume_header_damaged | 열려는 볼륨(`vinf`·헤더 체인·임시 볼륨 등)의 헤더가 볼륨 헤더가 아님(bad magic, 자기검증 실패, 한 페이지보다 짧음, `nsect_total` 파일 크기 초과, 섹터 테이블 읽기 실패, `vinf`/체인 volid 불일치 또는 중복 volid) — 로그가 10.1 이상 릴리스를 가리킬 때. 그 볼륨은 지도에 없다 |
 | volume_header_unrecognized | magic 은 CUBRID 볼륨인데 자기검증 실패, 로그에서 릴리스를 못 읽음 — 10.1 미만 구포맷인지 손상인지 가릴 수 없다. 그 볼륨은 지도에 없다 |
 | unknown_owner_sectors | 예약·사용 중인데 소유 파일 미발견(볼륨 메타 영역 제외 — 지도·요약·JSON 모두 동일 정의) — 트래커/페이지 불일치 의심(`>256` 미상 섹터로 pass-1 스윕을 생략한 경우에는 이 소견 대신 아래 `sweep_skipped` note 로 보고하며 종료코드 2 를 내지 않음) |
-| file_sector_not_reserved | 파일 헤더(`FTAB`)가 소유한다고 기록한 섹터의 예약 비트가 섹터 테이블에 0 — 섹터가 하나도 남지 않아 `stale_file_entry` 대상인 파일과 섹터 테이블이 신뢰 불가/미지원인 볼륨, 파일 헤더가 놓인 볼륨이 미지원 버전·저장 형식인 파일은 제외. 실행 중 DB 는 두 기록의 시차일 수 있으므로 체크포인트 후 재실행 권고 |
+| file_sector_not_reserved | 파일 헤더(`FTAB`)가 소유한다고 기록한 섹터의 예약 비트가 섹터 테이블에 0 — 섹터가 하나도 남지 않아 `stale_file_entry` 대상인 파일과 섹터 테이블이 신뢰 불가/미지원인 볼륨, 파일 헤더가 놓인 볼륨이 미지원 버전·저장 형식인 파일은 제외. 실행 중 DB 에서는 두 기록의 시차로도 나온다 |
 | stale_file_entry | 헤더는 있으나 섹터 대응 실패 — 스캔 중 drop/재사용된 파일 |
 | duplicate_sector_owner | 서로 다른 파일의 `FTAB` 이 같은 섹터를 소유한다고 주장 — 먼저 등록된 소유권을 유지하고 중복 주장은 스킵해 카운트·최초 충돌 위치(`vol|sect`)를 보고 |
 | corrupt_slotted_page | `--deep` 정밀 스캔 중 슬롯 페이지(`PAGE_HEAP`/`PAGE_BTREE`/`PAGE_CATALOG`/`PAGE_OOS` 등)의 `SPAGE_HEADER` 자기검증 실패 페이지 검출 |
@@ -215,7 +215,7 @@ FINDINGS
 | fragmented_object | 위 영구 볼륨에서 가장 끼어 있는 객체 2개: 섹터 수·익스텐트 수·끼어든 상대 객체·경계 수 |
 | bufmap_snapshot_mismatch | `--bufmap` 스냅샷의 버퍼 페이지가 64장 이상이고 그중 90% 를 넘는 수가 이 영구 볼륨에 미할당 — 오래됐거나 다른 DB 의 스냅샷(임시 목적 볼륨과 `sweep_skipped` 로 미프로브된 미상 섹터가 남은 볼륨은 제외). 그 미만의 미할당분은 정상(해제 페이지가 BCB 에 남음)이라 볼륨 헤더 `freed N` 으로만 표기 |
 
-소견과 별도로 **note** 가 있다(텍스트 `note:` 줄, JSON `notes[]`). `tde_encrypted_pages`·`sweep_skipped`·`deep_page_id_mismatch`·`deep_sector_read_failed` 는 안내라 종료 코드에 들어가지 않으며, `unsupported_volume_version` 과 `storage_format_unsupported` 는 지원 범위 밖의 볼륨을 가까운 스펙으로 표시한 것이라 종료 코드 `3` 을 낸다.
+소견과 별도로 **note** 가 있다(텍스트 `note:` 줄, JSON `notes[]`). `tde_encrypted_pages`·`sweep_skipped`·`findings_while_server_running`·`deep_page_id_mismatch`·`deep_sector_read_failed` 는 안내라 종료 코드에 들어가지 않으며, `unsupported_volume_version` 과 `storage_format_unsupported` 는 지원 범위 밖의 볼륨을 가까운 스펙으로 표시한 것이라 종료 코드 `3` 을 낸다.
 
 | note | 뜻 |
 |---|---|
@@ -224,6 +224,7 @@ FINDINGS
 | unsupported_volume_version | `-V` 로 선택된 볼륨 중 지원 범위 밖 버전을 근접 스펙으로 연 경우(`detected_version`·`applied_spec`·`message` 기록, 종료코드 `3`) |
 | storage_format_unsupported | 저장 형식이 `VOLMAP_MAX_STORAGE_FORMAT` 보다 큰 볼륨을 가장 가까운 형식으로 표시함(`storage_format`·`read_as` 기록, 종료코드 `3`) |
 | storage_format_mixed | 선택된 볼륨들의 `storage_format` 값이 서로 다름 (종료 코드 비반영) |
+| findings_while_server_running | 서버가 실행 중이거나 실행 여부를 확인하지 못한 상태(`server.state` 가 `not_running` 이 아님)에서 `unknown_owner_sectors`·`file_sector_not_reserved`·`stale_file_entry`·`duplicate_sector_owner` 가 나왔을 때의 안내(`server_state`·`findings`). 시차로도 생길 수 있으니 서버를 멈춘 뒤 다시 확인한다. 소견과 종료 코드는 바꾸지 않는다 |
 | deep_page_id_mismatch | `--deep` 이 헤더의 (volid, pageid) 가 위치와 다른 할당 페이지를 건너뛴 수(`volid`·`pages`). deep 요약줄 `skipped: id mismatch N pages` 와 같은 값. 실행 중 DB 에서는 아직 디스크에 쓰이지 않은 새 페이지가 이렇게 보일 수 있어 소견이 아니라 note (종료 코드 비반영) |
 | deep_sector_read_failed | `--deep` 이 읽기 실패(짧은 read)로 건너뛴 섹터 수(`volid`·`sectors`). deep 요약줄 `read failed N sectors` 와 같은 값 (종료 코드 비반영) |
 
@@ -440,7 +441,7 @@ git add third_party/cubrid_headers && git commit
 
 | 항목 | 제한 내용 |
 |---|---|
-| 읽기 전용·라이브 시차 | 서버 연결·락 없이 읽으므로 실행 중 DB 에서는 더티 페이지 미반영 등으로 `alloc > reserved` 같은 스냅샷 시차가 생길 수 있다. 정식 무결성 판정은 `cubrid checkdb`, 정확한 용량 집계는 `spacedb` 를 사용한다. |
+| 읽기 전용·라이브 시차 | 서버 연결·락 없이 읽으므로 실행 중 DB 에서는 섹터 테이블과 파일 페이지가 디스크에 쓰이는 시점이 달라, 손상이 없어도 `unknown_owner_sectors`·`file_sector_not_reserved`·`stale_file_entry`·`duplicate_sector_owner` 소견과 종료코드 2 가 나올 수 있다. 실측: 테이블 생성·삭제가 이어지는 쓰기 부하에서 `--check` 129회 중 119회, 가벼운 부하 15회와 서버를 멈춘 뒤 2회는 0회. 정식 무결성 판정은 `cubrid checkdb`, 정확한 용량 집계는 `spacedb` 를 사용한다. |
 | TDE 암호화 볼륨 | TDE 암호 페이지는 감지만 하고(`E`, `tde_encrypted_pages` note) 키 없이 복호화하거나 내용을 해석하지 않는다. |
 | temp 파일 소유자 | 임시 볼륨 파일의 소유 트랜잭션·세션은 디스크 헤더에 남지 않으므로 표시하지 않고 생성 시각을 대신 보여 준다. |
 | OS·파일 권한 | `-m`·`--deep` 은 `mincore(2)` 를 사용하며 파일 소유자·쓰기 권한자·`root` 가 아니면 커널이 실상주 값을 주지 않아 `-m` 은 `resident unknown`, `--deep` 은 거부한다(종료코드 1). 비-`root` 환경에서 `/proc` 이 `hidepid=1`/`2` 등으로 제한되면 미관측 서버 상태를 `unknown` 으로 표시한다. |

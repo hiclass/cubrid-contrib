@@ -21,6 +21,7 @@
 
 #include <cstdarg>
 #include <cstdio>
+#include <cstring>
 #include <string>
 
 namespace cub_volmap
@@ -58,6 +59,39 @@ namespace cub_volmap
 	return hasIdleOverThreshold;
       }
     return false;
+  }
+
+  void DiagnosticsEngine::noteRunningServer (DiagnosticReport &report, const char *serverState)
+  {
+    if (std::strcmp (serverState, "not_running") == 0)
+      {
+	return;
+      }
+    std::string kinds, list;
+    for (const char *kind : {"unknown_owner_sectors", "file_sector_not_reserved", "stale_file_entry",
+			     "duplicate_sector_owner"})
+      {
+	for (const auto &f : report.findings)
+	  {
+	    if (f.kind == kind)
+	      {
+		kinds += (kinds.empty () ? "\"" : ", \"") + f.kind + "\"";
+		list += (list.empty () ? "" : ", ") + f.kind;
+		break;
+	      }
+	  }
+      }
+    if (kinds.empty ())
+      {
+	return;
+      }
+    const bool unknown = std::strcmp (serverState, "unknown") == 0;
+    report.notes.push_back (DiagnosticItem{
+	"findings_while_server_running",
+	std::string ("{\"note\": \"findings_while_server_running\", \"server_state\": \"") + serverState
+	    + "\", \"findings\": [" + kinds + "]}",
+	list + (unknown ? ": the server may be running" : ": the server is running")
+	    + ", so these can come from pages not written yet - stop the server and check again"});
   }
 
   DiagnosticReport DiagnosticsEngine::evaluate (const Options &opts, VolumeRepository &vols, FileRegistry &files,
