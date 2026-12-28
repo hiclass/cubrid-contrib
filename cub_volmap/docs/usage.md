@@ -221,13 +221,15 @@ FINDINGS
 | fragmented_object | 위 영구 볼륨에서 가장 끼어 있는 객체 2개: 섹터 수·익스텐트 수·끼어든 상대 객체·경계 수 |
 | bufmap_snapshot_mismatch | `--bufmap` 스냅샷의 버퍼 페이지가 64장 이상이고 그중 90% 를 넘는 수가 이 영구 볼륨에 미할당 — 오래됐거나 다른 DB 의 스냅샷(임시 목적 볼륨과 `sweep_skipped` 로 미프로브된 미상 섹터가 남은 볼륨은 제외). 그 미만의 미할당분은 정상(해제 페이지가 BCB 에 남음)이라 볼륨 헤더 `freed N` 으로만 표기 |
 
-소견과 별도로 **note** 가 있다(텍스트 `note:` 줄, JSON `notes[]`). `tde_encrypted_pages`·`sweep_skipped` 는 DB 속성 안내라 종료 코드에 들어가지 않으며, `unsupported_volume_version` 은 범위 밖 버전으로 열었을 때 불완전/근접 스펙 표시로 종료 코드 `3` 을 낸다.
+소견과 별도로 **note** 가 있다(텍스트 `note:` 줄, JSON `notes[]`). `tde_encrypted_pages`·`sweep_skipped`·`deep_page_id_mismatch`·`deep_sector_read_failed` 는 안내라 종료 코드에 들어가지 않으며, `unsupported_volume_version` 은 범위 밖 버전으로 열었을 때 불완전/근접 스펙 표시로 종료 코드 `3` 을 낸다.
 
 | note | 뜻 |
 |---|---|
 | tde_encrypted_pages | TDE 암호 페이지 존재(표본 수) — 키 없이 내용 해석 불가 |
 | sweep_skipped | 소유자 미상 섹터가 256개를 넘어 pass-1 스윕을 생략함 — `--full-sweep` 재실행 안내 (종료 코드 비반영) |
 | unsupported_volume_version | `-V` 로 선택된 볼륨 중 지원 범위 밖 버전을 근접 스펙으로 연 경우(`detected_version`·`applied_spec`·`message` 기록, 종료코드 `3`) |
+| deep_page_id_mismatch | `--deep` 이 헤더의 (volid, pageid) 가 위치와 다른 할당 페이지를 건너뛴 수(`volid`·`pages`). deep 요약줄 `skipped: id mismatch N pages` 와 같은 값. 실행 중 DB 에서는 아직 디스크에 쓰이지 않은 새 페이지가 이렇게 보일 수 있어 소견이 아니라 note (종료 코드 비반영) |
+| deep_sector_read_failed | `--deep` 이 읽기 실패(짧은 read)로 건너뛴 섹터 수(`volid`·`sectors`). deep 요약줄 `read failed N sectors` 와 같은 값 (종료 코드 비반영) |
 
 열지 못한 볼륨은 소견과 별도로 지도 아래 `SKIPPED VOLUMES` 에 이유와 함께 나열한다(`--check` 와 무관; vinf 없이 열 때 발생한 체인 끊김 `chain broken` 과 볼륨 0 누락 `single volume` 도 같은 목록에 기록한다).
 헤더 손상은 소견(`volume_header_damaged`, `--check` 지정 시 종료코드 2 · 미지정 시 `skipped_volumes` 로 종료코드 3)이고, 파일을 열 수 없는 경우(권한, 파일 없음, 체인 끊김)는 보고가
