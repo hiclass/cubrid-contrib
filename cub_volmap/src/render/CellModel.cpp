@@ -442,15 +442,19 @@ namespace cub_volmap
     return s + "\n";
   }
 
+  std::string MapText::volumeSize (const Volume &vol)
+  {
+    return FormatUtil::humanBytes (static_cast<int64_t> (vol.totalPages ()) * vol.ioPageSize ());
+  }
+
   std::string MapText::volumeFacts (const Volume &vol, long resSectors, long perPages, bool narrow)
   {
-    const std::string size = FormatUtil::humanBytes (static_cast<int64_t> (vol.totalPages ()) * vol.ioPageSize ());
     const std::string cell = FormatUtil::humanBytes (static_cast<int64_t> (perPages) * vol.ioPageSize ());
     const std::string reserved = vol.stabOutOfRange () ? "unknown" : std::to_string (resSectors);
     char b[192];
     std::snprintf (b, sizeof (b),
-		   narrow ? "%s  sect %s/%d resv%s  cell %ld pg (%s)" : "%s   sectors %s/%d reserved%s   cell = %ld pages (%s)",
-		   size.c_str (), reserved.c_str (), vol.nSectTotal (),
+		   narrow ? "sect %s/%d resv%s  cell %ld pg (%s)" : "sectors %s/%d reserved%s   cell = %ld pages (%s)",
+		   reserved.c_str (), vol.nSectTotal (),
 		   (vol.stabOutOfRange () && !narrow) ? " (sector table untrusted)" : "", perPages, cell.c_str ());
     return b;
   }

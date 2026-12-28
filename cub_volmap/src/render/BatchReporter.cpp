@@ -439,35 +439,35 @@ namespace cub_volmap
 	const std::string absPath = (realpath (vol.path ().c_str (), absBuf) != nullptr) ? absBuf : vol.path ();
 	const char *const dim = opts_.plain ? "" : ansi::kDim;
 	const char *const reset = opts_.plain ? "" : ansi::kReset;
-	std::fprintf (fp, "%s[vol %d] %s%s\n", opts_.plain ? "" : ansi::kBold, static_cast<int> (vol.volId ()),
-		      absPath.c_str (), reset);
+	std::fprintf (fp, "%s[vol %d] %s%s  %s\n", opts_.plain ? "" : ansi::kBold, static_cast<int> (vol.volId ()),
+		      absPath.c_str (), reset, MapText::volumeSize (vol).c_str ());
 	std::string note;
 	if (switches > visibleSwitches)
 	  {
 	    note = " (map shows " + std::to_string (visibleSwitches) + ")";
 	  }
 	const std::string unverified = unverifiedOwners > 0 ? ", unverified " + std::to_string (unverifiedOwners) : "";
-	std::fprintf (fp, "  %s\n", MapText::volumeFacts (vol, res, perPages, false).c_str ());
-	std::fprintf (fp, "%s  %s%s%s\n", dim,
+	std::fprintf (fp, "            %s\n", MapText::volumeFacts (vol, res, perPages, false).c_str ());
+	std::fprintf (fp, "%s            %s%s%s\n", dim,
 		      MapText::volumeStats (vol, res, alloc, switches, unknown2, note, false, true).c_str (),
 		      unverified.c_str (), reset);
 
 	if (!resinfo.empty ())
 	  {
-	    std::fprintf (fp, "%s%s%s\n", dim, resinfo.c_str (), reset);
+	    std::fprintf (fp, "%s          %s%s\n", dim, resinfo.c_str (), reset);
 	  }
 
 	if (switches > 100 && visibleSwitches * 10 < switches)
 	  {
 	    std::fprintf (fp,
-			  "%s  fragmentation detail mostly hidden by cell zoom - use -f or --check for per-page view%s\n",
+			  "%s            fragmentation detail mostly hidden by cell zoom - use -f or --check for per-page view%s\n",
 			  opts_.plain ? "" : ansi::kDim, opts_.plain ? "" : ansi::kReset);
 	  }
 
 	const auto &ds = vol.deep ();
 	if (opts_.deep && ds.dataPages == 0 && ds.tdeSkipped > 0)
 	  {
-	    std::fprintf (fp, "%s  deep: no readable data pages - %lld TDE pages excluded (not decrypted)%s\n",
+	    std::fprintf (fp, "%s            deep: no readable data pages - %lld TDE pages excluded (not decrypted)%s\n",
 			  opts_.plain ? "" : ansi::kDim, static_cast<long long> (ds.tdeSkipped),
 			  opts_.plain ? "" : ansi::kReset);
 	  }
@@ -486,7 +486,7 @@ namespace cub_volmap
 			       static_cast<long long> (ds.idMismatch), static_cast<long long> (ds.readFailSects));
 	      }
 	    std::fprintf (fp,
-			  "%s  deep: data pages %lld, records %lld, in-page free %s of %s, forwarding %.2f%%%s%s"
+			  "%s            deep: data pages %lld, records %lld, in-page free %s of %s, forwarding %.2f%%%s%s"
 			  "  (page cache returned %s, kept %s pre-warm)%s\n",
 			  opts_.plain ? "" : ansi::kDim, static_cast<long long> (ds.dataPages),
 			  static_cast<long long> (ds.recs),

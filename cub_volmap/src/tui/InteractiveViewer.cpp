@@ -612,8 +612,9 @@ namespace cub_volmap
 	  }
       }
 
-    std::printf ("\033[2K\033[1m[vol %d] (%d/%d)  %s%s\033[0m\r\n", static_cast<int> (vol.volId ()), vi_ + 1,
-                 vols_.count (), MapText::volumeFacts (vol, res, perPages_, narrow).c_str (), scanmsg.c_str ());
+    std::printf ("\033[2K\033[1m[vol %d] (%d/%d)  %s%s%s%s\033[0m\r\n", static_cast<int> (vol.volId ()), vi_ + 1,
+                 vols_.count (), MapText::volumeSize (vol).c_str (), narrow ? "  " : "   ",
+                 MapText::volumeFacts (vol, res, perPages_, narrow).c_str (), scanmsg.c_str ());
 
     std::string resinfo;
     if (opts_.residency && vol.residency ().available ())
