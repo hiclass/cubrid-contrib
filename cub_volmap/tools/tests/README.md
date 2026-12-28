@@ -12,6 +12,8 @@ root (`cub_volmap/`). Everything compiles against `src/` and the vendored
 | `check-tracker.sh <db_vinf>` | any offline DB | Tracker walk vs. first-page probe give the same files/sectors/findings |
 | `check-options.sh [db]` | registered DB (`lbvdb` default) | Option parsing, exit codes, `-i` conflicts, `--warn-idle` |
 | `check-stdout.sh <db_vinf>` | any offline DB | ANSI codes only on a terminal; none in a file, a pipe or JSON |
+| `check-storage-format.sh <db_vinf>` | any offline DB | Slot, LOB, OOS and bestspace decoding match values computed independently from the same DB |
+| `check-vinf-relocated.sh <dir>` | directory holding `lbvdb` | A copied `_vinf` opens the copy: chain notes, server state, temp path |
 | `check-bufmap-flags.sh` | none | `--bufmap` snapshot bit decoding (buffered / unflushed / flushing) |
 
 Reproducers run by `check-repros.sh` (all synthetic volumes written to a temp dir):
@@ -27,6 +29,8 @@ Reproducers run by `check-repros.sh` (all synthetic volumes written to a temp di
 - `repro_p1_9_tsan.cpp` (TSan) — progressive `commitPending` is cancelled when the volume list changes
 - `repro_p1_12.cpp` — `/proc/diskstats` failure clears `busy_` and metrics
 - `repro_p2_4_tracker.cpp` — tracker walk rejects TDE pages, clamps `n_items` to `userSize`, honours the stop flag
+- `repro_m2_unreserved.cpp` — `file_sector_not_reserved` is reported once, and never on unsupported volumes
+- `repro_ni5_shortcircuit.cpp` — when an unchanged DB may skip a refresh; writes during a refresh are not lost
 - `repro_p2_3_copy_shadow.cpp` — only with `VINF=<db_vinf>`: `copyShadowToRead()` copies 0 bytes when nothing changed
 
 Server-dependent checks (`check-refresh.sh`, `check-env.sh`, `check-procstate.sh`,
