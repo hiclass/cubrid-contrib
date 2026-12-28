@@ -1074,30 +1074,19 @@ namespace cub_volmap
 	                                      refreshGen_.load (std::memory_order_relaxed), asciiFrame_,
 	                                      discovery_.trackerState (), discovery_.sweepLeft (), prePage);
 
-	    int usern = 0, ftabn = 0, tden = 0;
-	    const int panelCells = sectPanel_.width () * sectPanel_.rows ();
-	    const int startC = static_cast<int> (sect1 * kSectNPages - sectPanel_.basePg);
-	    for (int pgOff = 0; pgOff < kSectNPages; pgOff++)
+	    /* Whole-sector counts (the panel may show only part of this sector). */
+	    int usern = 0, ftabn = 0, tden = 0, allocn = 0;
+	    PreviewPanel::SectorCounts sc;
+	    if (sectPanel_.sectorCounts (sect1, sc))
 	      {
-		const int c9 = startC + pgOff;
-		if (c9 < 0 || c9 >= panelCells)
-		  {
-		    continue;
-		  }
-		switch (sectPanel_.glyphAt (c9))
-		  {
-		  case 'b':
-		    usern++;
-		    break;
-		  case '#':
-		    ftabn++;
-		    break;
-		  case 'E':
-		    tden++;
-		    break;
-		  default:
-		    break;
-		  }
+		usern = sc.user;
+		ftabn = sc.ftab;
+		tden = sc.tde;
+		allocn = sc.alloc;
+	      }
+	    else
+	      {
+		allocn = __builtin_popcountll (vol.read ().pagebm[static_cast<size_t> (sect1)]);
 	      }
 	    const std::string off9
 		= FormatUtil::humanBytes (static_cast<int64_t> (sect1) * kSectNPages * vol.ioPageSize ());
@@ -1125,7 +1114,7 @@ namespace cub_volmap
 	                   loc ("sect %ld @ %s\nalloc %d/64 (data %d ftab %d%s)%s",
 	                        "\xec\x84\xb9\xed\x84\xb0 %ld @ %s\n\xed\x95\xa0\xeb\x8b\xb9 "
 	                        "%d/64 (data %d ftab %d%s)%s"),
-	                   sect1, off9.c_str (), usern + ftabn, usern, ftabn, (tden > 0) ? " E+" : "", ln3.c_str ());
+	                   sect1, off9.c_str (), allocn, usern, ftabn, (tden > 0) ? " E+" : "", ln3.c_str ());
 	    ovshort = sb;
 	  }
       }

@@ -77,6 +77,14 @@ namespace cub_volmap
       bool allocated () const noexcept { return !color_.empty (); }
 
       char glyphAt (int cell) const noexcept { return glyph_[static_cast<size_t> (cell)]; }
+      /* Whole-sector page counts for a sector read by the last fillSectorSpan (not limited to visible cells). */
+      struct SectorCounts
+      {
+	long sect = -1;
+	int alloc = 0, user = 0, ftab = 0, tde = 0;
+      };
+      bool sectorCounts (long sect, SectorCounts &out) const noexcept;
+      static SectorCounts countSectorPages (const Volume &vol, long sect, const char *sectbuf, ssize_t got) noexcept;
       char colorAt (int cell) const noexcept { return color_[static_cast<size_t> (cell)]; }
       void setScrollMarker (int cell) noexcept
       {
@@ -142,6 +150,7 @@ namespace cub_volmap
       long sectCacheSdel_ = 0;
       long sectCacheSdead_ = 0;
       std::vector<int> sectCellTones_;
+      std::vector<SectorCounts> sectCounts_;
 
       std::string foot_[2];
       int nfoot_ = 0;

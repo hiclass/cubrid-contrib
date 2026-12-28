@@ -230,6 +230,7 @@ namespace cub_volmap
     std::fill (aux_.begin (), aux_.end (), 0);
     std::fill (rbg_.begin (), rbg_.end (), 0);
     sectCellTones_.assign (static_cast<size_t> (std::max (0, slots)), tone0);
+    sectCounts_.clear ();
 
     const size_t sectBytes = static_cast<size_t> (kSectNPages) * static_cast<size_t> (vol.ioPageSize ());
     std::vector<char> sectbuf (sectBytes);
@@ -257,6 +258,7 @@ namespace cub_volmap
 		                   static_cast<off_t> (sect) * static_cast<off_t> (sectBytes));
 	      }
 	    curSect = sect;
+	    sectCounts_.push_back (countSectorPages (vol, sect, sectbuf.data (), got));
 	  }
 	const int owner = (sect < vol.nSectTotal ()) ? vol.read ().owner[static_cast<size_t> (sect)] : -1;
 	if (owner >= 0)
@@ -305,6 +307,66 @@ namespace cub_volmap
     sectCacheSdel_ = sdel;
     sectCacheSdead_ = sdead;
     return cell;
+  }
+
+  /* Classify all 64 pages of one sector with the same rules as fillOnePage. */
+  PreviewPanel::SectorCounts
+  PreviewPanel::countSectorPages (const Volume &vol, long sect, const char *sectbuf, ssize_t got) noexcept
+  {
+    SectorCounts c;
+    c.sect = sect;
+    if (sect < 0 || sect >= vol.nSectTotal ())
+      {
+	return c;
+      }
+    const auto &r = vol.read ();
+    const uint64_t bm = r.pagebm[static_cast<size_t> (sect)];
+    for (int i = 0; i < kSectNPages; i++)
+      {
+	if (((bm >> i) & 1) == 0)
+	  {
+	    continue;
+	  }
+	c.alloc++;
+	const long pg = sect * kSectNPages + i;
+	if (static_cast<ssize_t> (static_cast<size_t> (i + 1) * static_cast<size_t> (vol.ioPageSize ())) > got)
+	  {
+	    continue;
+	  }
+	const auto *pr = reinterpret_cast<const FILEIO_PAGE_RESERVED *> (
+	    sectbuf + static_cast<size_t> (i) * static_cast<size_t> (vol.ioPageSize ()));
+	if (pr->pageid != static_cast<PAGEID> (pg) || pr->volid != vol.volId ())
+	  {
+	    continue;
+	  }
+	if ((pr->pflag & 0x3) != 0)
+	  {
+	    c.tde++;
+	  }
+	else if (pr->ptype == PAGE_FTAB || pg <= static_cast<long> (vol.sysLastPage ()))
+	  {
+	    c.ftab++;
+	  }
+	else
+	  {
+	    c.user++;
+	  }
+      }
+    return c;
+  }
+
+  bool
+  PreviewPanel::sectorCounts (long sect, SectorCounts &out) const noexcept
+  {
+    for (const SectorCounts &c : sectCounts_)
+      {
+	if (c.sect == sect)
+	  {
+	    out = c;
+	    return true;
+	  }
+      }
+    return false;
   }
 
   bool
