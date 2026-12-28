@@ -23,6 +23,11 @@
 #include "storage/FileRegistry.hpp"
 #include "storage/VolumeRepository.hpp"
 
+#include <atomic>
+#include <chrono>
+#include <thread>
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -31,6 +36,7 @@
 #include <fcntl.h>
 #include <string>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <unistd.h>
 #include <vector>
 
@@ -244,6 +250,38 @@ static void okBlock (const char *msg)
       std::printf ("  ok   %s\n", msg);
     }
   seen = gFailures;
+}
+
+/* Case 11: when armed, stall once right after the sector table of volume gStallIno was read. */
+static std::atomic<bool> gStallArmed{false};
+static std::atomic<int> gStallSeen{-1};
+static std::atomic<ino_t> gStallIno{0};
+
+static ssize_t
+hookedPread (int fd, void *buf, size_t len, off_t off)
+{
+  const ssize_t n = syscall (SYS_pread64, fd, buf, len, off);
+  const off_t stabByte = static_cast<off_t> (kPgSz) + userAreaOffset ();
+  struct stat st;
+  if (gStallArmed && n > 0 && off <= stabByte && stabByte < off + n && fstat (fd, &st) == 0
+      && st.st_ino == gStallIno && gStallArmed.exchange (false))
+    {
+      gStallSeen = static_cast<unsigned char *> (buf)[stabByte - off];
+      std::this_thread::sleep_for (std::chrono::milliseconds (120));
+    }
+  return n;
+}
+
+extern "C" ssize_t
+pread (int fd, void *buf, size_t len, off_t off)
+{
+  return hookedPread (fd, buf, len, off);
+}
+
+extern "C" ssize_t
+pread64 (int fd, void *buf, size_t len, off_t off)
+{
+  return hookedPread (fd, buf, len, off);
 }
 
 int main ()
@@ -596,6 +634,64 @@ int main ()
       okBlock (progressive ? "STALE-a: write during the progressive scan is not lost"
 			   : "STALE-b: write between open and discoverAll is not lost");
     }
+
+  /* 11. A writer runs while refresh() repeats. Once it stops, one more refresh must agree with the
+   *     disk. The pread() hook stalls the last refresh right after it read vol1's sector table, so
+   *     the last write is missed by that read and is older than the racy guard when it ends. */
+  {
+    writeLgatSample (lg, 7, 100);
+    writeFileOnVol (v0, 4, 0x03);
+    writeVol (v1, 1, static_cast<int> (DB_PERMANENT_DATA_PURPOSE), 4, 0x01);
+    writeVinf (vinf, {{0, v0}, {1, v1}, {-2, lg}});
+    ageMtime (v0, 5);
+    VolumeRepository vols;
+    FileRegistry files;
+    FileDiscovery disc (vols, files, true, false);
+    openClean (vinf, vols, disc);
+    struct stat st1;
+    CHECK_NI5 (stat (v1.c_str (), &st1) == 0, "WRITER: stat vol1");
+    gStallIno = st1.st_ino;
+    long stalled = 0, stale = 0;
+    for (int round = 0; round < 6; round++)
+      {
+	unsigned char last = 0;
+	std::atomic<bool> writing{false};
+	gStallSeen = -1;
+	std::thread writer ([&] () {
+	  /* Write every 2 ms until the stall, then 5 more and end on a value that read did not see. */
+	  for (int k = round, left = 5; left > 0 || last == gStallSeen; k++)
+	    {
+	      left -= gStallSeen >= 0 ? 1 : 0;
+	      last = (k & 1) != 0 ? 0x01 : 0x03;
+	      flipStabByte0 (v1, last, false);
+	      writing = true;
+	      std::this_thread::sleep_for (std::chrono::milliseconds (2));
+	    }
+	});
+	while (!writing)
+	  {
+	    std::this_thread::yield ();
+	  }
+	for (int k = 0; k < 3; k++)
+	  {
+	    gStallArmed = k == 2;
+	    CHECK_NI5 (disc.refresh (), "WRITER: refresh while writing");
+	  }
+	gStallArmed = false;
+	stalled += gStallSeen >= 0 ? 1 : 0;
+	if (gStallSeen < 0)
+	  {
+	    gStallSeen = 0;	/* let the writer finish; the check below reports it */
+	  }
+	writer.join ();
+	CHECK_NI5 (disc.refresh (), "WRITER: refresh after the writer stopped");
+	stale += vols.findByVolId (1)->read ().stab[1] != ((last & 0x02) != 0 ? 1 : 0);
+      }
+    std::printf ("  diag WRITER: 6 rounds, %ld with a write inside the refresh, %ld stale\n", stalled, stale);
+    CHECK_NI5 (stalled == 6, "WRITER: every last refresh must be stalled for this case to mean anything");
+    CHECK_NI5 (stale == 0, "WRITER: state equals the disk once the writer has stopped");
+    okBlock ("WRITER: refresh converges to the disk after concurrent writes");
+  }
 
   if (gFailures > 0)
     {
