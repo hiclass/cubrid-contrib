@@ -1,39 +1,37 @@
 #!/bin/sh
+# check-storage-format.sh - storage-format dispatch checks against real databases.
 #
-# Copyright 2016 CUBRID Corporation
+# Usage: sh tools/tests/check-storage-format.sh <vinf> [<vinf> ...]
 #
-#  Licensed under the Apache License, Version 2.0 (the "License");
-#  you may not use this file except in compliance with the License.
-#  You may obtain a copy of the License at
+# Every expectation is computed from the database itself, never hard-coded:
+#   - storage_format is read raw from the volume-0 header (page offset 140) and must
+#     match volumes[].storage_format in --format=json
+#   - a raw page sweep (independent of the tracker / file discovery) tallies file
+#     headers by FILE_TYPE, bestspace-map heap pages by HEAP_PAGE_FLAG_BESTSPACE,
+#     and OOS chunk records by their raw next_chunk_oid; the tool's files[] kinds,
+#     HEAP_BSMAP slot description and "next (end)" chunk labels must agree
+#   - a copy stamped storage_format = VOLMAP_MAX_STORAGE_FORMAT + 1 must open with
+#     note storage_format_unsupported, no findings, exit 3
+#   - a copy of a format >= 3 database stamped format 2 must reject FILE_INTERNAL_LOB (14)
+#   - InternalLobUnitHeader big-endian parsing (LZ4 / plain / invalid)
 #
-#      http://www.apache.org/licenses/LICENSE-2.0
-#
-#  Unless required by applicable law or agreed to in writing, software
-#  distributed under the License is distributed on an "AS IS" BASIS,
-#  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-#  See the License for the specific language governing permissions and
-#  limitations under the License.
-#
-# check-storage-format.sh - verify storage_format 0..4 dispatch and >4 fallback.
-#
-# Usage: sh tools/tests/check-storage-format.sh [fmt4db_vinf] [oos1db_vinf]
+# The databases are opened read-only; synthetic copies are made in a temp dir.
 set -eu
 
 SELF=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$SELF/../.." && pwd)
 BIN=${BIN:-$ROOT/cub_volmap}
-FMT4_VINF=${1:-}
-OOS1_VINF=${2:-}
-HDR_DIR="$ROOT/third_party/cubrid_headers"
+[ -x "$BIN" ] || { echo "-> FAIL (no binary: $BIN)"; exit 1; }
+[ $# -ge 1 ] || { echo "usage: $0 <vinf> [<vinf> ...]" >&2; exit 2; }
 
-[ -x "$BIN" ] || { echo "check-storage-format: missing binary $BIN" >&2; exit 1; }
+HDR_DIR="$ROOT/third_party/cubrid_headers"
+MAX_FMT=$(awk '/^#define[ \t]+VOLMAP_MAX_STORAGE_FORMAT[ \t]+[0-9]+/ { print $3; exit }' "$ROOT/src/ondisk/CubridHeaders.hpp")
+case "$MAX_FMT" in ''|*[!0-9]*) echo "-> FAIL (cannot parse VOLMAP_MAX_STORAGE_FORMAT)"; exit 1;; esac
 
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/volmap-fmt.XXXXXX")
 trap 'rm -rf "$TMP"' EXIT
 
-INC="-I$ROOT/src -I$HDR_DIR/gen -I$HDR_DIR/stub -I$HDR_DIR/include \
- -I$HDR_DIR/src/base -I$HDR_DIR/src/compat -I$HDR_DIR/src/storage \
- -I$HDR_DIR/src/thread -I$HDR_DIR/src/transaction"
+echo "== storage-format checks (VOLMAP_MAX_STORAGE_FORMAT=$MAX_FMT) =="
 
 cat > "$TMP/probe.cpp" << 'EOF'
 #include "core/FormatUtil.hpp"
@@ -44,79 +42,157 @@ cat > "$TMP/probe.cpp" << 'EOF'
 #include "storage/RecordInspector.hpp"
 #include "storage/VolumeRepository.hpp"
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <map>
 #include <string>
 #include <vector>
 
 using namespace cub_volmap;
 
-static int dumpFileSlots(const std::string &vinf, const char *wantType, int maxShow) {
+/* Raw sweep: every page of every permanent volume, no tracker and no file discovery.
+ * Prints key=value lines the shell compares against the tool's JSON / slot text. */
+static int sweep (const std::string &vinf)
+{
   Options opts; opts.dbArg = vinf;
   VolumeRepository vols;
-  if (!vols.resolveAndOpen(opts)) return 2;
+  if (!vols.resolveAndOpen (opts)) return 2;
   FileRegistry files;
-  FileDiscovery disc(vols, files, false, false);
-  if (!disc.discoverAll()) return 2;
-  RecordInspector insp(vols, files);
-  int shown = 0;
-  for (int fi = 0; fi < files.count(); fi++) {
-    const FileEntry &f = files[fi];
-    if (f.isTombstone()) continue;
-    if (std::strcmp(FileTypeInfo::fileTypeName(f.ftype), wantType) != 0) continue;
-    Volume *v = vols.findByVolId(f.vfid.volid);
-    if (!v) continue;
-    std::vector<char> pg(static_cast<size_t>(v->ioPageSize()));
-    for (const auto &sr : f.sects) {
-      if (sr.volid != v->volId()) continue;
-      for (int p = 0; p < kSectNPages; p++) {
-        if ((sr.bitmap & (1ULL << p)) == 0) continue;
-        long pageid = static_cast<long>(sr.sectid) * kSectNPages + p;
-        if (pageid == f.rootPage) continue;
-        if (!v->readIoPage(static_cast<PAGEID>(pageid), pg.data())) continue;
-        const auto *pr = reinterpret_cast<const FILEIO_PAGE_RESERVED *>(pg.data());
-        if (pr->ptype != PAGE_OOS) continue;
-        const auto *sph = reinterpret_cast<const SPAGE_HEADER *>(pg.data() + userAreaOffset());
-        for (int sid = 0; sid < sph->num_slots; sid++) {
-          std::string s = insp.describeSlot(*v, pageid, sid);
-          if (s.find("OOS chunk") != std::string::npos || s.find("internal LOB") != std::string::npos) {
-            std::printf("%s %d|%ld|%d: %s\n", wantType, (int)v->volId(), pageid, sid, s.c_str());
-            if (++shown >= maxShow) return 0;
-          }
-        }
-      }
+  FileDiscovery disc (vols, files, false, false);
+  if (!disc.discoverAll ()) return 2;      /* only so describeSlot() can name owners */
+  RecordInspector insp (vols, files);
+
+  std::map<int, long> ftabByType;
+  long flaggedPages = 0, bsmapPages = 0, bsmapOk = 0, bsmapMismatch = 0;
+  long oosRecs = 0, oosLastRaw = 0, oosLastTool = 0, oosMismatch = 0;
+  long lobPagesV4 = 0, lobUnitsSeen = 0, lobUnitMismatch = 0;
+  int fmt = -1;
+  for (int vi = 0; vi < vols.count (); vi++)
+    {
+      Volume &v = vols.at (vi);
+      if (v.isTempPurpose ()) continue;
+      if (fmt < 0) fmt = v.storageFormat ();
+      const int psz = v.ioPageSize ();
+      std::vector<char> pg (static_cast<size_t> (psz));
+      const bool v3 = hasOosV3Header (v.storageFormat ());
+      const bool units = hasInternalLobUnits (v.storageFormat ());
+      for (long pageid = 0; pageid < v.totalPages (); pageid++)
+	{
+	  if (!v.readIoPage (static_cast<PAGEID> (pageid), pg.data ())) continue;
+	  const auto *pr = reinterpret_cast<const FILEIO_PAGE_RESERVED *> (pg.data ());
+	  if (pr->pageid != pageid || pr->volid != v.volId ()) continue;   /* unformatted / stale */
+	  const char *ua = pg.data () + userAreaOffset ();
+	  const auto *sph = reinterpret_cast<const SPAGE_HEADER *> (ua);
+	  const int usz = v.userSize ();
+	  auto slot = [&] (int sid, const char *&rec, int &len) -> bool {
+	    const int soff = usz - static_cast<int> (sizeof (SPAGE_SLOT)) * (sid + 1);
+	    if (sid < 0 || sid >= sph->num_slots || soff < static_cast<int> (sizeof (SPAGE_HEADER))) return false;
+	    const auto *s = reinterpret_cast<const SPAGE_SLOT *> (ua + soff);
+	    if (s->record_type == 0 /* REC_UNKNOWN */ || s->offset_to_record == 0) return false;
+	    if (static_cast<int> (s->offset_to_record + s->record_length) > usz) return false;
+	    rec = ua + s->offset_to_record; len = s->record_length; return true;
+	  };
+	  const char *rec = nullptr; int len = 0;
+	  if (pr->ptype == PAGE_FTAB)
+	    {
+	      /* the file header page is not slotted: FILE_HEADER starts the user area */
+	      const auto *fh = reinterpret_cast<const FILE_HEADER *> (ua);
+	      if (fh->self.volid == v.volId () && fh->self.fileid == pageid)
+		ftabByType[static_cast<int> (fh->type)]++;
+	    }
+	  else if (pr->ptype == PAGE_HEAP)
+	    {
+	      /* a map page carries a plain 40-byte HEAP_CHAIN in slot 0 (the heap header page's
+	       * slot 0 is HEAP_HDR_STATS, whose bytes at the flags offset mean something else) */
+	      if (slot (0, rec, len) && len == static_cast<int> (sizeof (HEAP_CHAIN)))
+		{
+		  const auto *ch = reinterpret_cast<const HEAP_CHAIN *> (rec);
+		  if ((ch->flags & HEAP_PAGE_FLAG_BESTSPACE) != 0)
+		    {
+		      /* format >= 2: the flag marks a bestspace map page whose slot 1 starts with
+		       * HEAP_BSMAP_MAGIC "BMAP"; formats 0/1 set the same bit on ordinary data pages */
+		      const char *r1 = nullptr; int l1 = 0;
+		      const bool rawMap = v.storageFormat () >= 2 && slot (1, r1, l1) && l1 >= 4
+					  && std::memcmp (r1, "BMAP", 4) == 0;
+		      flaggedPages++;
+		      if (rawMap) bsmapPages++;
+		      const std::string s = insp.describeSlot (v, pageid, 1);
+		      const bool toolMap = s.find ("bestspace map (HEAP_BSMAP)") != std::string::npos;
+		      if (rawMap && toolMap) bsmapOk++;
+		      if (rawMap != toolMap)
+			{
+			  bsmapMismatch++;
+			  if (bsmapMismatch <= 3) std::printf ("bsmap_mismatch_at=%d|%ld: raw %s, tool: %s\n", (int) v.volId (), pageid, rawMap ? "map page" : "data page", s.c_str ());
+			}
+		    }
+		}
+	    }
+	  else if (pr->ptype == PAGE_OOS)
+	    {
+	      for (int sid = 0; sid < sph->num_slots; sid++)
+		{
+		  if (!slot (sid, rec, len)) continue;
+		  const int hdr = v3 ? static_cast<int> (sizeof (OOS_RECORD_HEADER)) : static_cast<int> (sizeof (OOS_RECORD_HEADER_V1));
+		  if (len < hdr) continue;
+		  const OID *next = v3 ? &reinterpret_cast<const OOS_RECORD_HEADER *> (rec)->next_chunk_oid
+				       : &reinterpret_cast<const OOS_RECORD_HEADER_V1 *> (rec)->next_chunk_oid;
+		  const int chunkIdx = v3 ? reinterpret_cast<const OOS_RECORD_HEADER *> (rec)->chunk_index
+					  : reinterpret_cast<const OOS_RECORD_HEADER_V1 *> (rec)->chunk_index;
+		  const bool rawLast = (next->pageid == NULL_PAGEID);
+		  const std::string s = insp.describeSlot (v, pageid, sid);
+		  const bool isChunk = s.find ("OOS chunk") != std::string::npos || s.find ("internal LOB") != std::string::npos;
+		  if (!isChunk) continue;
+		  oosRecs++;
+		  const bool toolLast = s.find ("next (end)") != std::string::npos;
+		  if (rawLast) oosLastRaw++;
+		  if (toolLast) oosLastTool++;
+		  if (rawLast != toolLast)
+		    {
+		      oosMismatch++;
+		      if (oosMismatch <= 3) std::printf ("oos_mismatch_at=%d|%ld|%d: %s\n", (int) v.volId (), pageid, sid, s.c_str ());
+		    }
+		  if (units && s.find ("internal LOB") != std::string::npos)
+		    {
+		      /* every INTERNAL_LOB_UNIT_CHUNKS-th chunk opens a unit and must show its header */
+		      const bool rawUnitHead = (chunkIdx % kInternalLobUnitChunks) == 0;
+		      const bool toolUnit = s.find ("internal LOB unit #") != std::string::npos;
+		      lobPagesV4++;
+		      if (rawUnitHead) lobUnitsSeen++;
+		      if (rawUnitHead != toolUnit)
+			{
+			  lobUnitMismatch++;
+			  if (lobUnitMismatch <= 3) std::printf ("lob_unit_mismatch_at=%d|%ld|%d: %s\n", (int) v.volId (), pageid, sid, s.c_str ());
+			}
+		    }
+		}
+	    }
+	}
     }
-  }
-  return shown > 0 ? 0 : 1;
+  std::printf ("fmt=%d\n", fmt);
+  for (const auto &kv : ftabByType) std::printf ("ftab_type_%d=%ld\n", kv.first, kv.second);
+  std::printf ("flagged_pages=%ld\nbsmap_pages=%ld\nbsmap_ok=%ld\nbsmap_mismatch=%ld\n", flaggedPages, bsmapPages, bsmapOk, bsmapMismatch);
+  std::printf ("oos_records=%ld\noos_last_raw=%ld\noos_last_tool=%ld\noos_mismatch=%ld\n", oosRecs, oosLastRaw, oosLastTool, oosMismatch);
+  std::printf ("lob_chunks_v4=%ld\nlob_units_v4=%ld\nlob_unit_mismatch=%ld\n", lobPagesV4, lobUnitsSeen, lobUnitMismatch);
+  return 0;
 }
 
-int main(int argc, char **argv) {
-  if (argc != 4) return 2;
-  std::string mode = argv[1];
-  if (mode == "dump") {
-    return dumpFileSlots(argv[2], argv[3], 12);
-  }
-  if (mode == "bsmap") {
-    Options opts; opts.dbArg = argv[2];
-    VolumeRepository vols; if (!vols.resolveAndOpen(opts)) return 2;
-    FileRegistry files; FileDiscovery disc(vols, files, false, false); if (!disc.discoverAll()) return 2;
-    RecordInspector insp(vols, files);
-    Volume &v = vols.at(0);
-    std::string s = insp.describeSlot(v, std::atol(argv[3]), 1);
-    std::printf("bsmap p%s s1: %s\n", argv[3], s.c_str());
-    return s.find("bestspace map (HEAP_BSMAP)") != std::string::npos ? 0 : 1;
-  }
-  if (mode == "unit_hdr") {
-    // Check InternalLobUnitHeader big-endian parser (compressed + plain + invalid)
-    unsigned char comp[8] = {0x80, 0x00, 0x01, 0x20, 0x00, 0x00, 0x04, 0x00};
-    unsigned char plain[8] = {0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x04, 0x00};
-    unsigned char bad[8] = {0x80, 0x00, 0x05, 0x00, 0x00, 0x00, 0x04, 0x00};
-    InternalLobUnitHeader uh{};
-    if (!parseInternalLobUnitHeader(reinterpret_cast<char *>(comp), 8, uh) || !uh.compressed || uh.storedLength != 0x120 || uh.plainLength != 0x400) return 1;
-    if (!parseInternalLobUnitHeader(reinterpret_cast<char *>(plain), 8, uh) || uh.compressed || uh.storedLength != 0x400 || uh.plainLength != 0x400) return 1;
-    if (parseInternalLobUnitHeader(reinterpret_cast<char *>(bad), 8, uh)) return 1;
-    std::printf("  ok  parseInternalLobUnitHeader (LZ4, plain, invalid)\n");
-    return 0;
-  }
+int main (int argc, char **argv)
+{
+  if (argc < 2) return 2;
+  const std::string mode = argv[1];
+  if (mode == "sweep" && argc == 3) return sweep (argv[2]);
+  if (mode == "unit_hdr")
+    {
+      unsigned char comp[8] = {0x80, 0x00, 0x01, 0x20, 0x00, 0x00, 0x04, 0x00};
+      unsigned char plain[8] = {0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x04, 0x00};
+      unsigned char bad[8] = {0x80, 0x00, 0x05, 0x00, 0x00, 0x00, 0x04, 0x00};
+      InternalLobUnitHeader uh{};
+      if (!parseInternalLobUnitHeader (reinterpret_cast<char *> (comp), 8, uh) || !uh.compressed || uh.storedLength != 0x120 || uh.plainLength != 0x400) return 1;
+      if (!parseInternalLobUnitHeader (reinterpret_cast<char *> (plain), 8, uh) || uh.compressed || uh.storedLength != 0x400 || uh.plainLength != 0x400) return 1;
+      if (parseInternalLobUnitHeader (reinterpret_cast<char *> (bad), 8, uh)) return 1;
+      std::printf ("  ok  parseInternalLobUnitHeader (LZ4, plain, invalid)\n");
+      return 0;
+    }
   return 2;
 }
 EOF
@@ -126,128 +202,143 @@ $ROOT/src/storage/VolumeLayout.cpp $ROOT/src/storage/FdCache.cpp $ROOT/src/stora
 $ROOT/src/storage/FileEntry.cpp $ROOT/src/storage/FileRegistry.cpp $ROOT/src/storage/VolumeRepository.cpp \
 $ROOT/src/storage/BufferPoolSnapshot.cpp $ROOT/src/storage/FileDiscovery.cpp $ROOT/src/storage/DeepScanner.cpp \
 $ROOT/src/storage/RecordInspector.cpp $ROOT/src/monitor/DiskIoMonitor.cpp"
-
+INC="-I$ROOT/src -I$HDR_DIR/gen -I$HDR_DIR/stub -I$HDR_DIR/include \
+-I$HDR_DIR/src/base -I$HDR_DIR/src/storage -I$HDR_DIR/src/object -I$HDR_DIR/src/transaction \
+-I$HDR_DIR/src/query -I$HDR_DIR/src/compat -I$HDR_DIR/src/connection -I$HDR_DIR/src/thread \
+-I$HDR_DIR/src/executables -I$HDR_DIR/src/communication -I$HDR_DIR/src/xasl -I$HDR_DIR/src/parser"
 g++ -std=gnu++17 -O1 -DVOLMAP_STANDALONE -D_FILE_OFFSET_BITS=64 $INC "$TMP/probe.cpp" $SRCS -pthread -o "$TMP/probe"
-"$TMP/probe" unit_hdr _ _
+"$TMP/probe" unit_hdr
 
-# Synthetic storage_format=5 copy (from fmt4db if provided, else minimal synthetic volume)
-if [ -n "$FMT4_VINF" ] && [ -f "$FMT4_VINF" ]; then
-  echo "== real fmt4db (storage_format=4) =="
-  OUT=$("$BIN" --check --format=json "$FMT4_VINF")
-  python3 - "$OUT" << 'PY'
-import json, sys
-j = json.loads(sys.argv[1])
-assert j["findings"] == [], f"expected no findings, got {j['findings']}"
-types = {}
-for f in j["files"]:
-    types[f["type"]] = types.get(f["type"], 0) + 1
-assert types.get("LOB", 0) >= 2, f"expected >=2 LOB files, got {types}"
-assert types.get("OOS", 0) >= 1, f"expected >=1 OOS file, got {types}"
-assert j["volumes"][0]["storage_format"] == 4
-print(f"  ok  fmt4db: exit 0, findings=[], LOB={types['LOB']}, OOS={types['OOS']}")
-PY
-  "$TMP/probe" dump "$FMT4_VINF" OOS > "$TMP/oos4.txt"
-  cat "$TMP/oos4.txt"
-  grep -q "next (end)" "$TMP/oos4.txt"
-  echo "  ok  fmt4db OOS last chunk shows 'next (end)'"
-
-  "$TMP/probe" dump "$FMT4_VINF" LOB > "$TMP/lob4.txt"
-  cat "$TMP/lob4.txt"
-  grep -q "internal LOB unit #" "$TMP/lob4.txt"
-  echo "  ok  fmt4db LOB unit header decoded"
-
-  "$TMP/probe" bsmap "$FMT4_VINF" 6530
-  echo "  ok  fmt4db HEAP_BSMAP page 6530 intact"
-
-  # Synthetic storage_format=5 copy (never modifies original fmt4db!)
-  F5="$TMP/fmt5"
-  mkdir -p "$F5"
-  cp "$(dirname "$FMT4_VINF")/fmt4db" "$F5/fmt4db"
-  cp "$(dirname "$FMT4_VINF")/fmt4db_lgat" "$F5/fmt4db_lgat"
-  printf '0 %s/fmt4db\n-2 %s/fmt4db_lgat\n' "$F5" "$F5" > "$F5/fmt4db_vinf"
-  python3 - "$F5/fmt4db" << 'PY'
+# raw_fmt <volume0>: storage_format stamp of the volume header (page offset 140)
+raw_fmt() {
+  python3 - "$1" << 'PY'
 import struct, sys
-p = sys.argv[1]
-with open(p, "r+b") as f:
-    # userAreaOffset() = 32, offsetof(DISK_VOLUME_HEADER, storage_format) = 108 -> 140
+with open(sys.argv[1], "rb") as f:
     f.seek(32 + 108)
-    old = struct.unpack("<i", f.read(4))[0]
-    assert old == 4, f"expected old storage_format=4, got {old}"
-    f.seek(32 + 108)
-    f.write(struct.pack("<i", 5))
+    print(struct.unpack("<i", f.read(4))[0])
 PY
+}
+
+# copy_db <vinf> <dest dir>: copy every vinf entry (volumes and _lgat) next to a rewritten vinf
+copy_db() {
+  python3 - "$1" "$2" << 'PY'
+import os, shutil, sys
+vinf, dest = sys.argv[1], sys.argv[2]
+out = []
+for line in open(vinf):
+    parts = line.split()
+    if len(parts) < 2: continue
+    volid, path = int(parts[0]), parts[1]
+    if volid >= 0 or volid == -2:
+        shutil.copyfile(path, os.path.join(dest, os.path.basename(path)))
+    out.append(f"{volid:>4} {os.path.join(dest, os.path.basename(path))}\n")
+open(os.path.join(dest, os.path.basename(vinf)), "w").writelines(out)
+print(os.path.join(dest, os.path.basename(vinf)))
+PY
+}
+
+stamp_fmt() {  # stamp_fmt <volume0> <format>
+  python3 - "$1" "$2" << 'PY'
+import struct, sys
+with open(sys.argv[1], "r+b") as f:
+    f.seek(32 + 108)
+    f.write(struct.pack("<i", int(sys.argv[2])))
+PY
+}
+
+FIRST_LOB_VINF=""
+for VINF in "$@"; do
+  [ -f "$VINF" ] || { echo "-> FAIL (no such vinf: $VINF)"; exit 1; }
+  VOL0=$(awk '$1 == 0 { print $2; exit }' "$VINF")
+  DBNAME=$(basename "$VOL0")
+  RAW=$(raw_fmt "$VOL0")
+  echo "== $DBNAME (raw storage_format=$RAW) =="
+
+  "$TMP/probe" sweep "$VINF" > "$TMP/sweep.txt"
   set +e
-  J5=$("$BIN" --check --format=json "$F5/fmt4db_vinf" 2>"$TMP/fmt5.err")
-  RC5=$?
+  "$BIN" --check --format=json "$VINF" > "$TMP/out.json" 2> "$TMP/out.err"
+  RC=$?
   set -e
-  [ "$RC5" -eq 3 ] || { echo "FAIL: fmt5 expected rc=3, got $RC5" >&2; exit 1; }
-  python3 - "$J5" << 'PY'
+  python3 - "$TMP/out.json" "$TMP/sweep.txt" "$RAW" "$MAX_FMT" "$RC" "$DBNAME" << 'PY'
 import json, sys
-j = json.loads(sys.argv[1])
-assert j["findings"] == [], f"expected no findings for fmt5, got {j['findings']}"
+j = json.load(open(sys.argv[1]))
+sw = dict(l.rstrip("\n").split("=", 1) for l in open(sys.argv[2]) if "=" in l and not l.startswith(("oos_mismatch_at", "bsmap_mismatch_at", "lob_unit_mismatch_at")))
+raw, maxf, rc, db = int(sys.argv[3]), int(sys.argv[4]), int(sys.argv[5]), sys.argv[6]
+fmts = {v["storage_format"] for v in j["volumes"]}
+assert fmts == {raw}, f"{db}: json storage_format {fmts} != raw header {raw}"
+assert int(sw["fmt"]) == raw, f"{db}: probe saw format {sw['fmt']}"
+kinds = {}
+for f in j["files"]:
+    kinds[f["type"]] = kinds.get(f["type"], 0) + 1
+n_oos = int(sw.get("ftab_type_13", 0))
+n_lob = int(sw.get("ftab_type_14", 0))
+if raw <= maxf:
+    assert rc == 0, f"{db}: expected exit 0 on a supported, healthy DB, got {rc}; findings={j['findings']}"
+    assert j["findings"] == [], f"{db}: unexpected findings {j['findings']}"
+    assert kinds.get("OOS", 0) == n_oos, f"{db}: OOS files json={kinds.get('OOS',0)} raw={n_oos}"
+    if raw >= 3:
+        assert kinds.get("LOB", 0) == n_lob, f"{db}: LOB files json={kinds.get('LOB',0)} raw={n_lob}"
+    else:
+        assert n_lob == 0 and kinds.get("LOB", 0) == 0, f"{db}: format {raw} must not carry FILE_INTERNAL_LOB"
+    for v in j["volumes"]:
+        assert v.get("unknown_sectors", 0) == 0, f"{db}: vol {v['volid']} unknown_sectors={v.get('unknown_sectors')}"
+assert int(sw["bsmap_mismatch"]) == 0, f"{db}: {sw['bsmap_mismatch']} BESTSPACE-flagged heap pages where the tool's slot-1 label disagrees with the raw page (map page iff format >= 2 and slot 1 starts with BMAP); flagged={sw['flagged_pages']} map={sw['bsmap_pages']}"
+if raw >= 2:
+    assert int(sw["bsmap_pages"]) >= 1, f"{db}: format {raw} DB without any bestspace map page (load t_big-like table)"
+else:
+    assert int(sw["bsmap_pages"]) == 0, f"{db}: format {raw} cannot have map pages"
+assert int(sw["oos_mismatch"]) == 0, f"{db}: OOS 'next (end)' disagrees with raw next_chunk_oid on {sw['oos_mismatch']} records"
+assert int(sw["oos_records"]) >= 1 and int(sw["oos_last_raw"]) >= 1, f"{db}: no OOS chunk records found (load an OOS table)"
+if raw >= 4:
+    assert int(sw["lob_units_v4"]) >= 1 and int(sw["lob_unit_mismatch"]) == 0, f"{db}: LOB unit heads raw={sw['lob_units_v4']} of {sw['lob_chunks_v4']} chunks, tool disagrees on {sw['lob_unit_mismatch']}"
+print(f"  ok  {db}: storage_format {raw} (json == raw header), exit {rc}, findings=[], "
+      f"files OOS={kinds.get('OOS',0)}/{n_oos} LOB={kinds.get('LOB',0)}/{n_lob} (json/raw ftab sweep), "
+      f"BESTSPACE-flagged heap pages {sw['flagged_pages']} of which map pages {sw['bsmap_pages']} (tool agrees on all), OOS chunks {sw['oos_records']} with {sw['oos_last_raw']} last == tool 'next (end)' {sw['oos_last_tool']}"
+      + (f", LOB chunks {sw['lob_chunks_v4']} with {sw['lob_units_v4']} unit headers (raw == tool)" if raw >= 4 else ""))
+PY
+  if [ -z "$FIRST_LOB_VINF" ] && [ "$RAW" -ge 3 ] && grep -q '"type": *"LOB"' "$TMP/out.json"; then FIRST_LOB_VINF="$VINF"; fi
+
+  # Synthetic: same DB stamped MAX+1 -> note, exit 3, no integrity findings.
+  UNK=$((MAX_FMT + 1))
+  rm -rf "$TMP/unk"; mkdir -p "$TMP/unk"
+  UVINF=$(copy_db "$VINF" "$TMP/unk")
+  stamp_fmt "$TMP/unk/$DBNAME" "$UNK"
+  set +e
+  "$BIN" --check --format=json "$UVINF" > "$TMP/unk.json" 2> "$TMP/unk.err"
+  RCU=$?
+  set -e
+  [ "$RCU" -eq 3 ] || { echo "FAIL: $DBNAME stamped $UNK: expected rc=3, got $RCU ($(cat "$TMP/unk.err"))" >&2; exit 1; }
+  python3 - "$TMP/unk.json" "$UNK" "$MAX_FMT" "$DBNAME" << 'PY'
+import json, sys
+j = json.load(open(sys.argv[1])); unk, maxf, db = int(sys.argv[2]), int(sys.argv[3]), sys.argv[4]
+assert j["findings"] == [], f"{db} stamped {unk}: integrity findings must be suppressed, got {j['findings']}"
 notes = [n for n in j["notes"] if n.get("note") == "storage_format_unsupported"]
-assert len(notes) == 1 and notes[0]["storage_format"] == 5 and notes[0]["read_as"] == 4, f"bad notes: {j['notes']}"
-print("  ok  synthetic fmt5: exit 3, findings=[], note storage_format_unsupported (5 -> read_as 4)")
+assert len(notes) == 1 and notes[0]["storage_format"] == unk and notes[0]["read_as"] == maxf, f"bad notes: {j['notes']}"
+print(f"  ok  {db} stamped storage_format={unk}: exit 3, findings=[], note storage_format_unsupported (read_as {maxf})")
 PY
+done
 
-  # Synthetic storage_format=3 copy (INT64 OOS header, type 14 LOB accepted)
-  F3="$TMP/fmt3"
-  mkdir -p "$F3"
-  cp "$F5/fmt4db" "$F3/fmt4db"
-  cp "$F5/fmt4db_lgat" "$F3/fmt4db_lgat"
-  printf '0 %s/fmt4db\n-2 %s/fmt4db_lgat\n' "$F3" "$F3" > "$F3/fmt4db_vinf"
-  python3 - "$F3/fmt4db" << 'PY'
-import struct, sys
-with open(sys.argv[1], "r+b") as f:
-    f.seek(32 + 108)
-    f.write(struct.pack("<i", 3))
-PY
-  J3=$("$BIN" --check --format=json "$F3/fmt4db_vinf")
-  python3 - "$J3" << 'PY'
-import json, sys
-j = json.loads(sys.argv[1])
-assert j["findings"] == [], f"fmt3 findings: {j['findings']}"
-types = {}
-for f in j["files"]:
-    types[f["type"]] = types.get(f["type"], 0) + 1
-assert types.get("LOB", 0) >= 2 and j["volumes"][0]["storage_format"] == 3
-print("  ok  synthetic fmt3: exit 0, LOB accepted, storage_format=3")
-PY
-
-  # Synthetic storage_format=2 copy (type 14 rejected as pre-format-3)
-  F2="$TMP/fmt2"
-  mkdir -p "$F2"
-  cp "$F5/fmt4db" "$F2/fmt4db"
-  cp "$F5/fmt4db_lgat" "$F2/fmt4db_lgat"
-  printf '0 %s/fmt4db\n-2 %s/fmt4db_lgat\n' "$F2" "$F2" > "$F2/fmt4db_vinf"
-  python3 - "$F2/fmt4db" << 'PY'
-import struct, sys
-with open(sys.argv[1], "r+b") as f:
-    f.seek(32 + 108)
-    f.write(struct.pack("<i", 2))
-PY
+# Synthetic: a format >= 3 DB stamped 2 must drop FILE_INTERNAL_LOB (14) files.
+if [ -n "$FIRST_LOB_VINF" ]; then
+  VOL0=$(awk '$1 == 0 { print $2; exit }' "$FIRST_LOB_VINF"); DBNAME=$(basename "$VOL0")
+  rm -rf "$TMP/f2"; mkdir -p "$TMP/f2"
+  V2=$(copy_db "$FIRST_LOB_VINF" "$TMP/f2")
+  stamp_fmt "$TMP/f2/$DBNAME" 2
   set +e
-  J2=$("$BIN" --check --format=json "$F2/fmt4db_vinf")
-  RC2=$?
+  "$BIN" --check --format=json "$V2" > "$TMP/f2.json" 2> /dev/null
   set -e
-  python3 - "$J2" << 'PY'
+  python3 - "$TMP/f2.json" "$DBNAME" << 'PY'
 import json, sys
-j = json.loads(sys.argv[1])
-types = {}
+j = json.load(open(sys.argv[1])); db = sys.argv[2]
+kinds = {}
 for f in j["files"]:
-    types[f["type"]] = types.get(f["type"], 0) + 1
-assert types.get("LOB", 0) == 0, f"fmt2 must reject type 14, got {types}"
-print("  ok  synthetic fmt2: type 14 (FILE_INTERNAL_LOB) rejected as expected")
+    kinds[f["type"]] = kinds.get(f["type"], 0) + 1
+assert j["volumes"][0]["storage_format"] == 2
+assert kinds.get("LOB", 0) == 0, f"{db} stamped 2 must reject type 14, got {kinds}"
+print(f"  ok  {db} stamped storage_format=2: FILE_INTERNAL_LOB (14) rejected as pre-format-3")
 PY
-fi
-
-if [ -n "$OOS1_VINF" ] && [ -f "$OOS1_VINF" ]; then
-  echo "== real oos1db (storage_format=1 with OOS) =="
-  "$TMP/probe" dump "$OOS1_VINF" OOS > "$TMP/oos1.txt"
-  cat "$TMP/oos1.txt" | head -n 6
-  grep -q "OOS chunk #" "$TMP/oos1.txt"
-  grep -q "next (end)" "$TMP/oos1.txt"
-  echo "  ok  oos1db: V1 OOS chunk decoded cleanly"
+else
+  echo "  --  no format >= 3 database with LOB files given: type-14 rejection not exercised"
 fi
 
 echo "-> PASS"
