@@ -1058,30 +1058,30 @@ namespace cub_volmap
       case FullPass::NotRun:
 	return "not refreshed yet";
       case FullPass::None:
-	return "short-circuited (log and volumes unchanged)";
+	return "nothing re-read (log and volumes unchanged since the last refresh)";
       case FullPass::SkippedVolume:
-	return "full pass (a volume was skipped)";
+	return "all files checked (a volume was skipped)";
       case FullPass::LogUnreadable:
-	return "full pass (active log header not readable)";
+	return "all files checked (active log header not readable)";
       case FullPass::TempVolume:
-	return "full pass (temporary-purpose or out-of-range volume open)";
+	return "all files checked (temporary-purpose or out-of-range volume open)";
       case FullPass::UnverifiedFs:
 	{
 	  char b[128];
-	  std::snprintf (b, sizeof (b), "full pass (filesystem type 0x%lx not on the verified local list)",
+	  std::snprintf (b, sizeof (b), "all files checked (filesystem type 0x%lx is not on the verified local list)",
 			 rfFsMagic_.load (std::memory_order_relaxed));
 	  return b;
 	}
       case FullPass::StatFailed:
-	return "full pass (volume status not readable)";
+	return "all files checked (volume status not readable)";
       case FullPass::RecentWrite:
-	return "full pass (a volume was written moments ago)";
+	return "all files checked (a volume was written moments ago)";
       case FullPass::FirstRefresh:
-	return "full pass (first refresh after open or scan)";
+	return "all files checked (first refresh after open or scan)";
       case FullPass::IncompleteFile:
-	return "full pass (a file's sector list could not be confirmed)";
+	return "all files checked (a file's sector list could not be confirmed)";
       case FullPass::Changed:
-	return "full pass (log or volumes changed)";
+	return "all files checked (log or volumes changed)";
       }
     return {};
   }

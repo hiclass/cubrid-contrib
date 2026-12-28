@@ -1061,6 +1061,7 @@ namespace cub_volmap
   bool VolumeRepository::rescanLiveVolumes (const VolIdFilter &filter, bool quiet, bool &permInodeChangedOut)
   {
     permInodeChangedOut = false;
+    permFileGone_ = false;
     bool changed = false;
 
     if (!vinfPath_.empty ())
@@ -1118,8 +1119,10 @@ namespace cub_volmap
 		continue;
 	      }
 	    struct stat st{};
-	    if (stat (v->path ().c_str (), &st) != 0 || !v->sameInode (st))
+	    const bool statOk = stat (v->path ().c_str (), &st) == 0;
+	    if (!statOk || !v->sameInode (st))
 	      {
+		permFileGone_ = permFileGone_ || (!statOk && errno == ENOENT);
 		permInodeChangedOut = true;
 		break;
 	      }
@@ -1136,8 +1139,10 @@ namespace cub_volmap
 	      }
 	    lastPerm = v.get ();
 	    struct stat st{};
-	    if (stat (v->path ().c_str (), &st) != 0 || !v->sameInode (st))
+	    const bool statOk = stat (v->path ().c_str (), &st) == 0;
+	    if (!statOk || !v->sameInode (st))
 	      {
+		permFileGone_ = permFileGone_ || (!statOk && errno == ENOENT);
 		permInodeChangedOut = true;
 	      }
 	  }

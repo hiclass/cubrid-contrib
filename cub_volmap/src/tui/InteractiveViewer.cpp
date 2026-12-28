@@ -1410,8 +1410,7 @@ namespace cub_volmap
 	      }
 	    else if (permInodeChanged_)
 	      {
-		status2_ = loc ("permanent volume file replaced on disk (restart viewer)",
-		                "\xec\x98\x81\xea\xb5\xac \xeb\xb3\xbc\xeb\xa5\xa8 inode \xeb\xb3\x80\xea\xb2\xbd\xeb\x90\xa8 (\xeb\xb7\xb0\xec\x96\xb4 \xec\x9e\xac\xec\x8b\x9c\xec\x9e\x91 \xed\x95\x84\xec\x9a\x94)");
+		status2_ = permVolumeChangedText ();
 	      }
 	    else
 	      {
@@ -2035,6 +2034,16 @@ namespace cub_volmap
     return true;
   }
 
+  const char *
+  InteractiveViewer::permVolumeChangedText () const
+  {
+    return vols_.permFileGone ()
+	   ? loc ("a permanent volume file was removed or moved - the map shows the file opened before; restart viewer",
+		  "\xec\x98\x81\xea\xb5\xac \xeb\xb3\xbc\xeb\xa5\xa8 \xed\x8c\x8c\xec\x9d\xbc\xec\x9d\xb4 \xec\x82\xad\xec\xa0\x9c\xeb\x90\x98\xea\xb1\xb0\xeb\x82\x98 \xec\x98\xae\xea\xb2\xa8\xec\xa7\x90 - \xec\xa7\x80\xeb\x8f\x84\xeb\x8a\x94 \xec\xa0\x84\xec\x97\x90 \xec\x97\xb0 \xed\x8c\x8c\xec\x9d\xbc\xec\x9d\x98 \xeb\x82\xb4\xec\x9a\xa9 (\xeb\xb7\xb0\xec\x96\xb4 \xec\x9e\xac\xec\x8b\x9c\xec\x9e\x91 \xed\x95\x84\xec\x9a\x94)")
+	   : loc ("a permanent volume file was replaced on disk - the map shows the file opened before; restart viewer",
+		  "\xec\x98\x81\xea\xb5\xac \xeb\xb3\xbc\xeb\xa5\xa8 \xed\x8c\x8c\xec\x9d\xbc\xec\x9d\xb4 \xeb\x8b\xa4\xeb\xa5\xb8 \xed\x8c\x8c\xec\x9d\xbc\xeb\xa1\x9c \xea\xb5\x90\xec\xb2\xb4\xeb\x90\xa8 - \xec\xa7\x80\xeb\x8f\x84\xeb\x8a\x94 \xec\xa0\x84\xec\x97\x90 \xec\x97\xb0 \xed\x8c\x8c\xec\x9d\xbc\xec\x9d\x98 \xeb\x82\xb4\xec\x9a\xa9 (\xeb\xb7\xb0\xec\x96\xb4 \xec\x9e\xac\xec\x8b\x9c\xec\x9e\x91 \xed\x95\x84\xec\x9a\x94)");
+  }
+
   void
   InteractiveViewer::refreshLiveDiagnostics ()
   {
@@ -2042,11 +2051,19 @@ namespace cub_volmap
     INT16 failVol = -1;
     int failErrno = 0;
     const bool hasIoFail = discovery_.lastRefreshIoFail (failVol, failErrno);
+    /* Skips with a bad header are findings already; count the others here. */
+    int otherSkips = 0;
+    for (const auto &sk : vols_.skipped ())
+      {
+	otherSkips += (opts_.volFilter.isSelected (sk.listedVolId) && sk.cause != SkipCause::Damaged
+	               && sk.cause != SkipCause::Unrecognized) ? 1 : 0;
+      }
+    const int warnings = (permInodeChanged_ ? 1 : 0) + (hasIoFail ? 1 : 0) + otherSkips;
     if (scanActive)
       {
 	lastDiagFindings_.clear ();
 	lastDiagNotes_.clear ();
-	lastDiagCount_ = (permInodeChanged_ ? 1 : 0) + (vols_.fdPinOverflowCount () > 0 ? 1 : 0) + (hasIoFail ? 1 : 0);
+	lastDiagCount_ = warnings;
       }
     else
       {
@@ -2055,13 +2072,13 @@ namespace cub_volmap
 	DKNSECTS dupSect = -1;
 	discovery_.dupSectorSnapshot (dupClaims, dupVol, dupSect);
 	const auto unres = discovery_.unreservedSectorsSnapshot ();
-	const DiagnosticReport rep = DiagnosticsEngine::evaluate (opts_, vols_, files_, bufmap_, inspector_,
+	DiagnosticReport rep = DiagnosticsEngine::evaluate (opts_, vols_, files_, bufmap_, inspector_,
 	                                                          discovery_.sweepLeft (), dupClaims, dupVol, dupSect,
 	                                                          &unres);
+	DiagnosticsEngine::noteRunningServer (rep, proc_.serverStateName ());
 	lastDiagFindings_ = rep.findings;
 	lastDiagNotes_ = rep.notes;
-	lastDiagCount_ = static_cast<int> (lastDiagFindings_.size ()) + (permInodeChanged_ ? 1 : 0)
-	    + (vols_.fdPinOverflowCount () > 0 ? 1 : 0) + (hasIoFail ? 1 : 0);
+	lastDiagCount_ = static_cast<int> (lastDiagFindings_.size ()) + warnings;
       }
     lastDiagRefreshGen_ = refreshGen_.load (std::memory_order_acquire);
     lastDiagSliceGen_ = discovery_.scanSliceGen ();
@@ -2072,10 +2089,10 @@ namespace cub_volmap
   bool
   InteractiveViewer::keyDiagnostics (const KeyContext &ctx)
   {
-    refreshLiveDiagnostics ();
     proc_.scan (opts_.dbName, vols_.logInfo ().release, vols_.activeLogPath (), vols_.permanentFileIds ());
+    refreshLiveDiagnostics ();
     std::vector<std::string> lines;
-    lines.emplace_back ("=== Server & Monitor Status ===");
+    lines.emplace_back (loc ("=== Server & Monitor Status ===", "=== \xec\x84\x9c\xeb\xb2\x84\xc2\xb7\xeb\xaa\xa8\xeb\x8b\x88\xed\x84\xb0 \xec\x83\x81\xed\x83\x9c ==="));
     if (vols_.hasUnsupportedSelected (opts_.volFilter))
       {
 	lines.emplace_back ("  warning: " + vols_.unsupportedBannerSelected (opts_.volFilter));
@@ -2092,20 +2109,20 @@ namespace cub_volmap
     std::string hr;
     if (proc_.holdReason (hr))
       {
-	const char *sfx = holdOverride_ ? " (overridden by r)" : (isHoldGateActive () ? "" : " (gate off - not pausing)");
+	const char *sfx = holdOverride_ ? " (overridden by r)" : (isHoldGateActive () ? "" : " (shown only - refresh is not paused)");
 	lines.emplace_back ("  hold: " + hr + sfx);
       }
     if (vols_.fdPinOverflowCount () > 0)
       {
-	char fb[128];
+	char fb[160];
 	std::snprintf (fb, sizeof (fb),
-	               "  notice: %d volume(s) exceeded RLIMIT_NOFILE pin budget (using safe short-lived pread)",
+	               "  notice: open-file limit reached - %d volume(s) are reopened for each read (slower, same result)",
 	               vols_.fdPinOverflowCount ());
 	lines.emplace_back (fb);
       }
     if (permInodeChanged_)
       {
-	lines.emplace_back ("  warning: permanent volume file replaced on disk (inode changed) - restart viewer");
+	lines.emplace_back (std::string ("  warning: ") + permVolumeChangedText ());
       }
     INT16 failVol = -1;
     int failErrno = 0;
@@ -2140,23 +2157,78 @@ namespace cub_volmap
 	  }
       }
     lines.emplace_back ("");
-    lines.emplace_back ("=== Integrity Findings ===");
-    if (lastDiagFindings_.empty () && !permInodeChanged_ && !hasIoFail)
+    /* Say what was not checked, so that "none" is not read as "all is well". */
+    std::string gaps;
+    const auto addGap = [&gaps] (const std::string &g)
+    {
+      gaps += (gaps.empty () ? "" : "; ") + g;
+    };
+    if (vols_.hasUnsupportedSelected (opts_.volFilter) || vols_.hasUnsupportedStorageFormatSelected (opts_.volFilter))
       {
-	lines.emplace_back (discovery_.isScanActive () ? "  (none yet - initial scan still running)"
-	                                              : "  none (all checked invariants passed)");
+	addGap (loc ("integrity checks skipped (unsupported volume version or storage format)",
+	             "\xec\xa7\x80\xec\x9b\x90\xed\x95\x98\xec\xa7\x80 \xec\x95\x8a\xeb\x8a\x94 \xeb\xb3\xbc\xeb\xa5\xa8 \xeb\xb2\x84\xec\xa0\x84 \xeb\x98\x90\xeb\x8a\x94 \xec\xa0\x80\xec\x9e\xa5 \xed\x98\x95\xec\x8b\x9d\xec\x9d\xb4\xeb\x9d\xbc \xeb\xac\xb4\xea\xb2\xb0\xec\x84\xb1 \xea\xb2\x80\xec\x82\xac\xeb\xa5\xbc \xed\x95\x98\xec\xa7\x80 \xec\x95\x8a\xec\x9d\x8c"));
       }
-    else
+    const int nSkipped = vols_.skippedSelectedCount (opts_.volFilter);
+    if (nSkipped > 0)
       {
-	for (const auto &it : lastDiagFindings_)
+	addGap (std::to_string (nSkipped) + loc (" volume(s) skipped", "\xea\xb0\x9c \xeb\xb3\xbc\xeb\xa5\xa8\xec\x9d\x84 \xec\x97\xb4\xec\xa7\x80 \xeb\xaa\xbb\xed\x95\xa8"));
+      }
+    if (hasIoFail)
+      {
+	addGap ("vol " + std::to_string (static_cast<int> (failVol))
+	        + loc (" could not be read in the last refresh", " \xec\x9d\x84 \xeb\xa7\x88\xec\xa7\x80\xeb\xa7\x89 \xec\x83\x88\xeb\xa1\x9c\xea\xb3\xa0\xec\xb9\xa8\xec\x97\x90\xec\x84\x9c \xec\x9d\xbd\xec\xa7\x80 \xeb\xaa\xbb\xed\x95\xa8"));
+      }
+    if (permInodeChanged_)
+      {
+	addGap (loc ("a volume file changed on disk (see the warning above)", "\xeb\xb3\xbc\xeb\xa5\xa8 \xed\x8c\x8c\xec\x9d\xbc\xec\x9d\xb4 \xeb\xb0\x94\xeb\x80\x9c (\xec\x9c\x84 \xea\xb2\xbd\xea\xb3\xa0 \xec\xb0\xb8\xec\xa1\xb0)"));
+      }
+    for (const auto &it : lastDiagNotes_)
+      {
+	if (it.kind == "sweep_skipped")
 	  {
-	    lines.emplace_back ("  - " + it.humanLine);
+	    addGap (loc ("some sectors were not examined", "\xed\x99\x95\xec\x9d\xb8\xed\x95\x98\xec\xa7\x80 \xec\x95\x8a\xec\x9d\x80 \xec\x84\xb9\xed\x84\xb0\xea\xb0\x80 \xec\x9e\x88\xec\x9d\x8c"));
+	    break;
+	  }
+      }
+    lines.emplace_back (loc ("=== Integrity Findings ===", "=== \xeb\xac\xb4\xea\xb2\xb0\xec\x84\xb1 \xec\x86\x8c\xea\xb2\xac ==="));
+    for (const auto &it : lastDiagFindings_)
+      {
+	lines.emplace_back ("  - " + it.humanLine);
+      }
+    if (discovery_.isScanActive ())
+      {
+	lines.emplace_back (loc ("  (none yet - initial scan still running)", "  (\xec\x95\x84\xec\xa7\x81 \xec\x97\x86\xec\x9d\x8c - \xec\xb2\xab \xec\x8a\xa4\xec\xba\x94\xec\x9d\xb4 \xec\xa7\x84\xed\x96\x89 \xec\xa4\x91)"));
+      }
+    else if (lastDiagFindings_.empty ())
+      {
+	lines.emplace_back (loc ("  none found", "  \xeb\xb0\x9c\xea\xb2\xac\xeb\x90\x9c \xec\x9d\xb4\xec\x83\x81 \xec\x97\x86\xec\x9d\x8c"));
+      }
+    if (!gaps.empty ())
+      {
+	lines.emplace_back (loc ("  incomplete check: ", "  \xea\xb2\x80\xec\x82\xac\xea\xb0\x80 \xec\x99\x84\xec\xa0\x84\xed\x95\x98\xec\xa7\x80 \xec\x95\x8a\xec\x9d\x8c: ") + gaps);
+      }
+    lines.emplace_back (loc ("  page contents are not checked here - use: cub_volmap --check --deep",
+                             "  \xed\x8e\x98\xec\x9d\xb4\xec\xa7\x80 \xeb\x82\xb4\xec\x9a\xa9\xec\x9d\x80 \xec\x97\xac\xea\xb8\xb0\xec\x84\x9c \xea\xb2\x80\xec\x82\xac\xed\x95\x98\xec\xa7\x80 \xec\x95\x8a\xec\x9d\x8c - cub_volmap --check --deep \xec\x82\xac\xec\x9a\xa9"));
+    if (nSkipped > 0)
+      {
+	lines.emplace_back ("");
+	lines.emplace_back (loc ("=== Skipped Volumes (not shown, not checked) ===",
+	                         "=== \xec\x97\xb4\xec\xa7\x80 \xeb\xaa\xbb\xed\x95\x9c \xeb\xb3\xbc\xeb\xa5\xa8 (\xed\x91\x9c\xec\x8b\x9c\xc2\xb7\xea\xb2\x80\xec\x82\xac \xec\x95\x88 \xeb\x90\xa8) ==="));
+	for (const auto &sk : vols_.skipped ())
+	  {
+	    if (opts_.volFilter.isSelected (sk.listedVolId))
+	      {
+		lines.emplace_back ("  - "
+		                    + (sk.listedVolId < 0 ? std::string ("[temp dir] ")
+		                                          : "[vol " + std::to_string (sk.listedVolId) + "] ")
+		                    + sk.path + ": " + sk.reason);
+	      }
 	  }
       }
     if (!lastDiagNotes_.empty ())
       {
 	lines.emplace_back ("");
-	lines.emplace_back ("=== Notes ===");
+	lines.emplace_back (loc ("=== Notes ===", "=== \xec\xb0\xb8\xea\xb3\xa0 ==="));
 	for (const auto &it : lastDiagNotes_)
 	  {
 	    lines.emplace_back ("  - " + it.humanLine);
@@ -2740,8 +2812,7 @@ namespace cub_volmap
 	  }
 	else if (permInodeChanged_)
 	  {
-	    status2_ = loc ("permanent volume file replaced on disk (restart viewer)",
-	                    "\xec\x98\x81\xea\xb5\xac \xeb\xb3\xbc\xeb\xa5\xa8 inode \xeb\xb3\x80\xea\xb2\xbd\xeb\x90\xa8 (\xeb\xb7\xb0\xec\x96\xb4 \xec\x9e\xac\xec\x8b\x9c\xec\x9e\x91 \xed\x95\x84\xec\x9a\x94)");
+	    status2_ = permVolumeChangedText ();
 	  }
 	if (opts_.residency)
 	  {
@@ -2864,8 +2935,7 @@ namespace cub_volmap
 	    }
 	  else if (permInodeChanged_)
 	  {
-	    status2_ = loc ("permanent volume file replaced on disk (restart viewer)",
-	                    "\xec\x98\x81\xea\xb5\xac \xeb\xb3\xbc\xeb\xa5\xa8 inode \xeb\xb3\x80\xea\xb2\xbd\xeb\x90\xa8 (\xeb\xb7\xb0\xec\x96\xb4 \xec\x9e\xac\xec\x8b\x9c\xec\x9e\x91 \xed\x95\x84\xec\x9a\x94)");
+	    status2_ = permVolumeChangedText ();
 	  }
 	  else
 	    {

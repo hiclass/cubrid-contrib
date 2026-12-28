@@ -79,6 +79,8 @@ cub_volmap --plain /path/to/<db>/<db>        # open directly from a volume file
 | `--format=json, --plain` | JSON v1 output, ASCII no-ANSI output (automatic when stdout is not a terminal); there is no output-file option, redirect stdout to save (`> FILE`) |
 | `--version, -h, --help` | Print version/header origin or CLI usage |
 
+**Diagnostics are experimental.** The `!` screen and `--check` share the same rules, and both can be wrong: they may report a healthy database, or miss real damage. While a server is running, the sector table and file pages reach disk at different times, so findings can appear that are not damage. "none found" only means these rules found nothing in the volumes that could be read; page contents are examined only by `--check --deep`. Treat findings (and exit code `2`) as places to look at, not as a verdict, and confirm with `cubrid checkdb` before acting on them.
+
 Exit codes: `0` clean, `1` usage/open error (including ambiguous DB name), `2` findings present, `3` incomplete or best-effort view (a volume was skipped or not found, or its version or storage format is newer or older than supported), `130`/`143` batch `--deep` interrupted by `SIGINT`/`SIGTERM`. Full reference (Korean): [docs/usage.md](docs/usage.md).
 
 ## Supported CUBRID Versions

@@ -30,7 +30,9 @@ namespace cub_volmap
       static void runLines (const std::vector<std::string> &lines, const char *title);
 
     private:
-      static void runDoc (const char *const *doc, int nlines, const char *title);
+      /* wrapSrc: when given, doc is rebuilt from it wrapped to the terminal width. */
+      static void runDoc (const char *const *doc, int nlines, const char *title,
+			  const std::vector<std::string> *wrapSrc = nullptr);
       static void draw (const char *const *doc, int nlines, int top, int rows, const char *title);
   };
 } // namespace cub_volmap

@@ -46,7 +46,7 @@ rm "$TMP/mix/$LAST"; ln -s "$TMP/ram/$LAST" "$TMP/mix/$LAST"
 bad=0
 t() { # <name> <dir> <expected count of short-circuited refreshes> <expected count of "not on the list">
   VOLMAP_REFRESH_LOOPS=3 "$BIN" --plain "$TMP/$2/${DB}_vinf" 2>&1 >/dev/null | grep '^refresh ' > "$TMP/o" || true
-  sc=$(grep -c 'short-circuited' "$TMP/o" || true); nl=$(grep -c 'not on the verified local list' "$TMP/o" || true)
+  sc=$(grep -c 'nothing re-read' "$TMP/o" || true); nl=$(grep -c 'not on the verified local list' "$TMP/o" || true)
   if [ "$(wc -l < "$TMP/o")" -eq 3 ] && [ "$sc" -eq "$3" ] && [ "$nl" -eq "$4" ]; then
     echo "  ok     $1: $(tail -1 "$TMP/o" | sed 's/.*; //')"
   else echo "  FAIL   $1: short-circuited $sc (want $3), not on the list $nl (want $4)"; cat "$TMP/o"; bad=1; fi

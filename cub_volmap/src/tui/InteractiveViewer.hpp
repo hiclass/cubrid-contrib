@@ -122,6 +122,7 @@ namespace cub_volmap
       bool tryPendingTempRescan (WorkerPool &workers, bool &volsEmptyOut);
       bool reconcileVolumeIndex (INT16 prevVolId);
       void refreshLiveDiagnostics ();
+      const char *permVolumeChangedText () const;
       bool isHoldGateActive () const noexcept
       {
 	return opts_.deep || (autoRefresh_ && (opts_.residency || bufmap_.isEnabled ()));

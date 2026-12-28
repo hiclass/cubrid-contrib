@@ -245,8 +245,8 @@ namespace cub_volmap
 		    "{\"note\": \"sweep_skipped\", \"volid\": %d, \"count\": %ld, \"first_sectid\": %ld}",
 		    static_cast<int> (vol.volId ()), unknown, firstUnknown);
 		std::string h = formatDynamic (
-		    "[vol %d] %ld reserved sectors unprobed (first sectid %ld;"
-		    " pass-1 sweep skipped - rerun with --full-sweep to inspect)",
+		    "[vol %d] %ld reserved sectors with no known owner were not examined (first sectid %ld)"
+		    " - rerun with --full-sweep to examine them",
 		    static_cast<int> (vol.volId ()), unknown, firstUnknown);
 		report.notes.push_back (DiagnosticItem{"sweep_skipped", std::move (j), std::move (h)});
 	      }
@@ -256,7 +256,7 @@ namespace cub_volmap
 		    "{\"finding\": \"unknown_owner_sectors\", \"volid\": %d, \"count\": %ld, \"first_sectid\": %ld}",
 		    static_cast<int> (vol.volId ()), unknown, firstUnknown);
 		std::string h = formatDynamic (
-		    "[vol %d] reserved sectors with no owning file: %ld (first sectid %ld) - tracker/page mismatch?",
+		    "[vol %d] reserved sectors with no owning file: %ld (first sectid %ld) - in use, but no file claims them",
 		    static_cast<int> (vol.volId ()), unknown, firstUnknown);
 		report.findings.push_back (DiagnosticItem{"unknown_owner_sectors", std::move (j), std::move (h)});
 	      }
@@ -490,7 +490,7 @@ namespace cub_volmap
 		std::string j = formatDynamic ("{\"finding\": \"stale_file_entry\", \"vfid\": \"%d|%d\"}",
 					       static_cast<int> (f.vfid.volid), static_cast<int> (f.vfid.fileid));
 		std::string h = formatDynamic (
-		    "[file %d|%d] header exists but no sectors matched - dropped/reused during scan",
+		    "[file %d|%d] file header found, but it owns no sector now - dropped or reused during the scan, or damaged",
 		    static_cast<int> (f.vfid.volid), static_cast<int> (f.vfid.fileid));
 		report.findings.push_back (DiagnosticItem{"stale_file_entry", std::move (j), std::move (h)});
 	      }

@@ -159,18 +159,48 @@ namespace cub_volmap
 
   void HelpPager::runLines (const std::vector<std::string> &lines, const char *title)
   {
-    std::vector<const char *> ptrs;
-    ptrs.reserve (lines.size ());
-    for (const auto &s : lines)
-      {
-	ptrs.push_back (s.c_str ());
-      }
-    runDoc (ptrs.empty () ? nullptr : ptrs.data (), static_cast<int> (ptrs.size ()),
-	    (title != nullptr) ? title : "volmap");
+    runDoc (nullptr, 0, (title != nullptr) ? title : "volmap", &lines);
   }
 
-  void HelpPager::runDoc (const char *const *doc, int nlines, const char *title)
+  namespace
   {
+    /* Break at the last space that fits; continuation lines are indented. */
+    std::vector<std::string> wrapLines (const std::vector<std::string> &in, int cols)
+    {
+      const std::string indent = "      ";
+      const int width = (cols < 20) ? 20 : cols;
+      std::vector<std::string> out;
+      for (std::string rest : in)
+	{
+	  for (;;)
+	    {
+	      const size_t fit = static_cast<size_t> (DisplayWidth::clip (rest.c_str (), width));
+	      if (fit >= rest.size () || fit == 0)
+		{
+		  break;
+		}
+	      const size_t text = rest.find_first_not_of (' ');
+	      size_t cut = rest.rfind (' ', fit);
+	      if (cut == std::string::npos || cut <= text)
+		{
+		  cut = fit;
+		}
+	      out.push_back (rest.substr (0, cut));
+	      const size_t next = rest.find_first_not_of (' ', cut);
+	      rest = indent + (next == std::string::npos ? std::string () : rest.substr (next));
+	    }
+	  out.push_back (rest);
+	}
+      return out;
+    }
+  } // namespace
+
+  void HelpPager::runDoc (const char *const *doc, int nlines, const char *title,
+			  const std::vector<std::string> *wrapSrc)
+  {
+    std::vector<std::string> wrapped;
+    std::vector<const char *> ptrs;
+    int wrapCols = -1;
 
     struct termios tcur, tdrain;
     tcgetattr (0, &tcur);
@@ -183,6 +213,22 @@ namespace cub_volmap
 	if (ioctl (fileno (stdout), TIOCGWINSZ, &ws) == 0 && ws.ws_row >= 5)
 	  {
 	    rows = ws.ws_row;
+	  }
+	if (wrapSrc != nullptr)
+	  {
+	    const int cols = (ioctl (fileno (stdout), TIOCGWINSZ, &ws) == 0 && ws.ws_col > 0) ? ws.ws_col : 80;
+	    if (cols != wrapCols)
+	      {
+		wrapCols = cols;
+		wrapped = wrapLines (*wrapSrc, cols);
+		ptrs.clear ();
+		for (const auto &l : wrapped)
+		  {
+		    ptrs.push_back (l.c_str ());
+		  }
+		doc = ptrs.data ();
+		nlines = static_cast<int> (ptrs.size ());
+	      }
 	  }
 	const int step = (rows - 2 < 1) ? 1 : (rows - 2);
 	{

@@ -52,6 +52,8 @@ namespace cub_volmap
       bool resolveAndOpen (const Options &opts);
       bool scanTempVolumes (const VolIdFilter &filter, bool quiet = false);
       bool rescanLiveVolumes (const VolIdFilter &filter, bool quiet, bool &permInodeChangedOut);
+      /* Last rescan: an opened permanent volume no longer exists at its path (as opposed to replaced). */
+      bool permFileGone () const noexcept { return permFileGone_; }
 
       /* Verify every volid requested via -V exists among opened or skipped volumes. */
       bool validateRequestedVolumes (const VolIdFilter &filter) const;
@@ -128,6 +130,7 @@ namespace cub_volmap
       LogHeaderInfo logInfo_;
       VersionMatch versionMatch_;
       bool singleVolumeMode_ = false;
+      bool permFileGone_ = false;
       bool volLimitWarned_ = false;
   };
 } // namespace cub_volmap
