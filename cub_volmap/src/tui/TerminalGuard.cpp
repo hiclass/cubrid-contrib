@@ -81,6 +81,16 @@ namespace cub_volmap
 	  (void) write (1, kRestore, sizeof (kRestore) - 1);
 	  (void) tcsetattr (0, TCSANOW, &gSavedTerm);
 	}
+      /* Terminal restored: re-deliver the signal with its default action (SIGQUIT keeps its core dump). */
+      struct sigaction sa{};
+      sa.sa_handler = SIG_DFL;
+      sigemptyset (&sa.sa_mask);
+      (void) sigaction (sig, &sa, nullptr);
+      sigset_t unblk;
+      sigemptyset (&unblk);
+      sigaddset (&unblk, sig);
+      (void) sigprocmask (SIG_UNBLOCK, &unblk, nullptr);
+      (void) raise (sig);
       _exit (128 + sig);
     }
   } // namespace
@@ -115,6 +125,7 @@ namespace cub_volmap
     (void) std::signal (SIGTERM, onFatalSignal);
     (void) std::signal (SIGHUP, onFatalSignal);
     (void) std::signal (SIGABRT, onFatalSignal);
+    (void) std::signal (SIGQUIT, onFatalSignal);
     struct sigaction sa{};
     sa.sa_handler = onWinch;
     sigemptyset (&sa.sa_mask);
@@ -166,6 +177,7 @@ namespace cub_volmap
     (void) std::signal (SIGTERM, SIG_DFL);
     (void) std::signal (SIGHUP, SIG_DFL);
     (void) std::signal (SIGABRT, SIG_DFL);
+    (void) std::signal (SIGQUIT, SIG_DFL);
     (void) std::signal (SIGWINCH, SIG_DFL);
     (void) std::signal (SIGTSTP, SIG_DFL);
     (void) std::signal (SIGCONT, SIG_DFL);
