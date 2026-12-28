@@ -388,8 +388,8 @@ git add third_party/cubrid_headers && git commit
 ```
 
 새 엔진 버전(11.5 이후 등)이 나오면 아래 순서로 반영한다:
-1. `tools/update-headers.sh --update --build` 로 기준 헤더를 갱신하고 컴파일 확인.
-2. 업스트림 엔진 소스(`disk_manager.c`·`file_manager.c/h`·`slotted_page.h`·`oos_file.hpp`)와 `src/ondisk/storage_ondisk_layout.hpp` 의 온디스크 구조체(`DISK_VOLUME_HEADER`·`FILE_HEADER`·`FILEIO_PAGE_RESERVED`·`SPAGE_HEADER`) 변경 확인.
+1. `sh tools/update-headers.sh --check`(또는 `SRC=<cubrid 클론> sh tools/update-headers.sh --check`)로 헤더 차이와 `STRUCT SOURCE CHANGED`(`disk_manager.c`·`file_manager.c/h`·`slotted_page.h`·`oos_file.hpp`) 차이를 먼저 확인. `--update` 가 기준 커밋을 옮기면 그 뒤의 `--check` 는 구조체 소스를 비교하지 않으므로 순서를 바꾸지 않는다.
+2. `tools/update-headers.sh --update --build` 로 기준 헤더를 갱신하고 컴파일 확인한 뒤, 1 에서 확인한 구조체 변경을 `src/ondisk/storage_ondisk_layout.hpp` 의 온디스크 구조체(`DISK_VOLUME_HEADER`·`FILE_HEADER`·`FILEIO_PAGE_RESERVED`·`SPAGE_HEADER`)에 반영.
 3. 변경이 반영된 `src/storage/VolumeLayout.cpp` 의 `kSupportedVersions[]` 에 새 버전 스펙 추가(스펙 선택·경고 문구·`--version` 지원 범위가 함께 따라감). 필요 시 아래 소스 위치의 레이아웃 해석 로직 보완.
 4. `README.md` 와 `docs/usage.md` 의 지원 버전 문구를 새 범위에 맞게 수정하고 `tools/smoke-test.sh` 통과 확인 후 커밋.
 
