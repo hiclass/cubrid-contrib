@@ -17,7 +17,7 @@
 # check-repros.sh - build & run regression reproducers tools/tests/repro_item1..4.cpp,
 #                   repro_p1_6/7/8/12 + repro_p2_4_tracker (ASan), repro_p1_9_tsan (TSan),
 #                   repro_skipped_reuse.cpp, repro_short_stab.cpp, repro_sys_lastpage.cpp,
-#                   repro_rescan_recovery.cpp, repro_ni5_shortcircuit.cpp and
+#                   repro_rescan_recovery.cpp, repro_ni5_shortcircuit.cpp, repro_late_pages.cpp and
 #                   repro_m2_unreserved.cpp under ASan+UBSan, Valgrind (item 1), and TSan
 #                   (items 3-4 and the later repros).
 set -e
@@ -140,6 +140,8 @@ done
 "$TMP/asan/repro_p2_4_tracker"
 "$CXX" $FLAGS_asan $INC "$SELF/repro_ni5_shortcircuit.cpp" $OBJS_asan -o "$TMP/asan/repro_ni5_shortcircuit"
 "$TMP/asan/repro_ni5_shortcircuit"
+"$CXX" $FLAGS_asan $INC "$SELF/repro_late_pages.cpp" $OBJS_asan -o "$TMP/asan/repro_late_pages"
+"$TMP/asan/repro_late_pages"
 "$CXX" $FLAGS_asan $INC "$SELF/repro_m2_unreserved.cpp" $OBJS_asan -o "$TMP/asan/repro_m2_unreserved"
 "$TMP/asan/repro_m2_unreserved"
 if [ -n "${VINF:-}" ]; then
@@ -180,6 +182,8 @@ done
 "$TMP/tsan/repro_p1_9_tsan"
 "$CXX" $FLAGS_tsan $INC "$SELF/repro_ni5_shortcircuit.cpp" $OBJS_tsan -o "$TMP/tsan/repro_ni5_shortcircuit"
 "$TMP/tsan/repro_ni5_shortcircuit"
+"$CXX" $FLAGS_tsan $INC "$SELF/repro_late_pages.cpp" $OBJS_tsan -o "$TMP/tsan/repro_late_pages"
+"$TMP/tsan/repro_late_pages"
 "$CXX" $FLAGS_tsan $INC "$SELF/repro_m2_unreserved.cpp" $OBJS_tsan -o "$TMP/tsan/repro_m2_unreserved"
 "$TMP/tsan/repro_m2_unreserved"
 

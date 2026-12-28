@@ -192,7 +192,8 @@ namespace cub_volmap
       };
       enum class FullPass : int
       {
-	NotRun, None, SkippedVolume, LogUnreadable, TempVolume, UnverifiedFs, StatFailed, RecentWrite, FirstRefresh, Changed
+	NotRun, None, SkippedVolume, LogUnreadable, TempVolume, UnverifiedFs, StatFailed, RecentWrite, FirstRefresh,
+	IncompleteFile, Changed
       };
       FullPass captureVolSigs (std::vector<VolStatSig> &out);
       std::string resolveLgatPath () const;

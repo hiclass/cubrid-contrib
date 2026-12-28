@@ -198,7 +198,7 @@ namespace cub_volmap
 	     | static_cast<uint64_t> (static_cast<uint32_t> (pid));
     };
     PAGEID curPageId = files_.writeAt (fileIdx).vfid.fileid;
-    bool sawSkippedVol = false;
+    bool sawSkippedVol = false; /* the list is not complete: do not cache it */
 
     for (int guard = 0; guard < 1000000; guard++)
       {
@@ -272,6 +272,8 @@ namespace cub_volmap
 		      {
 			recordDupSector (sv->volId (), vsid.sectid);
 		      }
+		    /* the sector table can reach the disk after this header: read the file again next time */
+		    sawSkippedVol = true;
 		    continue;
 		  }
 		if (w.owner[sid] != fileIdx)
@@ -1051,6 +1053,8 @@ namespace cub_volmap
 	return "full pass (a volume was written moments ago)";
       case FullPass::FirstRefresh:
 	return "full pass (first refresh after open or scan)";
+      case FullPass::IncompleteFile:
+	return "full pass (a file's sector list could not be confirmed)";
       case FullPass::Changed:
 	return "full pass (log or volumes changed)";
       }
@@ -1104,18 +1108,23 @@ namespace cub_volmap
       {
 	return fullPass (FullPass::Changed);
       }
-    for (int vi = 0; vi < vols_.count (); vi++)
-      {
-	vols_.at (vi).preserveReadIntoWrite ();
-      }
     long activeFiles = 0;
     const int nf = files_.writeCount ();
     for (int fi = 0; fi < nf; fi++)
       {
-	if (!files_.writeAt (fi).isTombstone ())
+	if (files_.writeAt (fi).isTombstone ())
 	  {
-	    activeFiles++;
+	    continue;
 	  }
+	if (files_.writeAt (fi).hdrLsa == 0)
+	  {
+	    return fullPass (FullPass::IncompleteFile);
+	  }
+	activeFiles++;
+      }
+    for (int vi = 0; vi < vols_.count (); vi++)
+      {
+	vols_.at (vi).preserveReadIntoWrite ();
       }
     rfCached_ = activeFiles;
     rfWalked_ = 0;

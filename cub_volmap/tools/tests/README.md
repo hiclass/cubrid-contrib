@@ -34,6 +34,7 @@ Reproducers run by `check-repros.sh` (all synthetic volumes written to a temp di
 - `repro_p2_4_tracker.cpp` — tracker walk rejects TDE pages, clamps `n_items` to `userSize`, honours the stop flag
 - `repro_m2_unreserved.cpp` — `file_sector_not_reserved` is reported once, and never on unsupported volumes
 - `repro_ni5_shortcircuit.cpp` — when an unchanged DB may skip a refresh; writes during a refresh are not lost
+- `repro_late_pages.cpp` — a refresh picks up pages that reach the disk after the file header page
 - `repro_p2_3_copy_shadow.cpp` — only with `VINF=<db_vinf>`: `copyShadowToRead()` copies 0 bytes when nothing changed
 
 Server-dependent checks (`check-refresh.sh`, `check-env.sh`, `check-procstate.sh`,
