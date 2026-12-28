@@ -23,6 +23,12 @@
 #   SRC=/path/to/cubrid sh tools/update-headers.sh --check
 #   sh tools/update-headers.sh --update [--build]  # update from latest develop
 #   SRC=/path/to/cubrid sh tools/update-headers.sh --update [--build]
+#
+# Exit codes (--check):
+#   0  match (headers, struct sources, and DISK_STORAGE_FORMAT_REVISION <= VOLMAP_MAX_STORAGE_FORMAT)
+#   2  blocking: upstream DISK_STORAGE_FORMAT_REVISION exceeds VOLMAP_MAX_STORAGE_FORMAT
+#   3  blocking: unverified (struct-copy sources or disk_manager.h could not be compared)
+#   4  warning only (non-blocking): storage format compatible, but headers/struct sources changed
 set -eu
 
 SELF=$(cd "$(dirname "$0")" && pwd)
@@ -59,7 +65,17 @@ src/storage/file_manager.h
 src/storage/file_manager.c
 src/storage/slotted_page.h
 src/storage/oos_file.hpp
+src/storage/internal_lob_unit.hpp
 "
+
+# Parse maximum supported storage format from the single source of truth in CubridHeaders.hpp.
+MAX_FMT=$(awk '/^#define[ \t]+VOLMAP_MAX_STORAGE_FORMAT[ \t]+[0-9]+/ { print $3; exit }' "$ROOT/src/ondisk/CubridHeaders.hpp" 2>/dev/null || true)
+case "$MAX_FMT" in
+  ''|*[!0-9]*)
+    echo "update-headers: failed to parse VOLMAP_MAX_STORAGE_FORMAT from src/ondisk/CubridHeaders.hpp" >&2
+    exit 1
+    ;;
+esac
 
 MODE=""
 DO_BUILD=0
@@ -184,15 +200,57 @@ for h in $HEADERS; do
 done
 
 if [ "$MODE" = "check" ]; then
+  FMT_MISMATCH=0
   STRUCT_DIFF=0
   STRUCT_UNVERIFIED=0
+
+  DM_H="$TMP/disk_manager.h"
+  if [ -n "${SRC:-}" ]; then
+    if [ -f "$SRC/src/storage/disk_manager.h" ]; then
+      cp "$SRC/src/storage/disk_manager.h" "$DM_H"
+    fi
+  else
+    curl -fsSL "$RAW_REPO/$COMMIT_SHA/src/storage/disk_manager.h" -o "$DM_H" 2>/dev/null || rm -f "$DM_H"
+  fi
+  if [ -s "$DM_H" ]; then
+    UPSTREAM_FMT=$(awk '/^#define[ \t]+DISK_STORAGE_FORMAT_REVISION[ \t]+[0-9]+/ { print $3; exit }' "$DM_H" || true)
+    case "$UPSTREAM_FMT" in
+      ''|*[!0-9]*)
+        echo "UNVERIFIED: could not parse DISK_STORAGE_FORMAT_REVISION from src/storage/disk_manager.h at $COMMIT_SHA"
+        STRUCT_UNVERIFIED=1
+        ;;
+      *)
+        echo "storage format: upstream=$UPSTREAM_FMT max_supported=$MAX_FMT"
+        if [ "$UPSTREAM_FMT" -gt "$MAX_FMT" ]; then
+          echo "FORMAT MISMATCH: upstream DISK_STORAGE_FORMAT_REVISION ($UPSTREAM_FMT) > VOLMAP_MAX_STORAGE_FORMAT ($MAX_FMT)" >&2
+          FMT_MISMATCH=1
+        fi
+        ;;
+    esac
+  else
+    echo "UNVERIFIED: could not read src/storage/disk_manager.h at $COMMIT_SHA"
+    STRUCT_UNVERIFIED=1
+  fi
+
+  MIRROR_RE='disk_volume_header|DISK_VOLUME_HEADER|file_header|FILE_HEADER|file_extensible_data|FILE_EXTENSIBLE_DATA|FILE_TYPE|FILE_INTERNAL_LOB|FILE_OOS|spage_header|SPAGE_HEADER|spage_slot|SPAGE_SLOT|heap_chain|HEAP_CHAIN|heap_hdr_stats|HEAP_PAGE_FLAG_BESTSPACE|oos_record_header|OOS_RECORD_HEADER|internal_lob_unit|INTERNAL_LOB_UNIT_'
+
+  check_struct_diff_text() {
+    _file="$1"
+    _diff="$2"
+    if printf '%s\n' "$_diff" | grep -E '^[+-]' | grep -vE '^(\+\+\+|---)' | grep -Eq "$MIRROR_RE"; then
+      echo "STRUCT SOURCE CHANGED [mirrored struct/enum touched]: $_file"
+    else
+      echo "STRUCT SOURCE CHANGED [no mirrored struct keyword in diff]: $_file"
+    fi
+  }
+
   if [ -n "$OLD_SHA" ] && [ "$OLD_SHA" != "$COMMIT_SHA" ]; then
     if [ -n "${SRC:-}" ]; then
       if git -C "$SRC" cat-file -e "$OLD_SHA^{commit}" 2>/dev/null; then
         for s in $STRUCT_SOURCES; do
           SD=$(git -C "$SRC" diff -U3 "$OLD_SHA" "$COMMIT_SHA" -- "$s" || true)
           if [ -n "$SD" ]; then
-            echo "STRUCT SOURCE CHANGED (review src/ondisk/storage_ondisk_layout.hpp): $s"
+            check_struct_diff_text "$s" "$SD"
             printf '%s\n' "$SD"
             STRUCT_DIFF=1
           fi
@@ -214,12 +272,13 @@ if [ "$MODE" = "check" ]; then
           if curl -fsSL "$RAW_REPO/$COMMIT_SHA/$s" -o "$TMP/new_struct/$s" 2>/dev/null; then has_new=1; fi
           if [ "$has_old" -eq 1 ] && [ "$has_new" -eq 1 ]; then
             if ! cmp -s "$TMP/old_struct/$s" "$TMP/new_struct/$s"; then
-              echo "STRUCT SOURCE CHANGED (review src/ondisk/storage_ondisk_layout.hpp): $s"
-              diff -u "$TMP/old_struct/$s" "$TMP/new_struct/$s" || true
+              SD=$(diff -u "$TMP/old_struct/$s" "$TMP/new_struct/$s" || true)
+              check_struct_diff_text "$s" "$SD"
+              printf '%s\n' "$SD"
               STRUCT_DIFF=1
             fi
           elif [ "$has_old" -ne "$has_new" ]; then
-            echo "STRUCT SOURCE ADDED/REMOVED between $OLD_SHA and $COMMIT_SHA: $s"
+            echo "STRUCT SOURCE ADDED/REMOVED [mirrored struct/enum check required]: $s"
             STRUCT_DIFF=1
           else
             echo "UNVERIFIED: could not fetch $s at $OLD_SHA and $COMMIT_SHA from $RAW_REPO"
@@ -230,18 +289,25 @@ if [ "$MODE" = "check" ]; then
     fi
   fi
 
-  # exit 0 = match, 2 = differences found, 3 = struct-copy sources could not be compared (not a match)
-  if [ "$DIFF_FOUND" -eq 0 ] && [ "$STRUCT_DIFF" -eq 0 ] && [ "$STRUCT_UNVERIFIED" -eq 0 ]; then
-    echo "headers and struct-copy sources match vendored baseline ($COMMIT_SHA)"
-    exit 0
-  fi
-  [ "$DIFF_FOUND" -ne 0 ] && echo "header differences found vs vendored tree" >&2
-  [ "$STRUCT_DIFF" -ne 0 ] && echo "struct-copy upstream source differences found (manual review of src/ondisk/storage_ondisk_layout.hpp required)" >&2
-  if [ "$DIFF_FOUND" -ne 0 ] || [ "$STRUCT_DIFF" -ne 0 ]; then
+  # exit 0 = match
+  # exit 2 = blocking: upstream DISK_STORAGE_FORMAT_REVISION > VOLMAP_MAX_STORAGE_FORMAT
+  # exit 3 = blocking: struct-copy sources or disk_manager.h could not be compared
+  # exit 4 = warning only (non-blocking): compatible format, headers/struct sources changed
+  if [ "$FMT_MISMATCH" -ne 0 ]; then
+    echo "storage format mismatch vs VOLMAP_MAX_STORAGE_FORMAT=$MAX_FMT (exit 2)" >&2
     exit 2
   fi
-  echo "headers match but struct-copy sources were not compared (exit 3)" >&2
-  exit 3
+  if [ "$STRUCT_UNVERIFIED" -ne 0 ]; then
+    echo "struct-copy sources or DISK_STORAGE_FORMAT_REVISION could not be compared (exit 3)" >&2
+    exit 3
+  fi
+  if [ "$DIFF_FOUND" -ne 0 ] || [ "$STRUCT_DIFF" -ne 0 ]; then
+    [ "$DIFF_FOUND" -ne 0 ] && echo "WARNING: header differences found vs vendored tree (format compatible)" >&2
+    [ "$STRUCT_DIFF" -ne 0 ] && echo "WARNING: struct-copy upstream source differences found (manual review of src/ondisk/storage_ondisk_layout.hpp advised)" >&2
+    exit 4
+  fi
+  echo "headers, struct-copy sources, and storage format match vendored baseline ($COMMIT_SHA)"
+  exit 0
 fi
 
 for h in $HEADERS; do
