@@ -277,6 +277,7 @@ int main ()
     opts.fullSweep = fullSweep;
     CHECK_NI5 (vols.resolveAndOpen (opts), "resolveAndOpen");
     CHECK_NI5 (disc.discoverAll (), "discoverAll");
+    CHECK_NI5 (disc.refresh () && !disc.lastRefreshShortCircuited (), "first refresh after open is a full pass");
   };
 
   writeLgatSample (lg, 1, 100);
@@ -554,6 +555,47 @@ int main ()
       }
     okBlock ("OFF-8: stabOutOfRange volume keeps short-circuit OFF");
   }
+
+  /* 10. A write between open and the end of the scan must show up in the next refresh, even
+   *     though its mtime is already older than the racy guard by then. */
+  for (int progressive = 0; progressive < 2; progressive++)
+    {
+      writeLgatSample (lg, 6, 100);
+      writeFileOnVol (v0, 4, 0x03);
+      writeVol (v1, 1, static_cast<int> (DB_PERMANENT_DATA_PURPOSE), 4, 0x01);
+      writeVinf (vinf, {{0, v0}, {1, v1}, {-2, lg}});
+      ageMtime (v0, 5);
+      ageMtime (v1, 5);
+      VolumeRepository vols;
+      FileRegistry files;
+      FileDiscovery disc (vols, files, true, false);
+      Options opts;
+      opts.dbArg = vinf;
+      opts.noTracker = true;
+      CHECK_NI5 (vols.resolveAndOpen (opts), "STALE: resolveAndOpen");
+      if (progressive)
+	{
+	  disc.beginProgressive ();
+	}
+      flipStabByte0 (v1, 0x03, false);
+      ageMtime (v1, 2, 111111111L);
+      if (progressive)
+	{
+	  for (int guard = 0; guard < 1000 && !disc.stepProgressive (1 << 20, true, false); guard++)
+	    {
+	    }
+	}
+      else
+	{
+	  CHECK_NI5 (disc.discoverAll (), "STALE: discoverAll");
+	}
+      CHECK_NI5 (disc.refresh (), "STALE: refresh");
+      CHECK_NI5 (vols.findByVolId (1)->read ().stab[1] == 1,
+		 progressive ? "STALE: write during the progressive scan seen by the next refresh"
+			     : "STALE: write between open and discoverAll seen by the next refresh");
+      okBlock (progressive ? "STALE-a: write during the progressive scan is not lost"
+			   : "STALE-b: write between open and discoverAll is not lost");
+    }
 
   if (gFailures > 0)
     {

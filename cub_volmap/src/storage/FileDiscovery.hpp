@@ -54,7 +54,7 @@ namespace cub_volmap
       void publishScanSlice () noexcept { scanSliceGen_.fetch_add (1, std::memory_order_release); }
       void finishScan () noexcept
       {
-	captureRefreshSnap (!vols_.skipped ().empty ());
+	hasPrevRefreshSnap_ = false;
 	scanActive_.store (false, std::memory_order_release);
 	scanSliceGen_.fetch_add (1, std::memory_order_release);
       }
@@ -252,6 +252,9 @@ namespace cub_volmap
       bool prevHadSkipped_ = false;
       ActiveLogLsaSnapshot prevLogLsa_;
       std::vector<VolStatSig> prevVolSig_;
+      bool preReadOk_ = false;
+      ActiveLogLsaSnapshot preLsa_;
+      std::vector<VolStatSig> preSig_;
   };
 } // namespace cub_volmap
 

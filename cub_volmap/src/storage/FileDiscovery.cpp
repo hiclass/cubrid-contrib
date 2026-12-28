@@ -926,10 +926,7 @@ namespace cub_volmap
   bool FileDiscovery::discoverAll ()
   {
     const bool ok = discoverFromPass (0);
-    if (ok)
-      {
-	captureRefreshSnap (!vols_.skipped ().empty ());
-      }
+    hasPrevRefreshSnap_ = false; /* data came from open time: let the first refresh arm */
     return ok;
   }
 
@@ -1024,53 +1021,40 @@ namespace cub_volmap
 
   void FileDiscovery::captureRefreshSnap (bool hadSkipped)
   {
+    /* Arm only with the signature taken before this refresh read the volumes. A skipped
+     * volume has no signature, so a change in it would go unseen: stay off. */
     hasPrevRefreshSnap_ = false;
-    const bool anySkip = hadSkipped || !vols_.skipped ().empty ();
-    prevHadSkipped_ = anySkip;
-    prevVolSig_.clear ();
-    prevLogLsa_ = ActiveLogLsaSnapshot{};
-    if (anySkip || vols_.count () == 0)
+    prevHadSkipped_ = hadSkipped || !vols_.skipped ().empty ();
+    if (prevHadSkipped_ || !preReadOk_)
       {
 	return;
       }
-    bool hasTemp = false;
-    bool racy = false;
-    if (!captureVolSigs (prevVolSig_, hasTemp, &racy) || hasTemp || racy)
-      {
-	prevVolSig_.clear ();
-	return;
-      }
-    const std::string lg = resolveLgatPath ();
-    if (lg.empty () || !DatabaseConfig::readActiveLogLsa (lg, prevLogLsa_))
-      {
-	prevVolSig_.clear ();
-	prevLogLsa_ = ActiveLogLsaSnapshot{};
-	return;
-      }
+    prevVolSig_ = preSig_;
+    prevLogLsa_ = preLsa_;
     hasPrevRefreshSnap_ = true;
   }
 
   bool FileDiscovery::tryGlobalRefreshShortCircuit ()
   {
     rfShortCircuited_ = false;
-    if (!hasPrevRefreshSnap_ || prevHadSkipped_ || !vols_.skipped ().empty () || vols_.count () == 0)
+    preReadOk_ = false;
+    if (!vols_.skipped ().empty () || vols_.count () == 0)
       {
 	return false;
       }
     const std::string lg = resolveLgatPath ();
-    if (lg.empty ())
-      {
-	return false;
-      }
-    ActiveLogLsaSnapshot curLsa;
-    if (!DatabaseConfig::readActiveLogLsa (lg, curLsa) || !(curLsa == prevLogLsa_))
+    if (lg.empty () || !DatabaseConfig::readActiveLogLsa (lg, preLsa_))
       {
 	return false;
       }
     bool hasTemp = false;
     bool racy = false;
-    std::vector<VolStatSig> curSigs;
-    if (!captureVolSigs (curSigs, hasTemp, &racy) || hasTemp || racy || curSigs != prevVolSig_)
+    if (!captureVolSigs (preSig_, hasTemp, &racy) || hasTemp || racy)
+      {
+	return false;
+      }
+    preReadOk_ = true;
+    if (!hasPrevRefreshSnap_ || prevHadSkipped_ || !(preLsa_ == prevLogLsa_) || preSig_ != prevVolSig_)
       {
 	return false;
       }
