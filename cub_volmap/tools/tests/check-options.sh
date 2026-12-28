@@ -55,6 +55,30 @@ expect_rc 1 "--format=xml rejected"       --format=xml "$DB"
 expect_rc 1 "--no-overlay removed"        --no-overlay "$DB"
 expect_rc 1 "unknown option rejected"     --definitely-unknown "$DB"
 
+# A bad option inside a bundle or as the last argument: exit 1, and no output-option hint for it.
+expect_rc 1 "-mz (bundled) rejected"      -mz "$DB"
+expect_rc 1 "-z as last argument"         "$DB" -z
+expect_rc 1 "-V without a value"          "$DB" -V
+expect_rc 1 "--unknown as last argument"  "$DB" --definitely-unknown
+
+# The output option was removed: exit 1 and a hint to redirect stdout.
+expect_hint() { # $1=yes|no  $2...=arguments
+  want=$1; shift
+  if "$BIN" "$@" 2>&1 >/dev/null | grep -q 'redirect stdout instead: > FILE'; then got=yes; else got=no; fi
+  if [ "$got" = "$want" ]; then echo "  ok     redirect hint=$want: $*"; else echo "  FAIL   redirect hint=$got, want $want: $*"; rc=1; fi
+}
+OUT=/nonexistent/volmap-out
+expect_rc 1 "-o removed"                  -o "$OUT" "$DB"
+expect_rc 1 "-mo (bundled) removed"       -mo "$OUT" "$DB"
+expect_rc 1 "--output-file removed"       --output-file="$OUT" "$DB"
+expect_hint yes -o "$OUT" "$DB"
+expect_hint yes -mo "$OUT" "$DB"
+expect_hint yes --output-file="$OUT" "$DB"
+expect_hint yes "$DB" --output-file
+expect_hint no  -mz "$DB"
+expect_hint no  "$DB" -z
+expect_hint no  "$DB" --definitely-unknown
+
 # 3. Valid --warn-idle triggers exit 2 when idle >= PCT on permanent volume, 0 when below.
 TMP=$(mktemp /tmp/volmap-opts.XXXXXX)
 trap 'rm -f "$TMP"' EXIT

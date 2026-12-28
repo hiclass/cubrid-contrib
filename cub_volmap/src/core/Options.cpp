@@ -368,7 +368,9 @@ namespace cub_volmap
 	  case OPT_VERSION:
 	    return ParseStatus::Version;
 	  case '?':
-	    if (optopt == 'o' || std::strncmp (argv[optind - 1], "--output", 8) == 0)
+	    /* optopt is 0 for an unknown long option, and only then argv[optind - 1] is that option. */
+	    if (optopt == 'o' || (optopt == 0 && optind > 1 && optind <= argc
+				  && std::strncmp (argv[optind - 1], "--output", 8) == 0))
 	      {
 		std::fprintf (stderr, "volmap: there is no output option - redirect stdout instead: > FILE\n");
 	      }
