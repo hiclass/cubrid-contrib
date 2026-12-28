@@ -510,15 +510,21 @@ namespace cub_volmap
 		std::snprintf (tde, sizeof (tde), ", %lld TDE pages excluded (not decrypted)",
 			       static_cast<long long> (ds.tdeSkipped));
 	      }
+	    char skipped[96] = "";
+	    if (ds.idMismatch > 0 || ds.readFailSects > 0)
+	      {
+		std::snprintf (skipped, sizeof (skipped), ", skipped: id mismatch %lld pages, read failed %lld sectors",
+			       static_cast<long long> (ds.idMismatch), static_cast<long long> (ds.readFailSects));
+	      }
 	    std::fprintf (fp,
-			  "%sdeep: data pages %lld, records %lld, in-page free %s of %s, forwarding %.2f%%%s"
+			  "%sdeep: data pages %lld, records %lld, in-page free %s of %s, forwarding %.2f%%%s%s"
 			  "  (page cache returned %s, kept %s pre-warm)%s\n",
 			  opts_.plain ? "" : ansi::kDim, static_cast<long long> (ds.dataPages),
 			  static_cast<long long> (ds.recs),
 			  FormatUtil::humanBytes (ds.freeBytes).c_str (),
 			  FormatUtil::humanBytes (ds.dataPages * vol.userSize ()).c_str (),
 			  ds.slots > 0 ? 100.0 * static_cast<double> (ds.fwdSlots) / static_cast<double> (ds.slots) : 0.0,
-			  tde, FormatUtil::humanBytes (ds.cacheReturned).c_str (),
+			  tde, skipped, FormatUtil::humanBytes (ds.cacheReturned).c_str (),
 			  FormatUtil::humanBytes (ds.cacheKept).c_str (), opts_.plain ? "" : ansi::kReset);
 	  }
 

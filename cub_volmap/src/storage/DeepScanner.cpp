@@ -314,6 +314,7 @@ namespace cub_volmap
 	    if (vol.readRaw (sectbuf.data (), sectBytes, static_cast<off_t> (s) * static_cast<off_t> (sectBytes))
 		!= static_cast<ssize_t> (sectBytes))
 	      {
+		ds.readFailSects++;
 		continue;
 	      }
 	    for (int pg = 0; pg < kSectNPages; pg++)
@@ -333,6 +334,7 @@ namespace cub_volmap
 		  }
 		if (p->pageid != pageid || p->volid != vol.volId ())
 		  {
+		    ds.idMismatch++;
 		    continue;
 		  }
 		if ((p->pflag & 0x3) != 0)

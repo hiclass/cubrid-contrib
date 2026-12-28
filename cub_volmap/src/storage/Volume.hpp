@@ -151,6 +151,8 @@ namespace cub_volmap
     int64_t corruptPages = 0;
     int64_t cacheReturned = 0;
     int64_t cacheKept = 0;
+    int64_t idMismatch = 0;    // allocated pages whose header (volid,pageid) differs from their position
+    int64_t readFailSects = 0; // reserved sectors whose raw read came back short
   };
 
   enum class SkipCause

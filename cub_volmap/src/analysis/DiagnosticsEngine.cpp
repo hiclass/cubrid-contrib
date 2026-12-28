@@ -222,6 +222,26 @@ namespace cub_volmap
 	    report.notes.push_back (DiagnosticItem{"tde_encrypted_pages", std::move (j), std::move (h)});
 	  }
 
+	/* --deep counters: notes only (a live server may show not-yet-written pages as id mismatches). */
+	if (vol.deep ().idMismatch > 0)
+	  {
+	    std::string j = formatDynamic ("{\"note\": \"deep_page_id_mismatch\", \"volid\": %d, \"pages\": %lld}",
+					   static_cast<int> (vol.volId ()), static_cast<long long> (vol.deep ().idMismatch));
+	    std::string h = formatDynamic ("[vol %d] --deep: %lld allocated pages whose header id differs from their "
+					   "position were skipped (not yet written on a live DB, or damaged); not a finding",
+					   static_cast<int> (vol.volId ()), static_cast<long long> (vol.deep ().idMismatch));
+	    report.notes.push_back (DiagnosticItem{"deep_page_id_mismatch", std::move (j), std::move (h)});
+	  }
+	if (vol.deep ().readFailSects > 0)
+	  {
+	    std::string j = formatDynamic ("{\"note\": \"deep_sector_read_failed\", \"volid\": %d, \"sectors\": %lld}",
+					   static_cast<int> (vol.volId ()), static_cast<long long> (vol.deep ().readFailSects));
+	    std::string h = formatDynamic ("[vol %d] --deep: %lld reserved sectors could not be read fully and were "
+					   "skipped (file truncated or I/O error); not a finding",
+					   static_cast<int> (vol.volId ()), static_cast<long long> (vol.deep ().readFailSects));
+	    report.notes.push_back (DiagnosticItem{"deep_sector_read_failed", std::move (j), std::move (h)});
+	  }
+
 	if (!vol.isTempPurpose () && res >= 1000 && static_cast<int64_t> (fswitch) * 100 > static_cast<int64_t> (res) * 2)
 	  {
 	    const double pct = 100.0 * static_cast<double> (fswitch) / static_cast<double> (res);
