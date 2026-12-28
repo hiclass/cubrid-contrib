@@ -50,7 +50,7 @@ Additional regression check scripts in `tools/`:
 - `tools/check-readonly.sh [db_vinf]` — no write-capable call in `src/`, and (with a database and `strace`) no file opened for writing in batch or interactive runs
 - `tools/check-heap-slots.sh` — verifies `PAGE_HEAP` slot 0 / bestspace map dead stats, slot labels, and `[OOS]` gating
 - `tools/check-version-detect.sh` — verifies `_lgat` release validation, fallback guards, and v10.0 `BelowMin` handling
-- `tools/check-proc-monitor.sh [db-dir]` — verifies per-utility value-option parsing and `_lgat` `F_GETLK` server PID matching
+- `tools/check-proc-monitor.sh [db-dir]` — verifies per-utility value-option parsing, attribution of a server by the files it holds (lock, inode), a real `file_lock=no` server (with `CUBRID` set), and a server in another PID/network namespace
 - `tools/check-diskio.sh` — verifies `/proc/diskstats` error clearing, transient recovery, PID-change reset, and overlayfs `/proc/<pid>/io` sampling
 - `tools/check-build-warnings.sh` — verifies both dev (`g++`) and release (`clang++`) builds emit 0 warnings
 - `tools/tests/` — synthetic-volume reproducers for the review fixes (`check-repros.sh`, ASan/UBSan/TSan), sanitizer runs of the binary, chain-break / tracker / option / bufmap checks; see `tools/tests/README.md`
@@ -73,13 +73,13 @@ cub_volmap --plain /path/to/<db>/<db>        # open directly from a volume file
 |---|---|
 | `-i, --interactive` | Full-screen browser (`space`/`enter` drill-down, `f` files, `!` diagnostics, `p` chain, `m` residency, `b` bufmap, `a` auto-refresh, `r` refresh, `l` KO/EN, `h` help, `q` or Ctrl-D twice quit) |
 | `-w, -r, --wide, -f` | Grid columns (`max 240`, `-w` overrides `--wide`), rows (`1..64`), `136` cols, full 1-page-per-cell dump |
-| `-V, --volume=N[,N...]` | Restrict view, findings, `--warn-idle`, and unsupported-version warnings/exit 3 to selected volume IDs |
+| `-V, --volume=N[,N...]` | Restrict view, findings, `--warn-idle`, and unsupported version / storage format warnings and exit 3 to selected volume IDs |
 | `-m, -B FILE, --deep, --io-limit=N` | OS `mincore` residency, optional buffer-pool overlay (`cub_top --bcb-dump`, pending in PR #7; standalone without `cub_top`), full-space density/forwarding scan, self read-rate cap in MB/s (default `0` = unlimited) |
 | `--check, --warn-idle=PCT` | Integrity findings report (`exit 2`), permanent-volume idle threshold alert |
 | `--format=json, --plain` | JSON v1 output, ASCII no-ANSI output (automatic when stdout is not a terminal); there is no output-file option, redirect stdout to save (`> FILE`) |
 | `--version, -h, --help` | Print version/header origin or CLI usage |
 
-Exit codes: `0` clean, `1` usage/open error (including ambiguous DB name), `2` findings present, `3` incomplete/unsupported-version view (out-of-range version opened best-effort, or volume skipped), `130`/`143` batch `--deep` interrupted by `SIGINT`/`SIGTERM`. Full reference (Korean): [docs/usage.md](docs/usage.md).
+Exit codes: `0` clean, `1` usage/open error (including ambiguous DB name), `2` findings present, `3` incomplete or best-effort view (a volume was skipped or not found, or its version or storage format is newer or older than supported), `130`/`143` batch `--deep` interrupted by `SIGINT`/`SIGTERM`. Full reference (Korean): [docs/usage.md](docs/usage.md).
 
 ## Supported CUBRID Versions
 
@@ -123,11 +123,11 @@ sh tools/release.sh 0.7 --publish  # or let the workflow below create the draft 
 
 `tools/build_release.sh` downloads `musl 1.2.6` and `LLVM 22.1.8` official source tarballs into `${XDG_CACHE_HOME:-$HOME/.cache}/cub_volmap-toolchain`, verifies their pinned SHA-256 checksums, builds them with `clang`/`clang++` against kernel UAPI headers only (never host `/usr/local/musl` or glibc), caches the built toolchain, and checks the linker map and `.comment` section for zero GNU/GCC traces. `sh tools/release.sh 0.7 --glibc` builds with the host `g++` instead (static glibc, kernel >= 3.2; not for releases).
 
-`tools/ci/cub_volmap-release.yml` is a GitHub Actions workflow for the monorepo root (`.github/workflows/`): pull requests touching the tool run the pinned `clang-22` static release build, `tools/check-build-warnings.sh`, a run of the binary inside a `centos:6` container, and a CLI smoke check; a pushed `cub_volmap-v*` tag does the same and opens a **draft** release with the assets; `workflow_dispatch` packages a given version without releasing.
+`tools/ci/cub_volmap-release.yml` is a GitHub Actions workflow for the monorepo root (`.github/workflows/`): pull requests touching the tool run `tools/update-headers.sh --check` (stops on exit 2 or 3), the pinned `clang-22` static release build, `tools/check-build-warnings.sh`, a run of the binary inside a `centos:6` container, and a CLI smoke check; a pushed `cub_volmap-v*` tag does the same and opens a **draft** release with the assets; `workflow_dispatch` packages a given version without releasing.
 
 ## Limitations
 
-- Read-only findings are advisory and affected by live-server snapshot skew; run `cubrid checkdb` for authoritative corruption checks.
+- Read-only findings are advisory. While a server is writing, the sector table and file pages reach disk at different times, so `--check` can report findings (exit 2) on a healthy database: 119 of 129 runs under heavy table create/drop load, none of 15 under light load or after the server stopped. A note says so when it applies; stop the server and check again, and run `cubrid checkdb` for authoritative corruption checks.
 - TDE-encrypted pages are detected (`E`) but never decrypted without keys.
 - In non-root restricted `/proc` (`hidepid=1`/`2` or `EACCES`), unobservable server processes are reported as `unknown` without pausing scans or refreshes.
 

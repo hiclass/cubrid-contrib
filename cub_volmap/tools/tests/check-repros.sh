@@ -17,8 +17,9 @@
 # check-repros.sh - build & run regression reproducers tools/tests/repro_item1..4.cpp,
 #                   repro_p1_6/7/8/12 + repro_p2_4_tracker (ASan), repro_p1_9_tsan (TSan),
 #                   repro_skipped_reuse.cpp, repro_short_stab.cpp, repro_sys_lastpage.cpp,
-#                   and repro_rescan_recovery.cpp under ASan+UBSan, Valgrind (item 1),
-#                   and TSan (items 3-4, new repros).
+#                   repro_rescan_recovery.cpp, repro_ni5_shortcircuit.cpp and
+#                   repro_m2_unreserved.cpp under ASan+UBSan, Valgrind (item 1), and TSan
+#                   (items 3-4 and the later repros).
 set -e
 
 CXX=${CXX:-g++}

@@ -10,10 +10,11 @@ root (`cub_volmap/`). Everything compiles against `src/` and the vendored
 | `check-sanitizers.sh [asan\|tsan\|valgrind\|msan\|all] [db]` | registered DB (`demodb` default) + `lbvdb` | Full binary runs (`--check`, `--deep`, `-m`, refresh loops) under sanitizers |
 | `check-chain-break.sh <dir>` | directory holding `lbvdb` and `lbvdb_x001` | No-vinf chain walk: broken/missing/recovered volumes in `skipped_volumes`, exit codes |
 | `check-tracker.sh <db_vinf>` | any offline DB | Tracker walk vs. first-page probe give the same files/sectors/findings |
-| `check-options.sh [db]` | registered DB (`lbvdb` default) | Option parsing, exit codes, `-i` conflicts, `--warn-idle` |
+| `check-options.sh [db]` | registered DB (`lbvdb` default) | Option parsing, exit codes, removed output option and its hint, `--warn-idle` |
 | `check-stdout.sh <db_vinf>` | any offline DB | ANSI codes only on a terminal; none in a file, a pipe or JSON; exit 1 when a write fails |
 | `check-storage-format.sh <db_vinf>` | any offline DB | Slot, LOB, OOS and bestspace decoding match values computed independently from the same DB |
-| `check-vinf-relocated.sh <dir>` | directory holding `lbvdb` | A copied `_vinf` opens the copy: chain notes, server state, temp path |
+| `check-vinf-relocated.sh <db-dir>` | stopped DB with a second volume | A copy, opened by `_vinf` or by volume file, never crosses to the original: volumes, log, server state, temp path; symbolic links and bind mounts are not copies |
+| `check-running-note.sh <db-dir>` | stopped DB | Findings a running server can cause by timing keep exit 2 and carry a note |
 | `check-refresh-fs.sh <db_vinf>` | offline DB, root (mounts a ramfs in a private namespace) | Refresh short-circuit is used only on verified local filesystems |
 | `check-update-headers.sh [cubrid-clone]` | a CUBRID clone with the baseline commit for the exit-code cases; it is only read | Missing-copy guard, `update-headers.sh --check` exit codes 0/2/3/4 |
 | `check-bufmap-flags.sh` | none | `--bufmap` snapshot bit decoding (buffered / unflushed / flushing) |

@@ -26,6 +26,10 @@ limitations under the License.
    Copyright 2016 CUBRID Corporation, Apache-2.0)를 그대로 유지합니다.
 
    사본이므로 엔진에서 구조체가 바뀌어도 컴파일 단계에서 드러나지 않습니다.
+   그 밖에 src/ondisk/CubridHeaders.hpp, src/storage/FileDiscovery.hpp, src/storage/RecordInspector.cpp,
+   src/core/DatabaseConfig.cpp 에 object_representation.h, overflow_file.h, system_catalog.c,
+   log_storage.hpp 등의 상수와 필드 위치를 옮겨 적은 부분이 있으며 [mirror: 이름] 주석으로 표시합니다.
+
    기준 커밋 변경 시 tools/update-headers.sh --check 및 README.md 절차로 정의가 바뀌었는지
    확인합니다. 사본으로 가진 정의의 전체 목록은 tools/mirrored-defs.txt 에 있습니다.
 

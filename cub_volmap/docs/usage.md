@@ -51,7 +51,7 @@ cub_volmap [옵션] <database-name | vinf-path | volume-file>
 > `--format=json`·`--check`·`--warn-idle` 을 `-i` 와 함께 주면 오류를 출력하고 종료코드 1 로 종료한다(`-i --deep` 은 L0 del/dead 집계를 위해 허용).
 
 ```
-  -V, --volume=N[,N]   지정 볼륨만 출력. 볼륨별 소견(findings)과 --check/--warn-idle 종료코드, 범위 밖 버전 경고(`WARNING`/`warning:`/`notes[]`/`-i` 배너)·종료코드 3 도 지정 볼륨 기준
+  -V, --volume=N[,N]   지정 볼륨만 출력. 볼륨별 소견(findings, `file_sector_not_reserved` 포함)과 --check/--warn-idle 종료코드, 범위 밖 버전·미지원 저장 형식 경고(`WARNING`/`warning:`/`notes[]`/`-i` 배너)·종료코드 3 도 지정 볼륨 기준
                        (전역 탐색 소견인 duplicate_sector_owner · file_limit_exceeded 및 stale_file_entry 검사는 DB 전체에 범위 밖 볼륨이 있으면 계속 건너뜀).
                        숫자가 아니거나 존재하지 않는 volid 를 주면 오류 메시지와 함께 종료코드 1
   -f, --full           1칸=1페이지(16KB), 줄 수 무제한
@@ -61,7 +61,6 @@ cub_volmap [옵션] <database-name | vinf-path | volume-file>
                        인터랙티브는 b 토글, 틱(--tick)·r 마다 파일 변경 시 자동 재읽기(파일 삭제 시 `ENOENT` 를 감지해 잔존 오버레이 제거, 읽기 후 `POSIX_FADV_DONTNEED` 로 OS 캐시 오염 최소화, 볼륨 확장 시 자동 재매핑, 스캔·새로고침 완료 시 freed 재계산; 초기 스캔 중엔 freed 숨김).
                        db 이름 불일치 스냅샷은 거부(DB 이름·`<db>_vinf`·볼륨 파일 직접 지정 어느 쪽이든 확정한 DB 이름으로 대조)
       --deep           전수 스캔: 레코드 밀도·포워딩 비율 (+ TUI 패널 L0 del/dead 집계).
-      --io-limit=MB/S  `--deep` 및 TUI 점진 스캔 자체 읽기 대역폭 상한 (기본 `0` = 무제한; 운영 중 DB 에서 켤 때 지정).
                        예약 공간 전체를 읽으므로 운영 중 I/O 에 영향을 줄 수 있다 — 조사할 볼륨만 -V 로 좁힐 수 있다.
                        `256MB` 창 `mmap` 과 **섹터 읽기 직전마다** `[섹터+readahead]` 범위의 `mincore` 를 재스냅샷해
                        원래 캐시에 없던 OS 페이지만 바로 `FADV_DONTNEED` 로 반납한다(장시간 스캔 중 서버가 올린 페이지 보호).
@@ -69,6 +68,8 @@ cub_volmap [옵션] <database-name | vinf-path | volume-file>
                        배치 `--deep` 은 `SIGINT`/`SIGTERM` 수신 시 즉시 중단하고 종료코드 `130`/`143` 으로 끝난다.
                        mincore 를 믿을 수 없는 계정(소유자·쓰기 권한자·root 가 아님)에서는 반납 대상을 가릴 수 없어
                        거부한다(종료코드 1) — DB 소유 계정으로 실행
+      --io-limit=MB/S  `--deep` 및 TUI 점진 스캔 자체 읽기 대역폭 상한 (기본 `0` = 무제한; 운영 중 DB 에서 켤 때 지정).
+                       새로고침(`r`·자동)과 `--deep` 없는 배치 실행에는 적용되지 않는다
       --check          무결성 소견(findings) 리포트 — 소견 존재 시 종료코드 2
       --format=json    JSON 출력 (schema_version=1, volumes/files/findings/notes + discovery/server/maintenance/disk/chain_notes; `--deep`·`-m` 메트릭은 스키마에 없어 스캔을 건너뛰며 stderr 로 스킵 안내, `-B` 로드 실패도 stderr 출력)
       --full-sweep     소유자 미상 섹터 전부의 전 페이지를 본다. 지정하지 않아도 1차 탐색 뒤 소유자 미상 섹터가
@@ -236,6 +237,7 @@ FINDINGS
 **지원 범위 밖 버전 (10.0 이하·11.5 초과·중간 미등록 버전)**: 볼륨이나 `_lgat` 에서 버전을 판별할 수 있으면 거부하지 않고 지원 목록(`src/storage/VolumeLayout.cpp` 의 `kSupportedVersions[]`)에서 가장 가까운 스펙으로 열어 보여 준다:
 - 최소 지원 버전보다 낮으면(`9.x`·`10.0` 등): 가장 낮은 스펙(`10.1`) 적용 (16B 헤더 9.x 단독 파일도 오프셋 16 매직으로 자동 식별; 헤더 레이아웃이 다르므로 `purpose`·`stab`·`sys_lastpage` 를 신뢰하지 않고 `purpose: "unknown"`·`stab_trusted: false` 로 표시)
 - 최대 지원 버전보다 높으면(`12.0` 등): 가장 높은 스펙(`11.5`) 적용
+- 사이 버전인데 목록에 없으면: 그보다 작거나 같은 스펙 중 가장 높은 스펙 적용
 
 **저장 형식(`storage_format`) 지원 범위 (`11.5` 는 개발 중이라 형식이 더 바뀔 수 있음)**:
 
@@ -247,7 +249,6 @@ FINDINGS
 | `3` | `11.5` (CBRD-26780/26929) | 지원(실DB `fmt3db`) | `FILE_INTERNAL_LOB`(14), `OOS_RECORD_HEADER`(40B, `INT64 total_data_length`) |
 | `4` | `11.5` (CBRD-26890, develop `2c4acd1ba214`) | 지원(실DB `fmt4db`, `fmt4c`) | 내부 LOB LZ4 unit 헤더(8B, big-endian) |
 | `>= 5` | 미지원 신규 형식 | best-effort(종료코드 `3`) | 가장 가까운 형식(`4`)으로 표시, `notes[]` 에 `storage_format_unsupported`, 해당 볼륨의 `--check` 소견 생략 |
-- 사이 버전인데 목록에 없으면: 그보다 작거나 같은 스펙 중 가장 높은 스펙 적용
 - 어느 경우든 stderr·배치 머리(`warning:`)·`-i` 고정 상단 헤더·드릴다운 info 박스·JSON `notes[]` (`unsupported_volume_version`)에 `unsupported volume version <판별버전> - shown using <스펙> layout, values may be wrong` 문구를 항상 표시한다(`CORRUPT` 손상 표기와 구분, `findings[]` 비포함, 선택된 볼륨에 해당할 때 종료코드 `3`). 헤더의 섹터/테이블 값이 파일 크기를 벗어나면 해당 값을 쓰지 않고 지도·미리보기는 `?` 로, 배치·TUI 요약의 예약·유휴·미상 통계는 `unknown` / `unknown n/a`(JSON 은 `"stab_trusted": false` 와 함께 `sectors_reserved`/`unknown_sectors`/`idle_pages`/`idle_pct`/`fragmentation_pct` 를 `null`)으로 표시하며 계속 동작한다. 버전을 전혀 알 수 없는 경우만 `unknown`/`unrecognized` 로 둔다.
 
 ## 4. --format json (스키마 버전 1)
@@ -282,7 +283,7 @@ JSON 최상위에는 정수 필드 `"schema_version": 1` 이 포함된다.
 | `compaction_priority` | array | 영구 볼륨 대상 단편화·정비 우선순위 후보 목록 (임시 볼륨 제외). 항목별 `sectors`, `extents`(이어진 구간 수), `extents_per_1k_sectors`, `ideal_sequential_reads`, `actual_extent_starts`, `interleaved_with`(가장 많이 끼어 있는 객체), `boundaries`(그 객체와의 경계 수) |
 | `skipped_volumes` | array | 열지 못한 볼륨 목록 (`listed_volid`, `path`, `damaged`, `cause`, `reason`; vinf 없는 체인 끊김·볼륨 0 누락 포함. cubrid.conf 의 temp_volume_path 디렉터리를 열 수 없으면 `listed_volid: -1`, `path` = 그 디렉터리인 항목 1개) |
 | `findings` | array | 진단 소견 객체 배열 (`finding` 키로 구분) |
-| `notes` | array | 정보성·범위 참고 항목 배열 (`note` 키로 구분, 예: `tde_encrypted_pages`, `sweep_skipped`, `unsupported_volume_version`, `storage_format_unsupported` — 뒤의 두 가지만 종료코드 `3`) |
+| `notes` | array | 정보성·범위 참고 항목 배열 (`note` 키로 구분, 3절의 note 표 참고 — `unsupported_volume_version`·`storage_format_unsupported` 만 종료코드 `3`) |
 
 ### `server.state` 열거값 (`schema_version = 1`)
 
@@ -295,7 +296,7 @@ JSON 최상위에는 정수 필드 `"schema_version": 1` 이 포함된다.
 | `"unknown"` | `/proc` 을 읽을 수 없음 / 같은 이름의 `cub_server` 가 있으나 권한이 없어 어떤 파일을 열었는지 확인하지 못함(`hidepid` 포함) / `_lgat` 이 잠겨 있으나 보유 프로세스가 이 PID 네임스페이스에서 보이지 않음(`log_lock_pid` 는 `-1`) | `"/proc not readable"` / `"/proc hidepid or permission restricted"` / `"the active log is locked by a process that is not visible from here"` |
 
 - **stdout 은 JSON 문서만 담는다.** 볼륨 열기 실패·레이아웃 판별 경고·`-B` 로드 실패·`--deep` 스킵 안내 같은 진단 메시지는 stderr 로만 나간다. 라이브 서버에서 spill 볼륨이 스캔 도중 사라져도 문서는 깨지지 않는다.
-- **`-V` 는 `volumes[]`, `compaction_priority[]`, `skipped_volumes[]`, 볼륨별·파일별 `findings[]`, `unsupported_volume_version` (`notes[]`/경고/종료코드 3) 를 함께 거른다**(`files[]`, `by_kind`, 그리고 DB 전체 범위 밖 여부에 따른 전역 탐색 소견 `duplicate_sector_owner`·`file_limit_exceeded`·`stale_file_entry` 건너뜀 여부는 DB 전체 기준). 지정한 volid 가 DB 에 존재하지 않으면 오류를 출력하고 종료코드 1 로 종료한다.
+- **`-V` 는 `volumes[]`, `compaction_priority[]`, `skipped_volumes[]`, 볼륨별·파일별 `findings[]`(`file_sector_not_reserved` 는 섹터가 놓인 볼륨 기준), `unsupported_volume_version`·`storage_format_unsupported` (`notes[]`/경고/종료코드 3) 를 함께 거른다**(`files[]`, `by_kind`, 그리고 DB 전체 범위 밖 여부에 따른 전역 탐색 소견 `duplicate_sector_owner`·`file_limit_exceeded`·`stale_file_entry` 건너뜀 여부는 DB 전체 기준). 지정한 volid 가 DB 에 존재하지 않으면 오류를 출력하고 종료코드 1 로 종료한다.
 - 클래스·인덱스 이름 등은 JSON 문자열로 이스케이프된다(따옴표·백슬래시·제어문자·`0x7F` 및 비유효 UTF-8 바이트는 `\u00XX` 로 변환, 유효 UTF-8 은 유지). 텍스트 리포트는 원래 이름 그대로다.
 
 ## 5. 활용 예
@@ -352,7 +353,7 @@ cub_volmap /path/to/olddb_vinf                          # 서버 없는 장비�
   - `tools/check-readonly.sh [db_vinf]` — `src/` 에 쓰기 호출이 없는지, 배치·인터랙티브 실행이 파일을 쓰기로 열지 않는지(`strace`) 검증
   - `tools/check-heap-slots.sh` — `PAGE_HEAP` 슬롯 0·bestspace map dead 제외, 라벨, `[OOS]` 조건 검증
   - `tools/check-version-detect.sh` — `_lgat` 릴리스 검증, 미검증 폴백 차단, v10.0 `BelowMin` 처리 검증
-  - `tools/check-proc-monitor.sh` — 유틸리티별 값 옵션 파싱 및 `_lgat` `F_GETLK` 서버 PID 매칭 검증
+  - `tools/check-proc-monitor.sh [db-dir]` — 유틸리티별 값 옵션 파싱, 연 파일(잠금·inode)에 의한 서버 귀속, `file_lock=no` 실서버(`CUBRID` 지정 시), 다른 PID·네트워크 네임스페이스의 서버 등록 검증
   - `tools/check-diskio.sh` — `/proc/diskstats` 오류 시 지표 초기화, 일시 오류 복구, PID 변경 초기화, overlayfs `/proc/<pid>/io` 독립 수집 검증
   - `tools/check-build-warnings.sh` — 개발(`g++`)·릴리스(`clang++`) 빌드 양쪽 경고 0건 검증
   - `tools/tests/` — 리뷰 수정의 합성 볼륨 재현 테스트(`check-repros.sh`, ASan/UBSan/TSan), 바이너리 새니타이저 실행, 체인 끊김·트래커·옵션·bufmap 검사. 각 스크립트의 요구 사항은 `tools/tests/README.md`
@@ -396,7 +397,7 @@ sh tools/release.sh 0.7 --publish    # gh 인증 상태에서 초안(draft) 릴�
 
 `tools/build_release.sh` 는 공식 `musl 1.2.6` 및 `LLVM 22.1.8` 소스를 `${XDG_CACHE_HOME:-$HOME/.cache}/cub_volmap-toolchain` 에 내려받아 스크립트에 고정된 SHA-256 으로 검증하고, `clang`/`clang++` 으로 직접 빌드해 캐시한다(호스트 `/usr/local/musl`·glibc 미사용). `sh tools/release.sh 0.7 --glibc` 는 호스트 `g++` 의 glibc 정적 빌드를 쓰는 개발용 경로다(커널 3.2 이상 필요, 릴리스에는 쓰지 않는다).
 
-`tools/ci/cub_volmap-release.yml` 은 모노레포 루트 `.github/workflows/` 에 복사해 쓰는 GitHub Actions 워크플로다. 도구 디렉터리를 건드리는 PR 은 고정된 `clang-22` 릴리스 빌드·`tools/check-build-warnings.sh`·`centos:6` 컨테이너 실행·CLI 스모크 검사를 하고, `cub_volmap-v*` 태그 푸시는 같은 검사 뒤 초안 릴리스를 만들며, `workflow_dispatch` 는 지정 버전을 패키징만 한다.
+`tools/ci/cub_volmap-release.yml` 은 모노레포 루트 `.github/workflows/` 에 복사해 쓰는 GitHub Actions 워크플로다. 도구 디렉터리를 건드리는 PR 은 `tools/update-headers.sh --check`(종료코드 2·3 이면 중단)·고정된 `clang-22` 릴리스 빌드·`tools/check-build-warnings.sh`·`centos:6` 컨테이너 실행·CLI 스모크 검사를 하고, `cub_volmap-v*` 태그 푸시는 같은 검사 뒤 초안 릴리스를 만들며, `workflow_dispatch` 는 지정 버전을 패키징만 한다.
 
 ### 지원 CUBRID 버전
 
