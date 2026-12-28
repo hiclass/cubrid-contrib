@@ -78,7 +78,6 @@ namespace cub_volmap
       static bool readTdeKeysFilePath (const std::string &dbName, std::string &pathOut);
       static bool readHaCopyLogBase (const std::string &dbName, std::string &pathOut);
       static LogHeaderInfo readActiveLogHeaderFromPath (const std::string &lgatPath);
-      static LogHeaderInfo readActiveLogHeader (const std::string &vinfPath);
       static bool readActiveLogLsa (const std::string &lgatPath, ActiveLogLsaSnapshot &out);
   };
 } // namespace cub_volmap

@@ -778,30 +778,6 @@ namespace cub_volmap
     return fallback;
   }
 
-  LogHeaderInfo DatabaseConfig::readActiveLogHeader (const std::string &vinfPath)
-  {
-    LogHeaderInfo info;
-    if (vinfPath.empty ())
-      {
-	return info;
-      }
-
-    std::string lgatPath;
-    if (!findPathInVinf (vinfPath, kActiveLogVolId, lgatPath))
-      {
-	const size_t slash = vinfPath.rfind ('/');
-	const size_t baseStart = (slash == std::string::npos) ? 0 : (slash + 1);
-	if (vinfPath.size () - baseStart <= 5 || vinfPath.compare (vinfPath.size () - 5, 5, "_vinf") != 0)
-	  {
-	    return info;
-	  }
-	const size_t suffixPos = vinfPath.size () - 5;
-	lgatPath = vinfPath.substr (0, suffixPos) + "_lgat";
-      }
-
-    return readActiveLogHeaderFromPath (lgatPath);
-  }
-
   bool DatabaseConfig::readActiveLogLsa (const std::string &lgatPath, ActiveLogLsaSnapshot &out)
   {
     out = ActiveLogLsaSnapshot{};
