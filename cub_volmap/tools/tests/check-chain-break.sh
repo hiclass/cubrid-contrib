@@ -21,6 +21,11 @@ import json, os, shutil, subprocess, sys, tempfile
 BIN, DBDIR = sys.argv[1], sys.argv[2]
 TMP = tempfile.mkdtemp(prefix='volmap-chain-')
 
+def one_note(notes, want):
+    # The copy also carries the relocation and missing-log notes; anything else is unexpected.
+    rest = [n for n in notes if not n.startswith(('volume relocated: ', 'active log not found: '))]
+    return len(rest) == 1 and want in rest[0]
+
 try:
     # 1. Copy only vol 0 (missing vol 1 & no vinf) -> chain broken at vol 1
     d0 = os.path.join(TMP, 'only0')
@@ -43,9 +48,9 @@ try:
     cn = d.get('chain_notes', [])
     if len(sv) != 1 or sv[0].get('listed_volid') != 1 or sv[0].get('cause') != 'unreadable':
         raise AssertionError(f"only0 json unexpected skipped_volumes: {sv}")
-    if len(cn) != 1 or 'chain broken at vol 1' not in cn[0]:
+    if not one_note(cn, 'chain broken at vol 1'):
         raise AssertionError(f"only0 json unexpected chain_notes: {cn}")
-    print("  ok  only0 json rc=3 with skipped_volumes=1 (vol 1, unreadable) and chain_notes=1")
+    print("  ok  only0 json rc=3 with skipped_volumes=1 (vol 1, unreadable) and the chain note")
 
     p = subprocess.run([BIN, '--plain', '-V', '0', v0], capture_output=True, text=True)
     if p.returncode != 0:
@@ -74,7 +79,7 @@ try:
     cn = d.get('chain_notes', [])
     if len(sv) != 1 or sv[0].get('listed_volid') != 0 or sv[0].get('cause') != 'unreadable':
         raise AssertionError(f"only1 json unexpected skipped_volumes: {sv}")
-    if len(cn) != 1 or 'single volume (vol 0 not found)' not in cn[0]:
+    if not one_note(cn, 'single volume (vol 0 not found)'):
         raise AssertionError(f"only1 json unexpected chain_notes: {cn}")
     print("  ok  only1 json rc=3 with skipped_volumes=1 (vol 0, unreadable) and single volume note")
 
