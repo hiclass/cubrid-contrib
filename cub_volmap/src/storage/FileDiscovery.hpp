@@ -52,7 +52,7 @@ namespace cub_volmap
       void publishScanSlice () noexcept { scanSliceGen_.fetch_add (1, std::memory_order_release); }
       void finishScan () noexcept
       {
-	captureRefreshSnap ();
+	captureRefreshSnap (!vols_.skipped ().empty ());
 	scanActive_.store (false, std::memory_order_release);
 	scanSliceGen_.fetch_add (1, std::memory_order_release);
       }
@@ -122,6 +122,7 @@ namespace cub_volmap
       long lastRefreshCached () const noexcept { return rfCached_; }
       long lastRefreshWalked () const noexcept { return rfWalked_; }
       bool lastRefreshTrackerWalked () const noexcept { return rfTrackerWalked_; }
+      bool lastRefreshShortCircuited () const noexcept { return rfShortCircuited_; }
 
       FileRegistry &files () noexcept { return files_; }
       void invalidateTrackerCache () noexcept
@@ -177,7 +178,7 @@ namespace cub_volmap
 		 && size == o.size && mtimeSec == o.mtimeSec && mtimeNsec == o.mtimeNsec;
 	}
       };
-      bool captureVolSigs (std::vector<VolStatSig> &out, bool &hasTempOut) const;
+      bool captureVolSigs (std::vector<VolStatSig> &out, bool &hasTempOut, bool *racyOut = nullptr) const;
       std::string resolveLgatPath () const;
       void captureRefreshSnap (bool hadSkipped = false);
       bool tryGlobalRefreshShortCircuit ();
@@ -219,6 +220,7 @@ namespace cub_volmap
       long rfCached_ = 0;
       long rfWalked_ = 0;
       bool rfTrackerWalked_ = false;
+      bool rfShortCircuited_ = false;
       unsigned rfEpoch_ = 0;
 
       /* Cooperative cancellation & integrity stats. */

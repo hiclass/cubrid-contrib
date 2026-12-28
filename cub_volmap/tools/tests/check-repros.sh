@@ -137,6 +137,8 @@ done
 "$TMP/asan/repro_p1_12"
 "$CXX" $FLAGS_asan $INC "$SELF/repro_p2_4_tracker.cpp" $OBJS_asan -o "$TMP/asan/repro_p2_4_tracker"
 "$TMP/asan/repro_p2_4_tracker"
+"$CXX" $FLAGS_asan $INC "$SELF/repro_ni5_shortcircuit.cpp" $OBJS_asan -o "$TMP/asan/repro_ni5_shortcircuit"
+"$TMP/asan/repro_ni5_shortcircuit"
 if [ -n "${VINF:-}" ]; then
   "$CXX" $FLAGS_asan -DCHECK_DIRTY_COPY $INC "$SELF/repro_p2_3_copy_shadow.cpp" $OBJS_asan -o "$TMP/asan/repro_p2_3_copy_shadow"
   "$TMP/asan/repro_p2_3_copy_shadow" "$VINF"
@@ -173,5 +175,7 @@ done
 "$TMP/tsan/repro_rescan_recovery"
 "$CXX" $FLAGS_tsan $INC "$SELF/repro_p1_9_tsan.cpp" $OBJS_tsan -o "$TMP/tsan/repro_p1_9_tsan"
 "$TMP/tsan/repro_p1_9_tsan"
+"$CXX" $FLAGS_tsan $INC "$SELF/repro_ni5_shortcircuit.cpp" $OBJS_tsan -o "$TMP/tsan/repro_ni5_shortcircuit"
+"$TMP/tsan/repro_ni5_shortcircuit"
 
 echo "→ REPROS PASS"

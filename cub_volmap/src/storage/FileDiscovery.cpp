@@ -897,10 +897,33 @@ namespace cub_volmap
     const bool ok = discoverFromPass (0);
     if (ok)
       {
-	captureRefreshSnap (false);
+	captureRefreshSnap (!vols_.skipped ().empty ());
       }
     return ok;
   }
+
+  namespace
+  {
+    bool isRacyMtime (const struct timespec &mtime, const struct timespec &nowTs) noexcept
+    {
+      /* Future timestamps cannot be trusted as settled writes. */
+      if (mtime.tv_sec > nowTs.tv_sec || (mtime.tv_sec == nowTs.tv_sec && mtime.tv_nsec > nowTs.tv_nsec))
+	{
+	  return true;
+	}
+      const int64_t secDiff = static_cast<int64_t> (nowTs.tv_sec) - static_cast<int64_t> (mtime.tv_sec);
+      if (secDiff >= 2)
+	{
+	  return false;
+	}
+      const int64_t ageNs = secDiff * 1000000000LL
+			    + (static_cast<int64_t> (nowTs.tv_nsec) - static_cast<int64_t> (mtime.tv_nsec));
+      /* Whole-second FS (tv_nsec == 0) needs a 1s guard; sub-second FS needs a 50ms guard
+       * to cover coarse kernel filesystem clock ticks (~4ms) without trusting same-tick writes. */
+      const int64_t threshNs = (mtime.tv_nsec == 0) ? 1000000000LL : 50000000LL;
+      return ageNs < threshNs;
+    }
+  } // namespace
 
   std::string FileDiscovery::resolveLgatPath () const
   {
@@ -916,10 +939,23 @@ namespace cub_volmap
     return {};
   }
 
-  bool FileDiscovery::captureVolSigs (std::vector<VolStatSig> &out, bool &hasTempOut) const
+  bool FileDiscovery::captureVolSigs (std::vector<VolStatSig> &out, bool &hasTempOut, bool *racyOut) const
   {
     out.clear ();
     hasTempOut = false;
+    if (racyOut != nullptr)
+      {
+	*racyOut = false;
+      }
+    struct timespec nowTs{};
+    if (clock_gettime (CLOCK_REALTIME, &nowTs) != 0)
+      {
+	if (racyOut != nullptr)
+	  {
+	    *racyOut = true;
+	  }
+	return false;
+      }
     out.reserve (static_cast<size_t> (vols_.count ()));
     for (int vi = 0; vi < vols_.count (); vi++)
       {
@@ -933,6 +969,14 @@ namespace cub_volmap
 	const int rfd = vol.rawFd ();
 	if ((rfd >= 0 ? fstat (rfd, &st) : stat (vol.path ().c_str (), &st)) != 0)
 	  {
+	    return false;
+	  }
+	if (isRacyMtime (st.st_mtim, nowTs))
+	  {
+	    if (racyOut != nullptr)
+	      {
+		*racyOut = true;
+	      }
 	    return false;
 	  }
 	VolStatSig sig;
@@ -950,15 +994,17 @@ namespace cub_volmap
   void FileDiscovery::captureRefreshSnap (bool hadSkipped)
   {
     hasPrevRefreshSnap_ = false;
-    prevHadSkipped_ = hadSkipped;
+    const bool anySkip = hadSkipped || !vols_.skipped ().empty ();
+    prevHadSkipped_ = anySkip;
     prevVolSig_.clear ();
     prevLogLsa_ = ActiveLogLsaSnapshot{};
-    if (hadSkipped || vols_.count () == 0)
+    if (anySkip || vols_.count () == 0)
       {
 	return;
       }
     bool hasTemp = false;
-    if (!captureVolSigs (prevVolSig_, hasTemp) || hasTemp)
+    bool racy = false;
+    if (!captureVolSigs (prevVolSig_, hasTemp, &racy) || hasTemp || racy)
       {
 	prevVolSig_.clear ();
 	return;
@@ -975,7 +1021,8 @@ namespace cub_volmap
 
   bool FileDiscovery::tryGlobalRefreshShortCircuit ()
   {
-    if (!hasPrevRefreshSnap_ || prevHadSkipped_ || vols_.count () == 0)
+    rfShortCircuited_ = false;
+    if (!hasPrevRefreshSnap_ || prevHadSkipped_ || !vols_.skipped ().empty () || vols_.count () == 0)
       {
 	return false;
       }
@@ -990,8 +1037,9 @@ namespace cub_volmap
 	return false;
       }
     bool hasTemp = false;
+    bool racy = false;
     std::vector<VolStatSig> curSigs;
-    if (!captureVolSigs (curSigs, hasTemp) || hasTemp || curSigs != prevVolSig_)
+    if (!captureVolSigs (curSigs, hasTemp, &racy) || hasTemp || racy || curSigs != prevVolSig_)
       {
 	return false;
       }
@@ -1011,6 +1059,7 @@ namespace cub_volmap
     rfCached_ = activeFiles;
     rfWalked_ = 0;
     rfTrackerWalked_ = false;
+    rfShortCircuited_ = true;
     publishIoFail (-1, 0);
     return true;
   }
@@ -1144,7 +1193,10 @@ namespace cub_volmap
   void FileDiscovery::abortScan () noexcept
   {
     pass1Active_ = false;
-    finishScan ();
+    hasPrevRefreshSnap_ = false;
+    prevVolSig_.clear ();
+    scanActive_.store (false, std::memory_order_release);
+    scanSliceGen_.fetch_add (1, std::memory_order_release);
   }
 
   bool FileDiscovery::stepProgressive (long budget, bool userIdle, bool workerThreadsActive, bool ioBusy,
