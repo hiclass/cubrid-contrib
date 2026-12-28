@@ -79,10 +79,15 @@ label = os.path.basename(DB)
 label = label[:-5] if label.endswith("_vinf") else label
 snap = TMP + "/snap.bcb"
 with open(snap, "wb") as f:
-    f.write(struct.pack("<8sIIqqiiiiQQQQ32s", b"CBCBMAP1", 1, 32, 0, 0, 100, len(pages), 0, j["volumes"][0].get("page_size", 16384),
+    f.write(struct.pack("<8sIIqqiiiiQQQQ32s", b"CBCBMAP1", 1, 32, 0, 0, 100, len(pages), 0, j["volumes"][0]["iopagesize"],
                         0, 0, 0, (1 << 64) - 1, label.encode()))
     for p in pages:
         f.write(struct.pack("<hhiIiQQ", 0, 1, p, 0, 1, 0, 0))
+
+r = subprocess.run([BIN, "--plain", "-B", snap, DB], capture_output=True, text=True)
+if "BUFMAP " not in r.stdout:
+    bad += 1
+    print("  FAIL  -B: the snapshot was not used: " + r.stderr[-200:])
 
 for i, a in enumerate((["--plain"], ["--format=json"], ["--check"], ["--deep"], ["-m"], ["-B", snap])):
     log = f"{TMP}/{i}.log"
