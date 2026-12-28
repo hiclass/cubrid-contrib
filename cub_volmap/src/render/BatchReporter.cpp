@@ -229,10 +229,22 @@ namespace cub_volmap
 	std::strftime (ts, sizeof (ts), "%Y-%m-%d %H:%M:%S", &tmv);
       }
 
-    std::fprintf (fp, "\n%sCUBRID VOLUME MAP%s  db %s  %s  volumes %d, files %d, total %s\n",
+    /* One format for all volumes goes in the summary; otherwise each volume shows its own. */
+    bool sameFmt = !vols_.hasUnsupportedStorageFormatSelected (opts_.volFilter);
+    for (int vi = 1; vi < vols_.count (); vi++)
+      {
+	sameFmt = sameFmt && vols_.at (vi).storageFormat () == vols_.at (0).storageFormat ();
+      }
+    std::string fmtInfo;
+    if (sameFmt && vols_.count () > 0 && vols_.at (0).storageFormat () > 0)
+      {
+	fmtInfo = ", storage format " + std::to_string (static_cast<int> (vols_.at (0).storageFormat ()));
+      }
+
+    std::fprintf (fp, "\n%sCUBRID VOLUME MAP%s  db %s  %s\n\n  volumes %d, files %d, total %s%s\n",
 		  opts_.plain ? "" : ansi::kBold, opts_.plain ? "" : ansi::kReset,
 		  opts_.dbName.empty () ? "?" : opts_.dbName.c_str (), ts,
-		  vols_.count (), files_.activeCount (), FormatUtil::humanBytes (totalBytes).c_str ());
+		  vols_.count (), files_.activeCount (), FormatUtil::humanBytes (totalBytes).c_str (), fmtInfo.c_str ());
 
     printShutdown (fp);
     if (vols_.hasUnsupportedSelected (opts_.volFilter))
@@ -295,24 +307,24 @@ namespace cub_volmap
       }
     std::fprintf (fp, "\n");
 
-    /* Legend */
+    /* Legend: samples are bracketed, since single braille dots look like blanks. */
     if (opts_.plain)
       {
 	std::fprintf (fp,
-		      "LEGEND  data @ 0 8   index / \\ X   catalog + = *   system $   temp ~\n"
-		      "        _ reserved-empty   . unreserved   # volume metadata   ? unknown owner\n\n");
+		      "LEGEND\n"
+		      "  data [@ 0 8]   index [/ \\ X]   catalog [+ = *]   system [$]   temp [~]\n"
+		      "  [_] reserved, nothing allocated   [.] not reserved   [#] volume metadata   [?] unknown owner\n\n\n");
       }
     else
       {
 	std::fprintf (fp,
-		      "%sLEGEND%s  ALLOCATION ramp per kind (glyph = pages allocated in the cell, not record density):\n"
-		      "          \033[34mdata (34\033[0m/\033[36m36\033[0m) / \033[32mindex (32\033[0m/\033[35m35\033[0m) / \033[31mcat+sys (31/91)\033[0m / \033[38;5;215moos/ovf (215\033[0m/\033[38;5;172m172)\033[0m : braille \xe2\xa0\xbf 100%%  \xe2\xa0\xbe 80%%  \xe2\xa0\xb6 60%%  \xe2\xa0\xb4 40%%  \xe2\xa0\xa4 <=20%%\n"
-		      "          temp    braille ramp, per-file color\n"
-		      "        tone flips at every file change: \033[34mconstant\033[0m=contiguous file, \033[34mfl\033[36mip\033[34mpi\033[36mng\033[0m=interleaved files\n"
-		      "        \033[38;5;208m\xe2\xa0\x82\033[0m resv (reserved-empty)   \033[38;5;242m\xe2\xa0\x82\033[0m unreserved   "
-		      "\033[38;5;238m#\033[0m volume metadata   ? unknown owner\n"
-		      "        owner switches = tone-flip count = fragmentation metric   "
-		      "idle = reserved - allocated pages (space reserved but not yet written)\n\n",
+		      "%sLEGEND%s\n"
+		      "  kind    [\033[34m\xe2\xa0\xbf\xe2\xa0\xbf\033[36m\xe2\xa0\xbf\xe2\xa0\xbf\033[0m] data   [\033[32m\xe2\xa0\xbf\xe2\xa0\xbf\033[35m\xe2\xa0\xbf\xe2\xa0\xbf\033[0m] index   [\033[31m\xe2\xa0\xbf\xe2\xa0\xbf\033[91m\xe2\xa0\xbf\xe2\xa0\xbf\033[0m] catalog/system   [\033[38;5;215m\xe2\xa0\xbf\xe2\xa0\xbf\033[38;5;172m\xe2\xa0\xbf\xe2\xa0\xbf\033[0m] oos/ovf   temp: one color per file\n"
+		      "          the two tones alternate at every file change\n\n"
+		      "  fill    [\xe2\xa0\xbf\xe2\xa0\xbf\xe2\xa0\xbf] 100%%   [\xe2\xa0\xbe\xe2\xa0\xbe\xe2\xa0\xbe] 80%%   [\xe2\xa0\xb6\xe2\xa0\xb6\xe2\xa0\xb6] 60%%   [\xe2\xa0\xb4\xe2\xa0\xb4\xe2\xa0\xb4] 40%%   [\xe2\xa0\xa4\xe2\xa0\xa4\xe2\xa0\xa4] 20%% or less\n"
+		      "          pages allocated in the cell\n\n"
+		      "  empty   [\033[38;5;208m\xe2\xa0\x82\xe2\xa0\x82\xe2\xa0\x82\033[0m] reserved, nothing allocated   [\033[38;5;242m\xe2\xa0\x82\xe2\xa0\x82\xe2\xa0\x82\033[0m] not reserved\n"
+		      "  other   [\033[38;5;238m#\033[0m] volume metadata   [?] unknown owner\n\n\n",
 		      ansi::kBold, ansi::kReset);
       }
 
@@ -402,11 +414,9 @@ namespace cub_volmap
 	}
 
 	std::string resinfo;
-	if (vol.hasOosStorageFormat ())
+	if (!sameFmt)
 	  {
-	    char fb[32];
-	    std::snprintf (fb, sizeof (fb), "  fmt %d(OOS)", static_cast<int> (vol.storageFormat ()));
-	    resinfo += fb;
+	    resinfo += "  storage format " + std::to_string (static_cast<int> (vol.storageFormat ()));
 	  }
 	if (opts_.residency && vol.residency ().available ())
 	  {
@@ -440,14 +450,16 @@ namespace cub_volmap
 
 	char absBuf[PATH_MAX];
 	const std::string absPath = (realpath (vol.path ().c_str (), absBuf) != nullptr) ? absBuf : vol.path ();
+	const char *const dim = opts_.plain ? "" : ansi::kDim;
+	const char *const reset = opts_.plain ? "" : ansi::kReset;
+	std::fprintf (fp, "%s[vol %d] %s%s\n", opts_.plain ? "" : ansi::kBold, static_cast<int> (vol.volId ()),
+		      absPath.c_str (), reset);
 	if (vol.stabOutOfRange ())
 	  {
-	    std::fprintf (fp, "%s[%3d] %s  %s  sectors unknown/%d reserved (stab untrusted)  (cell = %ld pages = %s)%s%s\n",
-			  opts_.plain ? "" : ansi::kBold, static_cast<int> (vol.volId ()), absPath.c_str (),
+	    std::fprintf (fp, "  %s   sectors unknown/%d reserved (sector table untrusted)   cell = %ld pages (%s)\n",
 			  FormatUtil::humanBytes (static_cast<int64_t> (totalPages) * vol.ioPageSize ()).c_str (),
 			  vol.nSectTotal (), perPages,
-			  FormatUtil::humanBytes (static_cast<int64_t> (perPages) * vol.ioPageSize ()).c_str (),
-			  resinfo.c_str (), opts_.plain ? "" : ansi::kReset);
+			  FormatUtil::humanBytes (static_cast<int64_t> (perPages) * vol.ioPageSize ()).c_str ());
 
 	    char mapinfo[40] = "";
 	    if (switches > visibleSwitches)
@@ -460,18 +472,16 @@ namespace cub_volmap
 		std::snprintf (uvinfo, sizeof (uvinfo), ", unverified %ld", unverifiedOwners);
 	      }
 	    std::fprintf (fp,
-			  "%spages unknown reserved / %lld allocated (idle unknown)  owner switches %ld%s  unknown n/a%s%s\n",
+			  "%s  pages unknown reserved / %lld allocated (idle unknown)   owner switches %ld%s   unknown n/a%s%s\n",
 			  opts_.plain ? "" : ansi::kDim, static_cast<long long> (alloc), switches, mapinfo, uvinfo,
 			  opts_.plain ? "" : ansi::kReset);
 	  }
 	else
 	  {
-	    std::fprintf (fp, "%s[%3d] %s  %s  sectors %ld/%d reserved (x64 = %lld pages)  (cell = %ld pages = %s)%s%s\n",
-			  opts_.plain ? "" : ansi::kBold, static_cast<int> (vol.volId ()), absPath.c_str (),
+	    std::fprintf (fp, "  %s   sectors %ld/%d reserved   cell = %ld pages (%s)\n",
 			  FormatUtil::humanBytes (static_cast<int64_t> (totalPages) * vol.ioPageSize ()).c_str (),
-			  res, vol.nSectTotal (), static_cast<long long> (res) * kSectNPages, perPages,
-			  FormatUtil::humanBytes (static_cast<int64_t> (perPages) * vol.ioPageSize ()).c_str (),
-			  resinfo.c_str (), opts_.plain ? "" : ansi::kReset);
+			  res, vol.nSectTotal (), perPages,
+			  FormatUtil::humanBytes (static_cast<int64_t> (perPages) * vol.ioPageSize ()).c_str ());
 
 	    const int64_t idlep = static_cast<int64_t> (res) * kSectNPages - alloc;
 	    char mapinfo[40] = "";
@@ -484,11 +494,16 @@ namespace cub_volmap
 	      {
 		std::snprintf (uvinfo, sizeof (uvinfo), ", unverified %ld", unverifiedOwners);
 	      }
-	    std::fprintf (fp, "%spages %lld reserved / %lld allocated (idle %s)  owner switches %ld%s  unknown %ld%s%s\n",
+	    std::fprintf (fp, "%s  pages %lld reserved / %lld allocated (idle %s)   owner switches %ld%s   unknown %ld%s%s\n",
 			  opts_.plain ? "" : ansi::kDim, static_cast<long long> (res) * kSectNPages,
 			  static_cast<long long> (alloc),
 			  FormatUtil::humanBytes ((idlep > 0 ? idlep : 0) * vol.ioPageSize ()).c_str (),
 			  switches, mapinfo, unknown2, uvinfo, opts_.plain ? "" : ansi::kReset);
+	  }
+
+	if (!resinfo.empty ())
+	  {
+	    std::fprintf (fp, "%s%s%s\n", dim, resinfo.c_str (), reset);
 	  }
 
 	if (switches > 100 && visibleSwitches * 10 < switches)
@@ -501,7 +516,7 @@ namespace cub_volmap
 	const auto &ds = vol.deep ();
 	if (opts_.deep && ds.dataPages == 0 && ds.tdeSkipped > 0)
 	  {
-	    std::fprintf (fp, "%sdeep: no readable data pages - %lld TDE pages excluded (not decrypted)%s\n",
+	    std::fprintf (fp, "%s  deep: no readable data pages - %lld TDE pages excluded (not decrypted)%s\n",
 			  opts_.plain ? "" : ansi::kDim, static_cast<long long> (ds.tdeSkipped),
 			  opts_.plain ? "" : ansi::kReset);
 	  }
@@ -520,7 +535,7 @@ namespace cub_volmap
 			       static_cast<long long> (ds.idMismatch), static_cast<long long> (ds.readFailSects));
 	      }
 	    std::fprintf (fp,
-			  "%sdeep: data pages %lld, records %lld, in-page free %s of %s, forwarding %.2f%%%s%s"
+			  "%s  deep: data pages %lld, records %lld, in-page free %s of %s, forwarding %.2f%%%s%s"
 			  "  (page cache returned %s, kept %s pre-warm)%s\n",
 			  opts_.plain ? "" : ansi::kDim, static_cast<long long> (ds.dataPages),
 			  static_cast<long long> (ds.recs),
@@ -531,6 +546,7 @@ namespace cub_volmap
 			  FormatUtil::humanBytes (ds.cacheKept).c_str (), opts_.plain ? "" : ansi::kReset);
 	  }
 
+	std::fprintf (fp, "\n");
 	int prevMaj = -1, tone = 0;
 	vol.updateHwm ();
 	for (long c = 0; c < cells; c++)
@@ -553,7 +569,7 @@ namespace cub_volmap
 	    CellRenderer::paint (cell, files_, emptyHl, opts_.plain, kPaintBgReset, cbuf, sizeof (cbuf));
 	    std::fputs (cbuf, fp);
 	  }
-	std::fprintf (fp, "%s\n\n", opts_.plain ? "" : ansi::kReset);
+	std::fprintf (fp, "%s\n\n\n", opts_.plain ? "" : ansi::kReset);
       }
 
     /* BY KIND summary */
