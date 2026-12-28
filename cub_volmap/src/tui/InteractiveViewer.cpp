@@ -217,7 +217,30 @@ namespace cub_volmap
 	|| fvCacheNSect_ != vol.nSectTotal () || fvCacheFileCount_ != curFiles || fvCacheRefreshGen_ != curRefreshGen
 	|| fvCacheScanSliceGen_ != curSliceGen || fvCacheScanActive_ != curScanActive)
       {
+	/* Keep the selected file by VFID across a rebuild (row numbers shift when files appear/vanish). */
+	VFID keepVfid{ -1, -1 };
+	if (fvCacheValid_ && fvSel_ >= 0 && fvSel_ < fileList_.count ())
+	  {
+	    const int kfi = fileList_.row (fvSel_).fileIdx;
+	    if (kfi >= 0 && kfi < files_.count ())
+	      {
+		keepVfid = files_[kfi].vfid;
+	      }
+	  }
 	fileList_.rebuild (vol, files_);
+	if (keepVfid.volid >= 0)
+	  {
+	    for (int i = 0; i < fileList_.count (); i++)
+	      {
+		const int fi = fileList_.row (i).fileIdx;
+		if (fi >= 0 && fi < files_.count () && files_[fi].vfid.volid == keepVfid.volid
+		    && files_[fi].vfid.fileid == keepVfid.fileid)
+		  {
+		    fvSel_ = i;
+		    break;
+		  }
+	      }
+	  }
 	fvCacheValid_ = true;
 	fvCacheVol_ = &vol;
 	fvCacheVolId_ = vol.volId ();
