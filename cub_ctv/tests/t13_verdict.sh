@@ -15,6 +15,7 @@ cmp -s "$T/out" "$G" || { diff "$T/out" "$G" | head; echo "t13 FAIL: verdict fig
 # rows of that frame (row N = CS index; C tokens: $9 has_stats, $10 nenter,
 # $11 nwait, $13 total_ms, $20/$21/$23 their window-start values; F token
 # $5 = dt); then "NAME:enter:wait" gives the growth wanted of a CS.
+# Values past 2^31 are set as strings: mawk 1.3.3 prints them as 4.29497e+09.
 check () {
   local name=$1 prog=$2; shift 2
   awk "\$1 == \"F\" { f++ } $prog { print }" \
@@ -43,9 +44,9 @@ check "reset, a CS that never waited" \
 check "reset, time grew past the old value" \
   "$(row $LOG '$23 = 100.0; $10 = 1200; $11 = 300; $13 = 500.0')" $NONE
 check "u32 wrap of the enters" \
-  "$(row $LOG '$20 = 4294967000; $10 = 500; $13 = 999999.0')" $NONE
+  "$(row $LOG '$20 = "4294967000"; $10 = 500; $13 = 999999.0')" $NONE
 check "enters grew, waits fell by 4097" "$(row $LOG '$11 = $21 - 4097')" $NONE
-check "u32 wrap of the waits" "$(row $LOG '$21 = 4294967200; $11 = 100')" $NONE
+check "u32 wrap of the waits" "$(row $LOG '$21 = "4294967200"; $11 = 100')" $NONE
 check "the first CS alone fell" "$(row 0 '$20 = 10000; $10 = 5')" $NONE
 check "the last CS alone fell" "$(row 17 '$10 = 5')" $NONE
 # CS_SLIP_MAX (4096): nenter that fell by no more lost updates of the

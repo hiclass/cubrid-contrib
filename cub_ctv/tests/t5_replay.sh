@@ -42,9 +42,11 @@ done
 # a real number token that is nan / inf is refused with its line (JSON has
 # neither): H interval, F dt, C total/max/prev total, D await/util, G max_ms
 bad=$(mktemp); trap 'rm -f "$bad"' EXIT
+# blanks(n): n spaces without a wide sprintf (mawk 1.3.3 crashes on %40000s)
+BLANKS='function blanks(n, s) { s = " "; while (length(s) < n) s = s s; return substr(s, 1, n) }'
 nonfinite () {   # file, awk edit, label
-  awk "$2" "$1" > "$bad"
-  ln=$(awk "$2" "$1" | diff - "$1" | sed -n 's/^\([0-9]*\)c.*/\1/p' | head -1)
+  awk "$BLANKS $2" "$1" > "$bad"
+  ln=$(awk "$BLANKS $2" "$1" | diff - "$1" | sed -n 's/^\([0-9]*\)c.*/\1/p' | head -1)
   out=$(env -u COLUMNS "$TOOL" --replay "$bad" --replay-speed 0 --json 2>&1 >/dev/null)
   case "$out" in
     *"malformed record file at $bad:$ln") ;;
@@ -65,8 +67,8 @@ nonfinite "$l" '$1=="F"&&!d{$5="4.9e-324";d=1}{print}' "F dt denormal"
 nonfinite "$l" '$1=="F"&&!d{$5="0.49";d=1}{print}' "F dt below the header interval 0.5"
 # a line longer than the reader's buffer (no record writes one): refused at
 # its own number, not read in pieces that shift the numbers after it
-nonfinite "$l" '$1=="B"&&!d{$0=sprintf("%40000s","");d=1}{print}' "a 40000-byte blank line"
-nonfinite "$l" '$1=="H"&&!d{$0=$0 sprintf("%20000s","");d=1}{print}' "an H line padded past the buffer"
+nonfinite "$l" '$1=="B"&&!d{$0=blanks(40000);d=1}{print}' "a 40000-byte blank line"
+nonfinite "$l" '$1=="H"&&!d{$0=$0 blanks(20000);d=1}{print}' "an H line padded past the buffer"
 [ $rc -eq 0 ] && echo "t5 PASS: nan / inf real tokens, live windows shorter than --interval and lines longer than the buffer refused with their line"
 # Korean only on a UTF-8 locale: otherwise English (ASCII only) and one warning
 lbad=0

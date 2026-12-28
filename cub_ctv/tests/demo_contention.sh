@@ -201,7 +201,7 @@ prepare_skew () {                   # 스큐 부하 준비: SQL 생성 + 프리�
     local n=$stmts
     [ "$i" -eq 1 ] && n=$((stmts * 3))    # 핫 세션
     # awk 로 고속 생성 (bash RANDOM 루프는 대량 생성 시 수 초 소요)
-    awk -v n="$n" -v i="$i" -v seed=$((42 + i)) -v keys="$OUT/skew_keys.txt" '
+    awk -v n="$n" -v i="$i" -v seed=$((42 + i)) -v keys="$OUT/skew_keys.txt" -v q="'" '
       BEGIN {
         srand(seed);
         for (j = 1; j <= n; j++) {
@@ -218,7 +218,7 @@ prepare_skew () {                   # 스큐 부하 준비: SQL 생성 + 프리�
           else
             printf "INSERT INTO cub_ctv_demo_skew VALUES (%d, 0, %sins-w%d%s);\n", 100000 * i + j, q, i, q;
         }
-      }' q="'" > "$OUT/skew_w$i.sql"
+      }' > "$OUT/skew_w$i.sql"
     echo "$i $n" >> "$OUT/skew_workers.txt"
   done
 }
