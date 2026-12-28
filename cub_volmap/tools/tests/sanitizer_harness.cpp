@@ -834,6 +834,7 @@ namespace
 
     bool requestedRefreshes = false;
     int refreshLoops = 0;
+    long longNameChecks = 0;
 
     for (int frame = 0; frame < 60 && (disc.isScanActive () || refreshLoops < 3); frame++)
       {
@@ -870,6 +871,27 @@ namespace
 	      }
 	    (void) insp.describeCell (vol, step, 'F', flo.empty () ? -1 : flo.row (0).fileIdx, 0, kSectNPages, bm, false,
 				      100, refreshGen.load (std::memory_order_relaxed), false);
+	    /* Names of the maximum length must not cut the end of the line. */
+	    for (int r = 0; r < flo.count (); r++)
+	      {
+		FileEntry &fe = files[flo.row (r).fileIdx];
+		if (fe.isTombstone () || fe.ftype != FILE_BTREE || OID_ISNULL (&fe.classOid))
+		  {
+		    continue;
+		  }
+		const unsigned gen = fe.descGen.load (std::memory_order_acquire);
+		fe.className.assign (254, 'c');
+		fe.indexName.assign (254, 'i');
+		fe.classNameGen = fe.indexNameGen = gen;
+		const std::string line = insp.describeCell (vol, 1L << 20, 'F', flo.row (r).fileIdx, 0, 1, bm, false, 100,
+							    refreshGen.load (std::memory_order_relaxed), false);
+		CHECK (line.find (std::string (254, 'c') + " " + std::string (254, 'i')) != std::string::npos);
+		CHECK (line.find (" | cell alloc 1/1048576") != std::string::npos);
+		fe.className.clear ();
+		fe.indexName.clear ();
+		longNameChecks++;
+		break;
+	      }
 	  }
 	workers.endUiRead ();
 	workers.noteUiFrameCompleted ();
@@ -901,6 +923,7 @@ namespace
     workers.stop ();
     /* Verify idle-blocking Worker A + Worker B stop() wakes both cleanly without lost wakeup. */
     CHECK (workers.start ());
+    CHECK (longNameChecks > 0);
     std::this_thread::sleep_for (std::chrono::milliseconds (20));
     workers.stop ();
     if (!dirToClean.empty ())

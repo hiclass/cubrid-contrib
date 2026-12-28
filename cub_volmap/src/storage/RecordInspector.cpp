@@ -2271,7 +2271,7 @@ namespace cub_volmap
       {
 	FileEntry &f = files_[owner];
 	const int kind = FileTypeInfo::kindIndex (f.ftype);
-	char label[256];
+	std::string label;
 
 	if (f.ftype == FILE_TEMP || f.ftype == FILE_QUERY_AREA)
 	  {
@@ -2282,8 +2282,7 @@ namespace cub_volmap
 	      {
 		std::strftime (when, sizeof (when), "%Y-%m-%d %H:%M:%S", &tmv);
 	      }
-	    std::snprintf (label, sizeof (label), "%s workspace created %s",
-			   FileTypeInfo::fileTypeName (f.ftype), when);
+	    label = std::string (FileTypeInfo::fileTypeName (f.ftype)) + " workspace created " + when;
 	  }
 	else if (OID_ISNULL (&f.classOid))
 	  {
@@ -2293,17 +2292,16 @@ namespace cub_volmap
 		if (ow >= 0)
 		  {
 		    const std::string &on = resolveClassName (files_[ow]);
-		    std::snprintf (label, sizeof (label), "%s ovf of %s%s",
-				   FileTypeInfo::fileTypeName (f.ftype), ansi::kTagH, on.c_str ());
+		    label = std::string (FileTypeInfo::fileTypeName (f.ftype)) + " ovf of " + ansi::kTagH + on;
 		  }
 		else
 		  {
-		    std::snprintf (label, sizeof (label), "%s (owner unknown)", FileTypeInfo::fileTypeName (f.ftype));
+		    label = std::string (FileTypeInfo::fileTypeName (f.ftype)) + " (owner unknown)";
 		  }
 	      }
 	    else
 	      {
-		std::snprintf (label, sizeof (label), "%s (system file)", FileTypeInfo::fileTypeName (f.ftype));
+		label = std::string (FileTypeInfo::fileTypeName (f.ftype)) + " (system file)";
 	      }
 	  }
 	else
@@ -2315,18 +2313,18 @@ namespace cub_volmap
 			      : (kind == 0) ? ansi::kTagH : (kind == 1) ? ansi::kTagI : "";
 	    if (name == "?")
 	      {
-		std::snprintf (label, sizeof (label), "%s%s class(%d|%d|%d)", tag,
-			       FileTypeInfo::fileTypeName (f.ftype), static_cast<int> (f.classOid.volid),
-			       static_cast<int> (f.classOid.pageid), static_cast<int> (f.classOid.slotid));
+		label = std::string (tag) + FileTypeInfo::fileTypeName (f.ftype) + " class("
+			+ std::to_string (f.classOid.volid) + "|" + std::to_string (f.classOid.pageid) + "|"
+			+ std::to_string (f.classOid.slotid) + ")";
 	      }
 	    else if (kind == 1 && role != 2)
 	      {
 		const std::string &iname = resolveIndexName (f);
-		std::snprintf (label, sizeof (label), "%s%s %s", tag, name.c_str (), iname.c_str ());
+		label = tag + name + " " + iname;
 	      }
 	    else
 	      {
-		std::snprintf (label, sizeof (label), "%s%s", tag, name.c_str ());
+		label = tag + name;
 	      }
 	  }
 
@@ -2352,13 +2350,12 @@ namespace cub_volmap
 		break;
 	      }
 	  }
-	char buf[512];
-	std::snprintf (buf, sizeof (buf), "%s \xe2\x80\xba %s\x01%sVFID %d|%d%s | file: %d pages (%d user, %d free)%s%s",
-		       crumb, label, isFtab ? "#file-table page " : "",
-		       static_cast<int> (f.vfid.volid), static_cast<int> (f.vfid.fileid),
-		       peek.c_str (), f.nPageTotal, f.nPageUser, f.nPageFree, cellinfo,
-		       unverifiedCell ? " (unverified - header vol skipped)" : "");
-	out = buf;
+	/* Names alone can reach about 510 bytes: concatenate rather than cut the tail. */
+	out = std::string (crumb) + " \xe2\x80\xba " + label + "\x01" + (isFtab ? "#file-table page " : "") + "VFID "
+	      + std::to_string (f.vfid.volid) + "|" + std::to_string (f.vfid.fileid) + peek
+	      + " | file: " + std::to_string (f.nPageTotal) + " pages (" + std::to_string (f.nPageUser) + " user, "
+	      + std::to_string (f.nPageFree) + " free)" + cellinfo
+	      + (unverifiedCell ? " (unverified - header vol skipped)" : "");
       }
     else if (state == '?')
       {
