@@ -15,7 +15,7 @@ cmp -s "$T/out" "$G" || { diff "$T/out" "$G" | head; echo "t13 FAIL: verdict fig
 # rows of that frame (row N = CS index; C tokens: $9 has_stats, $10 nenter,
 # $11 nwait, $13 total_ms, $20/$21/$23 their window-start values; F token
 # $5 = dt); then "NAME:enter:wait" gives the growth wanted of a CS.
-# Values past 2^31 are set as strings: mawk 1.3.3 prints them as 4.29497e+09.
+# Values past 2^31 are set as strings: older mawk prints them as 4.29497e+09.
 check () {
   local name=$1 prog=$2; shift 2
   awk "\$1 == \"F\" { f++ } $prog { print }" \

@@ -42,7 +42,7 @@ done
 # a real number token that is nan / inf is refused with its line (JSON has
 # neither): H interval, F dt, C total/max/prev total, D await/util, G max_ms
 bad=$(mktemp); trap 'rm -f "$bad"' EXIT
-# blanks(n): n spaces without a wide sprintf (mawk 1.3.3 crashes on %40000s)
+# blanks(n): n spaces without a wide sprintf (older mawk caps sprintf at 8192)
 BLANKS='function blanks(n, s) { s = " "; while (length(s) < n) s = s s; return substr(s, 1, n) }'
 nonfinite () {   # file, awk edit, label
   awk "$BLANKS $2" "$1" > "$bad"
