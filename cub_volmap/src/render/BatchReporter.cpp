@@ -18,6 +18,8 @@
 #include "core/FormatUtil.hpp"
 #include "render/CellModel.hpp"
 
+#include <climits>
+#include <cstdlib>
 #include <cstring>
 #include <ctime>
 
@@ -436,10 +438,12 @@ namespace cub_volmap
 	    resinfo += bb;
 	  }
 
+	char absBuf[PATH_MAX];
+	const std::string absPath = (realpath (vol.path ().c_str (), absBuf) != nullptr) ? absBuf : vol.path ();
 	if (vol.stabOutOfRange ())
 	  {
-	    std::fprintf (fp, "%s[%3d] %s  sectors unknown/%d reserved (stab untrusted)  (cell = %ld pages = %s)%s%s\n",
-			  opts_.plain ? "" : ansi::kBold, static_cast<int> (vol.volId ()),
+	    std::fprintf (fp, "%s[%3d] %s  %s  sectors unknown/%d reserved (stab untrusted)  (cell = %ld pages = %s)%s%s\n",
+			  opts_.plain ? "" : ansi::kBold, static_cast<int> (vol.volId ()), absPath.c_str (),
 			  FormatUtil::humanBytes (static_cast<int64_t> (totalPages) * vol.ioPageSize ()).c_str (),
 			  vol.nSectTotal (), perPages,
 			  FormatUtil::humanBytes (static_cast<int64_t> (perPages) * vol.ioPageSize ()).c_str (),
@@ -462,8 +466,8 @@ namespace cub_volmap
 	  }
 	else
 	  {
-	    std::fprintf (fp, "%s[%3d] %s  sectors %ld/%d reserved (x64 = %lld pages)  (cell = %ld pages = %s)%s%s\n",
-			  opts_.plain ? "" : ansi::kBold, static_cast<int> (vol.volId ()),
+	    std::fprintf (fp, "%s[%3d] %s  %s  sectors %ld/%d reserved (x64 = %lld pages)  (cell = %ld pages = %s)%s%s\n",
+			  opts_.plain ? "" : ansi::kBold, static_cast<int> (vol.volId ()), absPath.c_str (),
 			  FormatUtil::humanBytes (static_cast<int64_t> (totalPages) * vol.ioPageSize ()).c_str (),
 			  res, vol.nSectTotal (), static_cast<long long> (res) * kSectNPages, perPages,
 			  FormatUtil::humanBytes (static_cast<int64_t> (perPages) * vol.ioPageSize ()).c_str (),
