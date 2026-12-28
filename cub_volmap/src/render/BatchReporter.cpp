@@ -307,26 +307,13 @@ namespace cub_volmap
       }
     std::fprintf (fp, "\n");
 
-    /* Legend: samples are bracketed, since single braille dots look like blanks. */
-    if (opts_.plain)
+    bool hasTemp = false;
+    for (int vi = 0; vi < vols_.count (); vi++)
       {
-	std::fprintf (fp,
-		      "LEGEND\n"
-		      "  data [@ 0 8]   index [/ \\ X]   catalog [+ = *]   system [$]   temp [~]\n"
-		      "  [_] reserved, nothing allocated   [.] not reserved   [#] volume metadata   [?] unknown owner\n\n\n");
+	hasTemp = hasTemp || vols_.at (vi).isTempPurpose ();
       }
-    else
-      {
-	std::fprintf (fp,
-		      "%sLEGEND%s\n"
-		      "  kind    [\033[34m\xe2\xa0\xbf\xe2\xa0\xbf\033[36m\xe2\xa0\xbf\xe2\xa0\xbf\033[0m] data   [\033[32m\xe2\xa0\xbf\xe2\xa0\xbf\033[35m\xe2\xa0\xbf\xe2\xa0\xbf\033[0m] index   [\033[31m\xe2\xa0\xbf\xe2\xa0\xbf\033[91m\xe2\xa0\xbf\xe2\xa0\xbf\033[0m] catalog/system   [\033[38;5;215m\xe2\xa0\xbf\xe2\xa0\xbf\033[38;5;172m\xe2\xa0\xbf\xe2\xa0\xbf\033[0m] oos/ovf   temp: one color per file\n"
-		      "          the two tones alternate at every file change\n"
-		      "  fill    [\xe2\xa0\xbf\xe2\xa0\xbf\xe2\xa0\xbf] 100%%   [\xe2\xa0\xbe\xe2\xa0\xbe\xe2\xa0\xbe] 80%%   [\xe2\xa0\xb6\xe2\xa0\xb6\xe2\xa0\xb6] 60%%   [\xe2\xa0\xb4\xe2\xa0\xb4\xe2\xa0\xb4] 40%%   [\xe2\xa0\xa4\xe2\xa0\xa4\xe2\xa0\xa4] 20%% or less\n"
-		      "          pages allocated in the cell\n"
-		      "  empty   [\033[38;5;208m\xe2\xa0\x82\xe2\xa0\x82\xe2\xa0\x82\033[0m] reserved, nothing allocated   [\033[38;5;242m\xe2\xa0\x82\xe2\xa0\x82\xe2\xa0\x82\033[0m] not reserved\n"
-		      "  other   [\033[38;5;238m#\033[0m] volume metadata   [?] unknown owner\n\n\n",
-		      ansi::kBold, ansi::kReset);
-      }
+    std::fprintf (fp, "%sLEGEND%s\n%s\n\n", opts_.plain ? "" : ansi::kBold, opts_.plain ? "" : ansi::kReset,
+		  MapText::legendBlock (opts_.plain, hasTemp).c_str ());
 
     if (bufmap_.hasPath ())
       {
@@ -454,52 +441,16 @@ namespace cub_volmap
 	const char *const reset = opts_.plain ? "" : ansi::kReset;
 	std::fprintf (fp, "%s[vol %d] %s%s\n", opts_.plain ? "" : ansi::kBold, static_cast<int> (vol.volId ()),
 		      absPath.c_str (), reset);
-	if (vol.stabOutOfRange ())
+	std::string note;
+	if (switches > visibleSwitches)
 	  {
-	    std::fprintf (fp, "  %s   sectors unknown/%d reserved (sector table untrusted)   cell = %ld pages (%s)\n",
-			  FormatUtil::humanBytes (static_cast<int64_t> (totalPages) * vol.ioPageSize ()).c_str (),
-			  vol.nSectTotal (), perPages,
-			  FormatUtil::humanBytes (static_cast<int64_t> (perPages) * vol.ioPageSize ()).c_str ());
-
-	    char mapinfo[40] = "";
-	    if (switches > visibleSwitches)
-	      {
-		std::snprintf (mapinfo, sizeof (mapinfo), " (map shows %ld)", visibleSwitches);
-	      }
-	    char uvinfo[40] = "";
-	    if (unverifiedOwners > 0)
-	      {
-		std::snprintf (uvinfo, sizeof (uvinfo), ", unverified %ld", unverifiedOwners);
-	      }
-	    std::fprintf (fp,
-			  "%s  pages unknown reserved / %lld allocated (idle unknown)   owner switches %ld%s   unknown n/a%s%s\n",
-			  opts_.plain ? "" : ansi::kDim, static_cast<long long> (alloc), switches, mapinfo, uvinfo,
-			  opts_.plain ? "" : ansi::kReset);
+	    note = " (map shows " + std::to_string (visibleSwitches) + ")";
 	  }
-	else
-	  {
-	    std::fprintf (fp, "  %s   sectors %ld/%d reserved   cell = %ld pages (%s)\n",
-			  FormatUtil::humanBytes (static_cast<int64_t> (totalPages) * vol.ioPageSize ()).c_str (),
-			  res, vol.nSectTotal (), perPages,
-			  FormatUtil::humanBytes (static_cast<int64_t> (perPages) * vol.ioPageSize ()).c_str ());
-
-	    const int64_t idlep = static_cast<int64_t> (res) * kSectNPages - alloc;
-	    char mapinfo[40] = "";
-	    if (switches > visibleSwitches)
-	      {
-		std::snprintf (mapinfo, sizeof (mapinfo), " (map shows %ld)", visibleSwitches);
-	      }
-	    char uvinfo[40] = "";
-	    if (unverifiedOwners > 0)
-	      {
-		std::snprintf (uvinfo, sizeof (uvinfo), ", unverified %ld", unverifiedOwners);
-	      }
-	    std::fprintf (fp, "%s  pages %lld reserved / %lld allocated (idle %s)   owner switches %ld%s   unknown %ld%s%s\n",
-			  opts_.plain ? "" : ansi::kDim, static_cast<long long> (res) * kSectNPages,
-			  static_cast<long long> (alloc),
-			  FormatUtil::humanBytes ((idlep > 0 ? idlep : 0) * vol.ioPageSize ()).c_str (),
-			  switches, mapinfo, unknown2, uvinfo, opts_.plain ? "" : ansi::kReset);
-	  }
+	const std::string unverified = unverifiedOwners > 0 ? ", unverified " + std::to_string (unverifiedOwners) : "";
+	std::fprintf (fp, "  %s\n", MapText::volumeFacts (vol, res, perPages, false).c_str ());
+	std::fprintf (fp, "%s  %s%s%s\n", dim,
+		      MapText::volumeStats (vol, res, alloc, switches, unknown2, note, false, true).c_str (),
+		      unverified.c_str (), reset);
 
 	if (!resinfo.empty ())
 	  {

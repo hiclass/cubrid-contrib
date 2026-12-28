@@ -102,7 +102,7 @@ namespace cub_volmap
       void syncFileView (Volume &vol);
       void updateDrilldownPanels (Volume &vol, WorkerPool &workers, long &ovPgOut, long &ovSdelOut, long &ovSdeadOut);
       void drawFrameBorder (int mapw, bool bottom, const char *lins, const char *lcol, const char *rins) const;
-      void drawTopBar (Volume &vol, int scrCols, long res, int64_t alloc, long switches) const;
+      void drawTopBar (Volume &vol, int scrCols, long res, int64_t alloc, long switches, long unknown) const;
       void drawMapGrid (Volume &vol);
       void redrawMapRow (int r);
       void restoreExposedOverlayRows (const Volume &vol, const OverlayGeometry &prevGeom, int prevW,

@@ -348,4 +348,136 @@ namespace cub_volmap
       }
     return cell.tone;
   }
+
+  namespace
+  {
+    struct LegendItem
+    {
+      const char *sample;
+      const char *en;
+      const char *ko;
+      const char *enBrief;	/* for an 80-column screen */
+      const char *koBrief;
+    };
+
+    const LegendItem kLegend[] = {
+      {"\033[34m\xe2\xa0\xbf\033[36m\xe2\xa0\xbf\033[0m", "data", "\xeb\x8d\xb0\xec\x9d\xb4\xed\x84\xb0", "data", "\xeb\x8d\xb0\xec\x9d\xb4\xed\x84\xb0"},
+      {"\033[32m\xe2\xa0\xbf\033[35m\xe2\xa0\xbf\033[0m", "index", "\xec\x9d\xb8\xeb\x8d\xb1\xec\x8a\xa4", "index", "\xec\x9d\xb8\xeb\x8d\xb1\xec\x8a\xa4"},
+      {"\033[31m\xe2\xa0\xbf\033[91m\xe2\xa0\xbf\033[0m", "catalog/sys", "\xec\xb9\xb4\xed\x83\x88\xeb\xa1\x9c\xea\xb7\xb8/\xec\x8b\x9c\xec\x8a\xa4\xed\x85\x9c", "cat/sys", "\xec\xb9\xb4\xed\x83\x88\xeb\xa1\x9c\xea\xb7\xb8"},
+      {"\033[38;5;215m\xe2\xa0\xbf\033[38;5;172m\xe2\xa0\xbf\033[0m", "oos/ovf", "oos/ovf", "oos/ovf", "oos/ovf"},
+      {"\xe2\xa0\xbf\xe2\xa0\xbe\xe2\xa0\xb6\xe2\xa0\xb4\xe2\xa0\xa4", "100..20% allocated", "100..20% \xed\x95\xa0\xeb\x8b\xb9", "alloc", "\xed\x95\xa0\xeb\x8b\xb9"},
+      {"\033[38;5;208m\xe2\xa0\x82\033[0m", "reserved", "\xec\x98\x88\xec\x95\xbd\xeb\x90\xa8", "reserved", "\xec\x98\x88\xec\x95\xbd"},
+      {"\033[38;5;242m\xe2\xa0\x82\033[0m", "not reserved", "\xeb\xaf\xb8\xec\x98\x88\xec\x95\xbd", "unresv", "\xeb\xaf\xb8\xec\x98\x88\xec\x95\xbd"},
+      {"\033[38;5;238m#\033[0m", "metadata", "\xeb\xa9\x94\xed\x83\x80\xeb\x8d\xb0\xec\x9d\xb4\xed\x84\xb0", "meta", "\xeb\xa9\x94\xed\x83\x80"},
+      {"?", "unknown", "\xec\x86\x8c\xec\x9c\xa0\xec\x9e\x90 \xeb\xaf\xb8\xec\x83\x81", "unknown", "\xeb\xaf\xb8\xec\x83\x81"},
+    };
+    constexpr size_t kLegendCount = sizeof (kLegend) / sizeof (kLegend[0]);
+    constexpr size_t kLegendKinds = 4;	/* the leading file kinds */
+    constexpr size_t kLegendReserved = 5;	/* the two single-dot samples */
+
+    std::string legendItem (const LegendItem &it, bool ko, bool brackets, int repeat, bool brief = false)
+    {
+      std::string s = brackets ? "[" : "";
+      for (int i = 0; i < repeat; i++)
+	{
+	  s += it.sample;
+	}
+      return s + (brackets ? "] " : " ") + (brief ? (ko ? it.koBrief : it.enBrief) : (ko ? it.ko : it.en));
+    }
+  } // namespace
+
+  std::string MapText::legendLine (bool ko, int maxCols)
+  {
+    /* Too narrow for the whole line: no brackets, then brief words, then drop items from the end. */
+    for (int step = 0; step < 3; step++)
+      {
+	const bool brackets = (step == 0);
+	const bool brief = (step == 2);
+	std::string line;
+	bool all = true;
+	for (const LegendItem &it : kLegend)
+	  {
+	    const std::string next = line + (line.empty () ? "" : brief ? " " : "  ")
+				     + legendItem (it, ko, brackets, 1, brief);
+	    if (DisplayWidth::measure (next.c_str ()) > maxCols)
+	      {
+		all = false;
+		break;
+	      }
+	    line = next;
+	  }
+	if (all)
+	  {
+	    const std::string note = line + (ko ? "  \033[2m(\xec\x83\x89 \xea\xb5\x90\xeb\x8c\x80 = \xeb\x8b\xa4\xeb\xa5\xb8 \xed\x8c\x8c\xec\x9d\xbc)\033[0m" : "  \033[2m(tone change = other file)\033[0m");
+	    return DisplayWidth::measure (note.c_str ()) <= maxCols ? note : line;
+	  }
+	if (brief)
+	  {
+	    return line;
+	  }
+      }
+    return {};
+  }
+
+  std::string MapText::legendBlock (bool plain, bool hasTemp)
+  {
+    if (plain)
+      {
+	return std::string ("  [@ 0 8] data  [/ \\ X] index  [+ = *] catalog  [$] sys")
+	       + (hasTemp ? "  [~] temp" : "")
+	       + "  (character change = other file)\n"
+		 "  [_] reserved  [.] not reserved  [#] metadata  [?] unknown\n";
+      }
+    std::string s = " ";
+    for (size_t i = 0; i < kLegendCount; i++)
+      {
+	if (i == kLegendKinds)
+	  {
+	    s += hasTemp ? "  temp: one color per file  (tone change = other file)\n " : "  (tone change = other file)\n ";
+	  }
+	/* A single dot is easily taken for a blank, so repeat it. */
+	const bool dot = (i == kLegendReserved || i == kLegendReserved + 1);
+	s += (i == 0 || i == kLegendKinds ? " " : "  ") + legendItem (kLegend[i], false, true, dot ? 3 : 1);
+      }
+    return s + "\n";
+  }
+
+  std::string MapText::volumeFacts (const Volume &vol, long resSectors, long perPages, bool narrow)
+  {
+    const std::string size = FormatUtil::humanBytes (static_cast<int64_t> (vol.totalPages ()) * vol.ioPageSize ());
+    const std::string cell = FormatUtil::humanBytes (static_cast<int64_t> (perPages) * vol.ioPageSize ());
+    const std::string reserved = vol.stabOutOfRange () ? "unknown" : std::to_string (resSectors);
+    char b[192];
+    std::snprintf (b, sizeof (b),
+		   narrow ? "%s  sect %s/%d resv%s  cell %ld pg (%s)" : "%s   sectors %s/%d reserved%s   cell = %ld pages (%s)",
+		   size.c_str (), reserved.c_str (), vol.nSectTotal (),
+		   (vol.stabOutOfRange () && !narrow) ? " (sector table untrusted)" : "", perPages, cell.c_str ());
+    return b;
+  }
+
+  std::string MapText::volumeStats (const Volume &vol, long resSectors, int64_t alloc, long switches, long unknown,
+				    const std::string &switchNote, bool narrow, bool idleKnown)
+  {
+    const bool untrusted = vol.stabOutOfRange ();
+    const int64_t resPages = static_cast<int64_t> (resSectors) * kSectNPages;
+    const std::string reserved = untrusted ? "unknown" : std::to_string (resPages);
+    const std::string idle = untrusted ? "unknown"
+			     : !idleKnown ? "?"
+			     : FormatUtil::humanBytes ((resPages > alloc ? resPages - alloc : 0) * vol.ioPageSize ());
+    char b[256];
+    std::snprintf (b, sizeof (b),
+		   narrow ? "pg %s resv / %lld alloc (idle %s)  o-switch %ld%s"
+			  : "pages %s reserved / %lld allocated (idle %s)   owner switches %ld%s",
+		   reserved.c_str (), static_cast<long long> (alloc), idle.c_str (), switches, switchNote.c_str ());
+    std::string s = b;
+    if (untrusted)
+      {
+	s += narrow ? "  unk n/a" : "   unknown n/a";
+      }
+    else if (unknown > 0 || (unknown == 0 && !narrow))
+      {
+	s += (narrow ? "  unk " : "   unknown ") + std::to_string (unknown);
+      }
+    return s;
+  }
 } // namespace cub_volmap

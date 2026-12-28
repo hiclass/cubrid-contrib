@@ -18,6 +18,7 @@
 #define CUB_VOLMAP_RENDER_CELL_MODEL_HPP_
 
 #include <cstddef>
+#include <string>
 
 #include "ondisk/CubridHeaders.hpp"
 #include "storage/BufferPoolSnapshot.hpp"
@@ -96,6 +97,18 @@ namespace cub_volmap
       static int mapToneAt (const Volume &vol, const FileRegistry &files, bool residencyOn,
 			    const BufferPoolSnapshot &bufmap, bool scanActive, const HighlightState &hl,
 			    int cellIdx, long perPages, long totalPages, int *majOut = nullptr);
+  };
+
+  /* Legend and per-volume lines, worded once for the batch output and the interactive screen. */
+  class MapText
+  {
+    public:
+      static std::string legendLine (bool ko, int maxCols);
+      static std::string legendBlock (bool plain, bool hasTemp);
+      static std::string volumeFacts (const Volume &vol, long resSectors, long perPages, bool narrow);
+      /* unknown < 0: not known yet, left out. */
+      static std::string volumeStats (const Volume &vol, long resSectors, int64_t alloc, long switches, long unknown,
+				      const std::string &switchNote, bool narrow, bool idleKnown);
   };
 } // namespace cub_volmap
 

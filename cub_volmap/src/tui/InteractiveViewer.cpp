@@ -538,50 +538,11 @@ namespace cub_volmap
   }
 
   void
-  InteractiveViewer::drawTopBar (Volume &vol, int scrCols, long res, int64_t alloc, long switches) const
+  InteractiveViewer::drawTopBar (Volume &vol, int scrCols, long res, int64_t alloc, long switches,
+                                 long unknown) const
   {
     const bool narrow = (scrCols < 100);
-    const std::string hsz = FormatUtil::humanBytes (static_cast<int64_t> (vol.totalPages ()) * vol.ioPageSize ());
-    const std::string csz = FormatUtil::humanBytes (static_cast<int64_t> (perPages_) * vol.ioPageSize ());
-
-    if (langKo_)
-      {
-	std::printf ("\033[H\033[2K"
-	             "\033[31m\xe2\xa0\xbf\033[0m "
-	             "\xec\xb9\xb4\xed\x83\x88\xeb\xa1\x9c\xea\xb7\xb8("
-	             "\xec\x8b\x9c\xec\x8a\xa4\xed\x85\x9c)  "
-	             "\033[34m\xe2\xa0\xbf\033[36m\xe2\xa0\xbf\033[0m "
-	             "\xeb\x8d\xb0\xec\x9d\xb4\xed\x84\xb0  "
-	             "\033[32m\xe2\xa0\xbf\033[35m\xe2\xa0\xbf\033[0m "
-	             "\xec\x9d\xb8\xeb\x8d\xb1\xec\x8a\xa4  "
-	             "\033[38;5;215m\xe2\xa0\xbf\033[38;5;172m\xe2\xa0\xbf\033[0m oos/ovf  "
-	             "\xe2\xa0\xbf\xe2\xa0\xbe\xe2\xa0\xb6\xe2\xa0\xb4\xe2\xa0\xa4="
-	             "\xed\x95\xa0\xeb\x8b\xb9\xeb\xa5\xa0 100..20%% "
-	             "\033[38;5;208m\xe2\xa0\x82\033[0m "
-	             "\xec\x98\x88\xec\x95\xbd-\xeb\xb9\x88 "
-	             "\033[38;5;242m\xe2\xa0\x82\033[0m "
-	             "\xeb\xaf\xb8\xec\x98\x88\xec\x95\xbd "
-	             "\033[38;5;238m#\033[0m \xeb\xa9\x94\xed\x83\x80%s\r\n",
-	             narrow ? ""
-	                    : " \033[2m(\xed\x86\xa4 \xeb\xb0\x98\xec\xa0\x84 = "
-	                      "\xeb\x8b\xa4\xeb\xa5\xb8 \xed\x8c\x8c\xec\x9d\xbc)\033[0m");
-      }
-    else
-      {
-	std::printf ("\033[H\033[2K"
-	             "\033[31m\xe2\xa0\xbf\033[0m catalog(sys)  "
-	             "\033[34m\xe2\xa0\xbf\033[36m\xe2\xa0\xbf\033[0m data  "
-	             "\033[32m\xe2\xa0\xbf\033[35m\xe2\xa0\xbf\033[0m index  "
-	             "\033[38;5;215m\xe2\xa0\xbf\033[38;5;172m\xe2\xa0\xbf\033[0m oos/ovf  "
-	             "%s"
-	             "\033[38;5;208m\xe2\xa0\x82\033[0m rsv-emt "
-	             "\033[38;5;242m\xe2\xa0\x82\033[0m unr-rsv "
-	             "\033[38;5;238m#\033[0m meta%s\r\n",
-	             narrow ? "\xe2\xa0\xbf\xe2\xa0\xb6\xe2\xa0\xa4=alloc "
-	                    : "\xe2\xa0\xbf\xe2\xa0\xbe\xe2\xa0\xb6\xe2\xa0\xb4\xe2"
-	                      "\xa0\xa4=alloc 100..20% ",
-	             narrow ? "" : " \033[2m(tone change = other file)\033[0m");
-      }
+    std::printf ("\033[H\033[2K%s\r\n", MapText::legendLine (langKo_, scrCols - 1).c_str ());
 
     std::string scanmsg;
     const bool held = hold_.load (std::memory_order_relaxed);
@@ -651,29 +612,8 @@ namespace cub_volmap
 	  }
       }
 
-    const long nsec = std::max (1L, (perPages_ + kSectNPages - 1) / kSectNPages);
-    char zsfx[96], prog[24] = "";
-    std::snprintf (zsfx, sizeof (zsfx), "(cell: %ld pages = %s, %s%ld sect)", perPages_, csz.c_str (),
-                   (perPages_ % kSectNPages) ? "~" : "", nsec);
-    if (!narrow)
-      {
-	std::snprintf (prog, sizeof (prog), "[%3d/%d] ", vi_ + 1, vols_.count ());
-      }
-    if (vol.stabOutOfRange ())
-      {
-	std::printf (narrow ? "\033[2K\033[1m%svolid %d  %s  sect unknown/%d resv  %s%s\033[0m\r\n"
-			    : "\033[2K\033[1m%svolid %d  %s  sectors unknown/%d reserved (stab untrusted)  %s%s\033[0m\r\n",
-		     prog, static_cast<int> (vol.volId ()), hsz.c_str (), vol.nSectTotal (), zsfx, scanmsg.c_str ());
-      }
-    else
-      {
-	std::printf (narrow ? "\033[2K\033[1m%svolid %d  %s  sect %ld/%d resv "
-			      "(x64=%lld pg)  %s%s\033[0m\r\n"
-			    : "\033[2K\033[1m%svolid %d  %s  sectors %ld/%d reserved "
-			      "(x64 = %lld pages)  %s%s\033[0m\r\n",
-		     prog, static_cast<int> (vol.volId ()), hsz.c_str (), res, vol.nSectTotal (),
-		     static_cast<long long> (res) * kSectNPages, zsfx, scanmsg.c_str ());
-      }
+    std::printf ("\033[2K\033[1m[vol %d] (%d/%d)  %s%s\033[0m\r\n", static_cast<int> (vol.volId ()), vi_ + 1,
+                 vols_.count (), MapText::volumeFacts (vol, res, perPages_, narrow).c_str (), scanmsg.c_str ());
 
     std::string resinfo;
     if (opts_.residency && vol.residency ().available ())
@@ -707,35 +647,11 @@ namespace cub_volmap
 	resinfo += bb;
       }
 
-    const int64_t idlep = static_cast<int64_t> (res) * kSectNPages - alloc;
-    const std::string isz = FormatUtil::humanBytes ((idlep > 0 ? idlep : 0) * vol.ioPageSize ());
-    char stats[256];
-    if (vol.stabOutOfRange ())
-      {
-	std::snprintf (stats, sizeof (stats),
-	               narrow ? "pg unknown resv / %lld alloc  (idle unknown)  o-switch %ld%s"
-	                      : "pages unknown reserved / %lld allocated  (idle unknown)  "
-	                        "owner switches %ld%s",
-	               static_cast<long long> (alloc), switches, resinfo.c_str ());
-      }
-    else if (discovery_.isScanActive ())
-      {
-	std::snprintf (stats, sizeof (stats),
-	               narrow ? "pg %lld resv / %lld alloc  (idle ?)  o-switch %ld%s"
-	                      : "pages %lld reserved / %lld allocated  (idle ?)  "
-	                        "owner switches %ld%s",
-	               static_cast<long long> (res) * kSectNPages, static_cast<long long> (alloc), switches,
-	               resinfo.c_str ());
-      }
-    else
-      {
-	std::snprintf (stats, sizeof (stats),
-	               narrow ? "pg %lld resv / %lld alloc  (idle %lld pg = %s)  o-switch %ld%s"
-	                      : "pages %lld reserved / %lld allocated  (idle %lld pages = %s)  "
-	                        "owner switches %ld%s",
-	               static_cast<long long> (res) * kSectNPages, static_cast<long long> (alloc),
-	               static_cast<long long> (idlep > 0 ? idlep : 0), isz.c_str (), switches, resinfo.c_str ());
-      }
+    const bool scanning = discovery_.isScanActive ();
+    char stats[320];
+    std::snprintf (stats, sizeof (stats), "%s%s",
+                   MapText::volumeStats (vol, res, alloc, switches, scanning ? -1 : unknown, "", narrow, !scanning).c_str (),
+                   resinfo.c_str ());
 
     if (vols_.hasUnsupportedSelected (opts_.volFilter))
       {
@@ -856,7 +772,7 @@ namespace cub_volmap
 			 : vol.isTempPurpose () ? "perm temp"
 			 : "perm";
     char vt[256];
-    std::snprintf (vt, sizeof (vt), "%s vol %d: %s", vclass, static_cast<int> (vol.volId ()), vol.path ().c_str ());
+    std::snprintf (vt, sizeof (vt), "[vol %d] %s  (%s)", static_cast<int> (vol.volId ()), vol.path ().c_str (), vclass);
 
     char ts[32] = "";
     const time_t nowt = std::time (nullptr);
@@ -3258,19 +3174,20 @@ namespace cub_volmap
 	else
 	  {
 	    const auto &r = vol.read ();
-	    long res = 0, switches = 0;
+	    long res = 0, switches = 0, unknown = 0;
 	    int64_t alloc = 0;
 	    for (DKNSECTS sct = 0; sct < vol.nSectTotal (); sct++)
 	      {
 		const size_t sid = static_cast<size_t> (sct);
 		res += r.stab[sid];
 		alloc += r.alloc[sid];
+		unknown += (r.stab[sid] && r.owner[sid] < 0 && !vol.isSystemSector (sct)) ? 1 : 0;
 		if (sct > 0 && r.owner[sid] >= 0 && r.owner[sid - 1] >= 0 && r.owner[sid] != r.owner[sid - 1])
 		  {
 		    switches++;
 		  }
 	      }
-	    drawTopBar (vol, scrCols, res, alloc, switches);
+	    drawTopBar (vol, scrCols, res, alloc, switches, unknown);
 	    drawMapGrid (vol);
 	    drawBottomBorder (vol);
 	  }
