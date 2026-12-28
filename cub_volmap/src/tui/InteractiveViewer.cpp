@@ -324,10 +324,13 @@ namespace cub_volmap
 	    ovSectOff_ = 0;
 	  }
 
-	const long spanSects = (perPages_ + kSectNPages - 1) / kSectNPages;
+	/* Sectors the cell touches, counted from the anchor sector (a cell may start mid-sector). */
+	const long baseSect = static_cast<long> ((cc == l0PselCell_) ? l0PselSect_ : psect);
+	const long cellLastSect = std::min (p0 + perPages_ - 1, totalPages - 1) / kSectNPages;
+	const long spanSects = std::max (1L, cellLastSect - baseSect + 1);
 	const long lastSect = (totalPages - 1) / kSectNPages;
 	ovSectOff_ = std::clamp (ovSectOff_, 0L, spanSects - 1);
-	sect = static_cast<long> ((cc == l0PselCell_) ? l0PselSect_ : psect) + ovSectOff_;
+	sect = baseSect + ovSectOff_;
 	if (sect > lastSect)
 	  {
 	    sect = lastSect;
