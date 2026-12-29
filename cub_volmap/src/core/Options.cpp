@@ -41,7 +41,7 @@ namespace cub_volmap
       OPT_TEMP_PATH,
       OPT_NO_TRACKER,
       OPT_IO_LIMIT,
-      OPT_KIND,
+      OPT_SIMPLE,
       OPT_VERSION
     };
 
@@ -198,7 +198,7 @@ namespace cub_volmap
       "      --wide               use 136 columns (140 snapped to 8) - batch only\n"
       "  -r, --rows=N             grid rows per volume (default 20)\n"
       "  -f, --full               one cell per page, unlimited rows\n"
-      "      --kind               map with one line per kind (data, index, ...) - batch only\n"
+      "      --simple             one framed map per volume instead of one line per kind - batch only\n"
       "  -i, --interactive        full-screen browser: mouse to inspect, </> volume, q quit\n"
       "  -m, --residency          background shade shows OS page-cache residency (mincore)\n"
       "  -B, --bufmap=FILE        overlay cub_server's buffer pool from a cub_top --bcb-dump snapshot\n"
@@ -252,7 +252,7 @@ namespace cub_volmap
       {"volume", required_argument, nullptr, 'V'},
       {"wide", no_argument, nullptr, OPT_WIDE},
       {"full", no_argument, nullptr, 'f'},
-      {"kind", no_argument, nullptr, OPT_KIND},
+      {"simple", no_argument, nullptr, OPT_SIMPLE},
       {"interactive", no_argument, nullptr, 'i'},
       {"residency", no_argument, nullptr, 'm'},
       {"bufmap", required_argument, nullptr, 'B'},
@@ -324,8 +324,8 @@ namespace cub_volmap
 	  case OPT_FULL_SWEEP:
 	    out.fullSweep = true;
 	    break;
-	  case OPT_KIND:
-	    out.byKind = true;
+	  case OPT_SIMPLE:
+	    out.simple = true;
 	    break;
 	  case OPT_WIDE:
 	    out.wide = true;

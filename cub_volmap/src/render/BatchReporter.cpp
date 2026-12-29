@@ -1021,7 +1021,7 @@ namespace cub_volmap
       }
     std::fprintf (fp, "\n");
 
-    const int mapWidth = opts_.byKind ? printLanes (fp, stats, sameFmt) : printMaps (fp, stats, sameFmt);
+    const int mapWidth = opts_.simple ? printMaps (fp, stats, sameFmt) : printLanes (fp, stats, sameFmt);
     printKindTable (fp, stats, mapWidth);
     printSkipped (fp);
 

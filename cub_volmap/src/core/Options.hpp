@@ -64,7 +64,7 @@ namespace cub_volmap
     bool fullSweep = false;
     bool noTracker = false;
     bool full = false;
-    bool byKind = false;   // --kind: one map line per kind
+    bool simple = false;   // --simple: one framed map per volume
     bool interactive = false;
     bool residency = false;
     bool bufmap = false;
