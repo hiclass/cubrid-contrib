@@ -158,10 +158,10 @@ for name, args in (("--version", ["--version"]), ("--help", ["--help"]), ("(none
 import json, shutil, unicodedata
 vol = next(v["path"] for v in json.loads(to_pipe(["--format=json"]))["volumes"] if v["volid"] == 0)
 with tempfile.TemporaryDirectory() as t:
-    for pad in ("", "a", "ab"):
-        d = os.path.join(t, pad + "\ud55c\uae00\ub514\ub809\ud130\ub9ac" * 8)
-        os.mkdir(d)
-        link = os.path.join(d, "v")
+    d = os.path.join(t, "\ud55c\uae00\ub514\ub809\ud130\ub9ac" * 8)
+    os.mkdir(d)
+    for pad in ("", "a", "ab"):             # the cut falls on another byte each time
+        link = os.path.join(d, "v" + pad)
         try:
             os.link(vol, link)
         except OSError:

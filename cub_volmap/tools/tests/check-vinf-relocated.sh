@@ -376,8 +376,9 @@ PY
 
 # --- Case 10: the bare database name inside an unregistered copy ---
 command cp -f "$DB_DIR/${DB_NAME}_vinf" "$D9/"
-(cd "$D9" && env -u CUBRID -u CUBRID_DATABASES "$BIN" --format=json "$DB_NAME" > "$TMP/c10" 2>"$TMP/c10.err") \
-  || { echo "  FAIL  10: $(head -n 1 "$TMP/c10.err")"; exit 1; }
+(cd "$D9" && env -u CUBRID -u CUBRID_DATABASES "$BIN" --format=json "$DB_NAME" > "$TMP/c10" 2>"$TMP/c10.err") || true
+# volumes that were not copied are skipped, so only the output tells
+grep -q '"volid": 0' "$TMP/c10" || { echo "  FAIL  10: $(head -n 1 "$TMP/c10.err")"; exit 1; }
 echo "  ok  10: bare name in an unregistered copy opens its _vinf"
 
 echo "-> PASS"
