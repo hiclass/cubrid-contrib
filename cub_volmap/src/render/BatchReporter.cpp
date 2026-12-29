@@ -206,7 +206,7 @@ namespace cub_volmap
 
     std::string volumeLabel (const VolumeStat &st)
     {
-      return std::string (st.vol->isTempPurpose () ? "temp " : "perm ") + std::to_string (static_cast<int> (st.vol->volId ()));
+      return std::string (st.vol->isPurposeUnknown () ? "unknown " : st.vol->isTempPurpose () ? "temp " : "perm ") + std::to_string (static_cast<int> (st.vol->volId ()));
     }
 
 
@@ -754,7 +754,7 @@ namespace cub_volmap
 			    use[l] += r.alloc[sid];
 			    file[l] = file[l] < 0 ? o : file[l];
 			  }
-			else if (vol.isSystemSector (static_cast<DKNSECTS> (s)))
+			else if (st.trusted && vol.isSystemSector (static_cast<DKNSECTS> (s)))
 			  {
 			    meta = true;
 			    res[Meta] += kSectNPages;
@@ -853,7 +853,7 @@ namespace cub_volmap
 		const int n = rest ? static_cast<int> (range.size ()) : lineCells[k];
 		const std::string side = k > 0 ? columns ("", "", "")
 					 : l == Unreserved ? columns ("", "", kindMb (sumRes[l]))
-					 : columns (kindMb (sumUse[l]), kindMb (sumRes[l]), "");
+					 : columns (kindMb (sumUse[l]), st.trusted ? kindMb (sumRes[l]) : "?", "");
 		const std::string plain = k > 0 ? "" : merged && l == Data ? "dat/oos/ovf" : names[l];
 		std::string name = std::string (opts_.color && kind ? tones[l][0] : dim) + plain + reset;
 		if (merged && l == Data && k == 0)
@@ -893,7 +893,7 @@ namespace cub_volmap
     int64_t allSize = 0;
     for (const VolumeStat &st : stats)
       {
-	allSize += st.sizeBytes ();
+	allSize += st.trusted ? st.sizeBytes () : 0;
       }
     /* Reserved space of every volume by kind; the last rows are per kind over all volumes. */
     struct Column
@@ -905,6 +905,7 @@ namespace cub_volmap
       std::vector<int64_t> allocated;
       int64_t sum = 0;
       int64_t used = 0;
+      bool any = false;			/* some volume has space of this kind, even if not counted in the sums */
       int files = 0;
     };
     std::vector<Column> cols;
@@ -917,7 +918,7 @@ namespace cub_volmap
 	c.letters = d[1];
 	cols.push_back (c);
       }
-    const auto add = [&] (char letter, int64_t bytes, int64_t allocBytes)
+    const auto add = [&] (char letter, int64_t bytes, int64_t allocBytes, bool trusted)
     {
       for (Column &c : cols)
 	{
@@ -925,8 +926,9 @@ namespace cub_volmap
 	    {
 	      c.reserved.back () += bytes;
 	      c.allocated.back () += allocBytes;
-	      c.used += allocBytes;
-	      c.sum += bytes;
+	      c.used += trusted ? allocBytes : 0;
+	      c.sum += trusted ? bytes : 0;
+	      c.any = c.any || bytes > 0;
 	    }
 	}
     };
@@ -941,17 +943,17 @@ namespace cub_volmap
 	  }
 	for (const KindStat &k : kindStats ({st}))
 	  {
-	    add (k.letter, k.reserved, k.used);
+	    add (k.letter, k.reserved, k.used, st.trusted);
 	  }
-	add ('#', st.trusted ? st.meta * st.sectorBytes () : 0, 0);
-	add ('?', st.trusted ? st.unknown * st.sectorBytes () : 0, 0);
+	add ('#', st.trusted ? st.meta * st.sectorBytes () : 0, 0, st.trusted);
+	add ('?', (st.unknown + (st.trusted ? 0 : st.meta)) * st.sectorBytes (), 0, st.trusted);
 	int64_t sum = 0;
 	for (const Column &c : cols)
 	  {
 	    sum += c.reserved.back ();
 	  }
 	rowSum.push_back (sum);
-	reserved += sum;
+	reserved += st.trusted ? sum : 0;
       }
     /* A file can span volumes, so files are counted once over all of them. */
     for (const KindStat &k : kindStats (stats))
@@ -965,7 +967,7 @@ namespace cub_volmap
 	      }
 	  }
       }
-    cols.erase (std::remove_if (cols.begin (), cols.end (), [] (const Column &c) { return c.sum == 0; }), cols.end ());
+    cols.erase (std::remove_if (cols.begin (), cols.end (), [] (const Column &c) { return !c.any; }), cols.end ());
 
     const auto valueShare = [] (int64_t part, int64_t whole)
     {
@@ -988,7 +990,7 @@ namespace cub_volmap
     rows[0].insert (rows[0].end (), {"reserved", "size"});
     rows[1].insert (rows[1].end (), {"", ""});
     /* Reserved: a kind's share of the row, the sum's share of the file size; below it how much of that is allocated. */
-    const auto addPair = [&] (const std::string &label, const std::string &sum, int64_t size,
+    const auto addPair = [&] (const std::string &label, const std::string &sum, int64_t size, bool trusted,
 			      const std::function<int64_t (const Column &)> &res, const std::function<int64_t (const Column &)> &used)
     {
       std::vector<std::string> top = {label}, below = {" allocated"};
@@ -1000,11 +1002,12 @@ namespace cub_volmap
 	}
       for (const Column &c : cols)
 	{
-	  top.push_back (c.letters == "#" ? mb (res (c)) : valueShare (res (c), all));
-	  below.push_back (used (c) > 0 ? valueShare (used (c), res (c)) : "");
+	  /* Without a usable sector table the used size is known, but not what it is a share of. */
+	  top.push_back (!trusted && res (c) > 0 ? "?" : c.letters == "#" ? mb (res (c)) : valueShare (res (c), all));
+	  below.push_back (used (c) > 0 ? valueShare (used (c), trusted ? res (c) : 0) : "");
 	}
       top.insert (top.end (), {sum, mb (size)});
-      below.insert (below.end (), {valueShare (allUsed, all), ""});
+      below.insert (below.end (), {valueShare (allUsed, trusted ? all : 0), ""});
       rows.push_back (top);
       if (allUsed > 0)
 	{
@@ -1014,11 +1017,11 @@ namespace cub_volmap
     for (size_t v = 0; v < stats.size (); v++)
       {
 	addPair (volumeLabel (stats[v]), stats[v].trusted ? valueShare (rowSum[v], stats[v].sizeBytes ()) : "?",
-		 stats[v].sizeBytes (), [v] (const Column &c) { return c.reserved[v]; },
+		 stats[v].sizeBytes (), stats[v].trusted, [v] (const Column &c) { return c.reserved[v]; },
 		 [v] (const Column &c) { return c.allocated[v]; });
       }
     const size_t totalRow = rows.size ();
-    addPair ("total", valueShare (reserved, allSize), allSize, [] (const Column &c) { return c.sum; },
+    addPair ("total", valueShare (reserved, allSize), allSize, true, [] (const Column &c) { return c.sum; },
 	     [] (const Column &c) { return c.used; });
 
     /* Line up the figures and the shares separately, so "(8%)" and "(100%)" do not shift the figure. */
