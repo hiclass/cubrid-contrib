@@ -1874,7 +1874,7 @@ namespace cub_volmap
 
   std::string RecordInspector::describeSlot (Volume &vol, long page, long slotid, const char *preReadPage)
   {
-    char out[256];
+    char out[256] = "";
     std::vector<char> iopage;
     if (preReadPage != nullptr)
       {
@@ -2003,7 +2003,9 @@ namespace cub_volmap
 		char kindBuf[112];
 		if (isInternalLob)
 		  {
-		    const size_t payloadAvail = static_cast<size_t> (sl->record_length) - hdrSz;
+		    const size_t payloadAvail
+		      = std::min (static_cast<size_t> (sl->record_length),
+				  static_cast<size_t> (vol.userSize ()) - sl->offset_to_record) - hdrSz;
 		    InternalLobUnitHeader uh{};
 		    if (chunkIdx >= 0 && (chunkIdx % kInternalLobUnitChunks) == 0
 			&& parseInternalLobUnitHeader (iopage.data () + prv + sl->offset_to_record + hdrSz,
@@ -2034,6 +2036,12 @@ namespace cub_volmap
 			       "OID %d|%ld|%ld  %s  total %lldB  %s  len %uB  off %uB",
 			       static_cast<int> (vol.volId ()), page, slotid, kindBuf,
 			       static_cast<long long> (totalLen), nxt,
+			       static_cast<unsigned> (sl->record_length), static_cast<unsigned> (sl->offset_to_record));
+	      }
+	    else
+	      {
+		std::snprintf (out, sizeof (out), "OID %d|%ld|%ld  OOS record corrupt?  len %uB  off %uB",
+			       static_cast<int> (vol.volId ()), page, slotid,
 			       static_cast<unsigned> (sl->record_length), static_cast<unsigned> (sl->offset_to_record));
 	      }
 	  }
@@ -2202,7 +2210,9 @@ namespace cub_volmap
 	    char kindBuf[112];
 	    if (isInternalLob)
 	      {
-		const size_t payloadAvail = static_cast<size_t> (sl->record_length) - hdrSz;
+		const size_t payloadAvail
+		      = std::min (static_cast<size_t> (sl->record_length),
+				  static_cast<size_t> (vol.userSize ()) - sl->offset_to_record) - hdrSz;
 		InternalLobUnitHeader uh{};
 		if (chunkIdx >= 0 && (chunkIdx % kInternalLobUnitChunks) == 0
 		    && parseInternalLobUnitHeader (iopage.data () + prv + sl->offset_to_record + hdrSz,
