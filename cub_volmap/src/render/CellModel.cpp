@@ -403,8 +403,11 @@ namespace cub_volmap
     }
   } // namespace
 
-  std::string MapText::legendLine (bool ko, int maxCols)
+  std::string MapText::legendLine (bool ko, int maxCols, bool byKind)
   {
+    /* With a line per kind, reserved space without pages has the colour of its kind and unreserved space its own line. */
+    static const LegendItem empty = {"\xe2\xa0\x82", "empty", "\xeb\xb9\x84\xec\x96\xb4 \xec\x9e\x88\xec\x9d\x8c", "empty", "\xeb\xb9\x88 \xea\xb3\xb3"};
+    const size_t reservedAt = 5;
     /* Too narrow for the whole line: no brackets, then brief words, then drop items from the end. */
     for (int step = 0; step < 3; step++)
       {
@@ -412,8 +415,13 @@ namespace cub_volmap
 	const bool brief = (step == 2);
 	std::string line;
 	bool all = true;
-	for (const LegendItem &it : kLegend)
+	for (size_t i = 0; i < sizeof (kLegend) / sizeof (kLegend[0]); i++)
 	  {
+	    if (byKind && i == reservedAt + 1)
+	      {
+		continue;
+	      }
+	    const LegendItem &it = byKind && i == reservedAt ? empty : kLegend[i];
 	    const std::string next = line + (line.empty () ? "" : brief ? " " : "  ")
 				     + legendItem (it, ko, brackets, 1, brief);
 	    if (DisplayWidth::measure (next.c_str ()) > maxCols)

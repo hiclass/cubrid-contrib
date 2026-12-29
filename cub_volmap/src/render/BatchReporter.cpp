@@ -395,8 +395,9 @@ namespace cub_volmap
     if (opts_.residency)
       {
 	const int64_t all = static_cast<int64_t> (v.totalPages ()) * (v.ioPageSize () / 4096);
+	const std::string share = v.residency ().resTotal > 0 ? pct (v.residency ().resTotal, all) : "0.0";
 	out.push_back (v.residency ().available ()
-			 ? "in the OS page cache " + pct (v.residency ().resTotal, all) + "%"
+			 ? "in the OS page cache " + share + "%"
 			 : "in the OS page cache: unknown (needs file owner or write permission)");
       }
     if (bufmap_.isEnabled () && bufmap_.isLoaded () && v.bufmap ().available () && v.bufmap ().total > 0)
@@ -661,7 +662,7 @@ namespace cub_volmap
     };
     std::fprintf (fp, "%s1 cell = %s in every volume, figures in MB%s\n", dim,
 		  cellSize (stats, perPages).c_str (), reset);
-    std::fprintf (fp, "%s\n", opts_.color ? MapText::legendLine (false, inner + 4).c_str ()
+    std::fprintf (fp, "%s\n", opts_.color ? MapText::legendLine (false, inner + 4, true).c_str ()
 		  : "[⠿⠾⠶⠴⠤] 100..20% allocated  [⠂] empty  [#] metadata  [?] unknown");
     printShadeLegend (fp);
     std::fprintf (fp, "\n");
@@ -839,7 +840,7 @@ namespace cub_volmap
 	    last[Unreserved] = 0;	/* every such sector shares its cell: no mark, but the figure */
 	  }
 	int tail = *std::max_element (last, last + Unreserved) + 1;
-	if (opts_.residency || bufmap_.hasPath () || last[Unreserved] - tail < 1)
+	if (opts_.residency || (bufmap_.isEnabled () && bufmap_.isLoaded ()) || last[Unreserved] - tail < 1)
 	  {
 	    tail = last[Unreserved] + 1;
 	  }
@@ -963,7 +964,10 @@ namespace cub_volmap
 	    if (c.letters.find (k.letter) != std::string::npos)
 	      {
 		c.files += k.files;
-		c.tones = std::string (k.tone1) + "⠿" + k.tone2 + "⠿" + ansi::kReset;
+		/* --simple has no fixed colour for temporary files, so no sample. */
+		const bool temp = k.letter == 't';
+		c.tones = temp && opts_.simple ? ""
+			  : std::string (temp ? "\033[33m" : k.tone1) + "⠿" + (temp ? "\033[93m" : k.tone2) + "⠿" + ansi::kReset;
 	      }
 	  }
       }
@@ -1084,7 +1088,7 @@ namespace cub_volmap
       }
     gap[0] += tableW > need ? tableW - need : 0;
     std::string rule;
-    for (size_t i = 0; i < tableW; i++)
+    for (size_t i = 0; i < std::max (tableW, need); i++)
       {
 	rule += "─";
       }
