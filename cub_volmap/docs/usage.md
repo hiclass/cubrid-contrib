@@ -56,7 +56,7 @@ cub_volmap [옵션] <database-name | vinf-path | volume-file>
                        (전역 탐색 소견인 duplicate_sector_owner · file_limit_exceeded 및 stale_file_entry 검사는 DB 전체에 범위 밖 볼륨이 있으면 계속 건너뜀).
                        숫자가 아니거나 존재하지 않는 volid 를 주면 오류 메시지와 함께 종료코드 1
   -f, --full           1칸=1페이지(16KB), 줄 수 무제한
-      --simple         지도를 볼륨마다 상자 하나로 그린다. 기본은 종류별 한 줄씩(meta, cat/sys, data, oos/ovf, index,
+      --simple         상자 안을 종류별로 나누지 않고 한 지도로 그린다. 기본은 종류별 한 줄씩(meta, cat/sys, data, oos/ovf, index,
                        temp, unknown, unreserved)이며, 한 칸에 여러 종류가 섞여 있으면 각 줄에 모두 표시한다. 배치 출력용이며 `-i`·`--format=json` 에는 영향이 없다
   -m, --residency      배경색 = OS 페이지캐시 상주 (mmap+mincore). 볼륨 파일의 소유자·쓰기 권한자·root 가 아니면
                        커널이 mincore 에 가짜 값(전부 상주)을 주므로 "resident unknown" 으로 표시한다 (`--format=json` 에서는 지원되지 않아 stderr 로 스킵 안내)
@@ -151,7 +151,7 @@ JSON(`server`·`maintenance`·`disk`)에 적히고, 인터랙티브에서는 2�
 - 작은 DB 에서 `idle` 비율이 높은 것은 정상이다. 파일마다 1MB 섹터 단위로 예약한다.
 - 색은 표준 출력이 터미널일 때만 쓴다. 파이프·파일에서는 색과 제어 코드 없이 같은 점 문자를 쓴다. `--simple` 은 색 대신 지도 각 행 아래에 종류 줄을 붙인다(기본 출력은 줄 자체가 종류라서 붙이지 않는다): `d` 데이터, `i` 인덱스, `c` 카탈로그, `s` 시스템, `o` OOS/OVF, `t` 임시, `_` 예약만 됨, 빈칸 = 예약 안 됨·메타데이터·소유자 미상. 대소문자가 바뀌는 곳이 파일 경계다. 적을 것이 없는 행에는 붙이지 않는다. `-m`·`-B` 의 셀별 배경색은 터미널에서만 보이고 볼륨별 합계는 항상 나온다.
 
-기본 출력은 볼륨 번호와 경로 아랫줄에 그 볼륨의 allocated·reserved·unreserved·total(MB)을 적고, 지도 한 줄이 나타내는 범위(`0..64 MB`)마다 내용이 있는 종류의 줄만 그린다. `--simple` 은 볼륨 번호와 경로를 상자의 위 테두리에, 용량을 아래 테두리에 적는다.
+볼륨마다 상자 하나를 그린다. 위 테두리에 볼륨 번호와 경로, 아래 테두리에 그 볼륨의 allocated·reserved·unreserved·total(MB)을 적는다. 기본 출력은 상자 안을 종류별 한 줄로 나누고, 내용이 있는 종류의 줄만 그린다. 볼륨이 한 줄 폭보다 크면 구간마다 `├┤ 64..128 MB ├` 구분선을 넣고(첫 구간은 0 부터라 적지 않는다), 예약된 것이 없는 구간은 `├┤ 192..512 MB unreserved ├` 한 줄로 줄인다(`-m`·`-B` 에서는 배경색을 보여야 하므로 줄이지 않는다).
 
 지도 아래의 표는 기본 출력과 `--simple` 이 같다. 단위는 MB, 열은 meta(볼륨 헤더·섹터 테이블), cat/sys, data, oos/ovf, index, reserved, size(볼륨 파일 크기) 순이다. temp 와 unknown(소유 파일을 못 찾은 섹터)은 있을 때만 index 뒤에 나오고, 해당 DB 에 없는 종류는 열을 만들지 않는다.
 

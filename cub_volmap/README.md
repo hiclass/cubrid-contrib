@@ -72,7 +72,7 @@ Accepts a database name, `*_vinf` path, or volume file path directly (without `v
 ```sh
 cub_volmap --check <db>                      # batch map + structural findings (exit 2 if any)
 cub_volmap <db> > map.txt                    # save the output: same dots, no colour
-cub_volmap --simple <db>                     # one framed map per volume instead of one line per kind
+cub_volmap --simple <db>                     # one map per volume instead of one line per kind
 cub_volmap -i <db>                           # interactive TUI browser
 cub_volmap -i -m -B bcb.dump <db>           # OS page cache (-m) + buffer pool (-B) overlay
 cub_volmap --format=json <db> > out.json     # schema v1 JSON output
@@ -83,7 +83,7 @@ cub_volmap /path/to/<db>/<db>                # open directly from a volume file
 |---|---|
 | `-i, --interactive` | Full-screen browser (`space`/`enter` drill-down, `f` files, `!` diagnostics, `p` chain, `m` residency, `b` bufmap, `a` auto-refresh, `r` refresh, `l` KO/EN, `h` help, `q` or Ctrl-D twice quit) |
 | `-w, -r, --wide, -f` | Grid columns (`max 240`, `-w` overrides `--wide`), rows (`1..64`), `136` cols, full 1-page-per-cell dump |
-| `--simple` | The batch map draws one line per kind (meta, cat/sys, data, ...) by default; `--simple` draws one framed map per volume instead. The table below the map (reserved / allocated MB by volume and kind, file size) is the same in both layouts |
+| `--simple` | The batch map draws one line per kind (meta, cat/sys, data, ...) by default; `--simple` draws all kinds in one map per volume instead. The table below the map (reserved / allocated MB by volume and kind, file size) is the same in both layouts |
 | `-V, --volume=N[,N...]` | Restrict view, findings, `--warn-idle`, and unsupported version / storage format warnings and exit 3 to selected volume IDs |
 | `-m, -B FILE, --deep, --io-limit=N` | OS `mincore` residency, optional buffer-pool overlay (`cub_top --bcb-dump`, pending in PR #7; standalone without `cub_top`), full-space density/forwarding scan, self read-rate cap in MB/s (default `0` = unlimited) |
 | `--check, --warn-idle=PCT` | Integrity findings report (`exit 2`), permanent-volume idle threshold alert |

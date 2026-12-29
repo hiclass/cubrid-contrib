@@ -198,7 +198,7 @@ namespace cub_volmap
       "      --wide               use 136 columns (140 snapped to 8) - batch only\n"
       "  -r, --rows=N             grid rows per volume (default 20)\n"
       "  -f, --full               one cell per page, unlimited rows\n"
-      "      --simple             one framed map per volume instead of one line per kind - batch only\n"
+      "      --simple             one map per volume instead of one line per kind - batch only\n"
       "  -i, --interactive        full-screen browser: mouse to inspect, </> volume, q quit\n"
       "  -m, --residency          background shade shows OS page-cache residency (mincore)\n"
       "  -B, --bufmap=FILE        overlay cub_server's buffer pool from a cub_top --bcb-dump snapshot\n"

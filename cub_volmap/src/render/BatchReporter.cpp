@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <functional>
 #include <climits>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
@@ -74,6 +75,71 @@ namespace cub_volmap
       char b[PATH_MAX];
       return realpath (p.c_str (), b) != nullptr ? b : p;
     }
+
+  /* The box around one volume: labels at the left of the top and dividers, at the right of the bottom. */
+  class Frame
+  {
+    public:
+      Frame (FILE *fp, int width, bool color)
+	: fp_ (fp), width_ (width), edge_ (color ? "\033[38;5;240m" : ""), bold_ (color ? ansi::kBold : ""),
+	  reset_ (color ? ansi::kReset : "")
+      {
+      }
+      void top (const std::string &label) const
+      {
+	left ("╭", "╮", bold_, label);
+      }
+      void divider (const std::string &label) const
+      {
+	left ("├", "┤", "", label);
+      }
+      void bottom (const std::string &label) const
+      {
+	const std::string l = fit (label);
+	std::fprintf (fp_, "%s╰%s┤%s %s %s├╯%s\n", edge_, rule (l).c_str (), reset_, l.c_str (), edge_, reset_);
+      }
+      /* TEXT takes COLS columns. */
+      void row (const std::string &text, int cols) const
+      {
+	std::fprintf (fp_, "%s│%s %s%*s %s│%s\n", edge_, reset_, text.c_str (), std::max (0, width_ - cols), "", edge_, reset_);
+      }
+
+    private:
+      FILE *fp_;
+      int width_;
+      const char *edge_;
+      const char *bold_;
+      const char *reset_;
+
+      void left (const char *open, const char *close, const char *tone, const std::string &label) const
+      {
+	const std::string l = fit (label);
+	std::fprintf (fp_, "%s%s┤%s %s%s%s %s├%s%s%s\n", edge_, open, reset_, tone, l.c_str (), reset_, edge_, rule (l).c_str (),
+		      close, reset_);
+      }
+      std::string rule (const std::string &label) const
+      {
+	std::string line;
+	for (int i = DisplayWidth::measure (label.c_str ()); i < width_ - 2; i++)
+	  {
+	    line += "─";
+	  }
+	return line;
+      }
+      /* Cut the front of the path, never the volume id. */
+      std::string fit (const std::string &label) const
+      {
+	const int room = width_ - 4;
+	if (static_cast<int> (label.size ()) <= room || DisplayWidth::measure (label.c_str ()) <= room)
+	  {
+	    return label;
+	  }
+	const size_t colon = label.find (": ");
+	const std::string head = colon == std::string::npos ? "" : label.substr (0, colon + 2);
+	const size_t tail = static_cast<size_t> (std::max (1, room - 2 - static_cast<int> (head.size ())));
+	return head + ".." + label.substr (label.size () - std::min (tail, label.size ()));
+      }
+  };
 
     /* "allocated .. reserved .. unreserved .. total .. MB" with the same columns for every volume. */
     class Figures
@@ -452,7 +518,6 @@ namespace cub_volmap
   /* Every volume as a framed map; returns the printed width. */
   int BatchReporter::printMaps (FILE *fp, const std::vector<VolumeStat> &stats, bool sameFmt)
   {
-    const char *const bold = opts_.color ? ansi::kBold : "";
     const char *const dim = opts_.color ? ansi::kDim : "";
     const char *const reset = opts_.color ? ansi::kReset : "";
     bool hasTemp = false;
@@ -464,7 +529,6 @@ namespace cub_volmap
     const long perPages = cellPages (stats, 16, width);
     width = static_cast<int> (std::min<long> (width, std::max (76L, (maxTotalPages (stats) + perPages - 1) / perPages)));
     const Figures figures (stats, width - 4);
-    const char *const edge = opts_.color ? "\033[38;5;240m" : "";
 
     std::fprintf (fp, "%s1 cell = %s in every volume%s\n", dim, cellSize (stats, perPages).c_str (), reset);
     /* The legend line of the interactive screen. */
@@ -479,53 +543,23 @@ namespace cub_volmap
     printShadeLegend (fp);
     std::fprintf (fp, "\n");
 
-    /* A border line with one label: at the left of the top, at the right of the bottom. */
-    const auto border = [&] (bool top, std::string label)
-    {
-      const int room = width - 4;
-      if (static_cast<int> (label.size ()) > room && DisplayWidth::measure (label.c_str ()) > room)
-	{
-	  /* Cut the front of the path, never the volume id. */
-	  const size_t colon = label.find (": ");
-	  const std::string head = colon == std::string::npos ? "" : label.substr (0, colon + 2);
-	  const size_t tail = static_cast<size_t> (std::max (1, room - 2 - static_cast<int> (head.size ())));
-	  label = head + ".." + label.substr (label.size () - std::min (tail, label.size ()));
-	}
-      std::string line;
-      for (int i = DisplayWidth::measure (label.c_str ()); i < room + 2; i++)
-	{
-	  line += "─";
-	}
-      if (top)
-	{
-	  std::fprintf (fp, "%s╭┤%s %s%s%s %s├%s╮%s\n", edge, reset, bold, label.c_str (), reset, edge, line.c_str (), reset);
-	}
-      else
-	{
-	  std::fprintf (fp, "%s╰%s┤%s %s %s├╯%s\n", edge, line.c_str (), reset, label.c_str (), edge, reset);
-	}
-    };
-    const auto inside = [&] (const std::string &text, int cols)
-    {
-      std::fprintf (fp, "%s│%s %s%*s %s│%s\n", edge, reset, text.c_str (), std::max (0, width - cols), "", edge, reset);
-    };
-
+    const Frame frame (fp, width, opts_.color);
     for (const VolumeStat &st : stats)
       {
-	border (true, volumeLabel (st) + ": " + realPath (st.vol->path ()));
+	frame.top (volumeLabel (st) + ": " + realPath (st.vol->path ()));
 	for (const MapRow &row : mapRows (st, perPages, width))
 	  {
-	    inside (row.text, row.cells);
+	    frame.row (row.text, row.cells);
 	    if (!row.kinds.empty ())
 	      {
-		inside (row.kinds, static_cast<int> (row.kinds.size ()));
+		frame.row (row.kinds, static_cast<int> (row.kinds.size ()));
 	      }
 	  }
 	for (const std::string &n : volumeNotes (st, sameFmt))
 	  {
-	    inside (dim + n + reset, static_cast<int> (n.size ()));
+	    frame.row (dim + n + reset, static_cast<int> (n.size ()));
 	  }
-	border (false, figures.text (st));
+	frame.bottom (figures.text (st));
       }
     return width + 4;
   }
@@ -533,7 +567,6 @@ namespace cub_volmap
   /* Every volume with one line per kind, in the column order of the kind table; returns the width of the table. */
   int BatchReporter::printLanes (FILE *fp, const std::vector<VolumeStat> &stats, bool sameFmt)
   {
-    const char *const bold = opts_.color ? ansi::kBold : "";
     const char *const dim = opts_.color ? ansi::kDim : "";
     const char *const reset = opts_.color ? ansi::kReset : "";
     enum { Meta, CatSys, Data, Ovf, Index, Temp, Unknown, Unreserved, LaneCount };
@@ -549,27 +582,52 @@ namespace cub_volmap
       return FileTypeInfo::objectRole (t) == 2 ? static_cast<int> (Ovf) : ki >= 0 && ki < 4 ? byKind[ki] : static_cast<int> (Temp);
     };
 
-    const int gutter = 13;	/* "  unreserved|" */
-    int width = opts_.autoWidth ? std::max (16, (opts_.width - gutter - 1) / 8 * 8) : opts_.width;
+    const int gutter = 12;	/* "unreserved │" */
+    int width = opts_.autoWidth ? std::max (16, (opts_.width - gutter - 4) / 8 * 8) : opts_.width;
     const long perPages = cellPages (stats, kSectNPages, width);
     width = static_cast<int> (std::min<long> (width, std::max (16L, (maxTotalPages (stats) + perPages - 1) / perPages)));
-    const Figures figures (stats, opts_.width - 2);
+    const int inner = std::max (gutter + width, opts_.autoWidth ? std::min (76, opts_.width - 4) : 76);
+    const Frame frame (fp, inner, opts_.color);
+    const Figures figures (stats, inner - 4);
     const HighlightState noHl;
+    const char *const edge = opts_.color ? "\033[38;5;240m" : "";
 
-    std::fprintf (fp, "%s1 cell = %s in every volume%s%s\n", dim, cellSize (stats, perPages).c_str (),
-		  opts_.color ? ", tone change = other file" : "", reset);
-    std::fprintf (fp, "⠿⠾⠶⠴⠤ 100..20%% allocated  ⠂ reserved  - unreserved  # meta  ? unknown\n");
+    std::fprintf (fp, "%s1 cell = %s in every volume%s\n", dim, cellSize (stats, perPages).c_str (), reset);
+    std::fprintf (fp, "%s\n", opts_.color ? MapText::legendLine (false, inner + 4).c_str ()
+		  : "[⠿⠾⠶⠴⠤] 100..20% allocated  [⠂] empty  [#] metadata  [?] unknown");
     printShadeLegend (fp);
+    std::fprintf (fp, "\n");
 
     for (const VolumeStat &st : stats)
       {
 	Volume &vol = *st.vol;
-	std::fprintf (fp, "\n%s%s: %s%s\n  %s\n", bold, volumeLabel (st).c_str (), realPath (vol.path ()).c_str (), reset,
-		      figures.text (st).c_str ());
+	frame.top (volumeLabel (st) + ": " + realPath (vol.path ()));
 	for (const std::string &n : volumeNotes (st, sameFmt))
 	  {
-	    std::fprintf (fp, "%s  %s%s\n", dim, n.c_str (), reset);
+	    frame.row (dim + n + reset, static_cast<int> (n.size ()));
 	  }
+	const auto mbRange = [&vol, total = vol.totalPages ()] (long from, long to)
+	{
+	  const auto one = [&vol] (long page)
+	  {
+	    const double v = static_cast<double> (page) * vol.ioPageSize () / static_cast<double> (kMB);
+	    char buf[32];
+	    std::snprintf (buf, sizeof (buf), v == std::floor (v) ? "%.0f" : "%.2f", v);
+	    return std::string (buf);
+	  };
+	  return one (from) + ".." + one (std::min (to, total)) + " MB";
+	};
+	/* Lines with nothing but unreserved space are told in one divider; their shading would be lost with -m and -B. */
+	const bool fold = !opts_.residency && !bufmap_.hasPath ();
+	long foldFrom = -1;
+	const auto endFold = [&] (long upTo)
+	{
+	  if (foldFrom >= 0)
+	    {
+	      frame.divider (mbRange (foldFrom, upTo) + " unreserved");
+	      foldFrom = -1;
+	    }
+	};
 	const auto &r = vol.read ();
 	const long total = vol.totalPages ();
 	const long cells = (total + perPages - 1) / perPages;
@@ -655,7 +713,7 @@ namespace cub_volmap
 		      }
 		    else if (l == Unreserved)
 		      {
-			g = res[l] > 0 && !taken ? "-" : nullptr;
+			g = res[l] > 0 && !taken ? "⠂" : nullptr;
 		      }
 		    else if (l == Unknown)
 		      {
@@ -676,22 +734,36 @@ namespace cub_volmap
 		    lane[l] += opts_.color ? std::string (bg) + tones[l][laneTone[l]] + g + ansi::kReset : std::string (g);
 		  }
 	      }
-	    const auto toMb = [&vol] (long page)
-	    {
-	      return static_cast<long long> (static_cast<int64_t> (page) * vol.ioPageSize () / static_cast<int64_t> (kMB));
-	    };
-	    std::fprintf (fp, "%s%*s%lld..%lld MB%s\n", dim, gutter, "", toMb (c0 * perPages),
-			  toMb (std::min ((c0 + n) * perPages, total)), reset);
+	    const long from = c0 * perPages;
+	    if (fold && std::none_of (any, any + Unreserved, [] (bool b)
+	  {
+	    return b;
+	  }))
+	      {
+		foldFrom = foldFrom < 0 ? from : foldFrom;
+		continue;
+	      }
+	    endFold (from);
+	    if (c0 > 0)
+	      {
+		frame.divider (mbRange (from, from + n * perPages));
+	      }
 	    for (int l = 0; l < LaneCount; l++)
 	      {
 		if (any[l])
 		  {
-		    std::fprintf (fp, "  %-10s%s|%s%s%s|%s\n", names[l], dim, reset, lane[l].c_str (), dim, reset);
+		    const bool kind = l != Meta && l < Unknown;
+		    char name[16];
+		    std::snprintf (name, sizeof (name), "%-11s", names[l]);
+		    frame.row (std::string (opts_.color && kind ? tones[l][0] : dim) + name + reset + edge + "│" + reset + lane[l],
+			       gutter + n);
 		  }
 	      }
 	  }
+	endFold (total);
+	frame.bottom (figures.text (st));
       }
-    return std::max (gutter + width + 1, std::min (80, opts_.width));
+    return inner + 4;
   }
 
   /* Reserved and allocated space of every volume by kind, under either map. */

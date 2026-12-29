@@ -86,12 +86,12 @@ def table(b):
     return [l.split() for l in t[re.search(r"^ +MB  ", t, re.M).start():].split("\n") if l.strip(" \u2500")]     # rows without the rules
 def lanes(b):
     t = re.sub(r"\x1b\[[0-9;]*m", "", b.decode("utf-8"))
-    return [l for l in t.split("\n") if re.match(r"  [a-z/]+ *\|.*\|$", l)]
+    return [l for l in t.split("\n") if re.match(r"\u2502 [a-z/]+ *\u2502.*\u2502$|\u251c", l)]
 plain, simple = to_file(["-w", "80"]), to_file(["--simple", "-w", "80"])
 term = on_pty(["-w", "80"])
 head = [w for w in table(plain)[0][1:]]
 order = ["meta", "cat/sys", "data", "oos/ovf", "index", "temp", "unknown", "reserved", "size"]
-for what, ok in ((f"the {len(lanes(term))} kind lines in a file equal the terminal ones", len(lanes(term)) > 0 and lanes(plain) == lanes(term)),
+for what, ok in ((f"the {len(lanes(term))} kind lines and dividers in a file equal the terminal ones", len(lanes(term)) > 0 and lanes(plain) == lanes(term)),
                  ("--simple: the same table as the default output", table(simple) == table(plain)),
                  ("table columns in order: " + " ".join(head), head == [w for w in order if w in head]
                   and head[0] == "meta" and head[-2:] == ["reserved", "size"])):
