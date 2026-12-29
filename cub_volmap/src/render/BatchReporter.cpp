@@ -18,6 +18,8 @@
 #include "core/FormatUtil.hpp"
 #include "render/CellModel.hpp"
 
+#include <algorithm>
+#include <functional>
 #include <climits>
 #include <cstdlib>
 #include <cstring>
@@ -25,6 +27,98 @@
 
 namespace cub_volmap
 {
+  namespace
+  {
+    constexpr double kMB = 1024.0 * 1024.0;
+
+    /* All sizes are in MB; zero is a dash so that the values stand out. */
+    std::string mb (int64_t bytes)
+    {
+      if (bytes <= 0)
+	{
+	  return "-";
+	}
+      const double v = static_cast<double> (bytes) / kMB;
+      if (v < 0.05)
+	{
+	  return "<0.1";
+	}
+      char b[32];
+      std::snprintf (b, sizeof (b), "%.1f", v);
+      return b;
+    }
+
+    std::string pct (int64_t part, int64_t whole)
+    {
+      if (part <= 0 || whole <= 0)
+	{
+	  return "-";
+	}
+      char b[32];
+      std::snprintf (b, sizeof (b), "%.1f", 100.0 * static_cast<double> (part) / static_cast<double> (whole));
+      return b;
+    }
+
+    long maxTotalPages (const std::vector<VolumeStat> &stats)
+    {
+      long n = 1;
+      for (const VolumeStat &st : stats)
+	{
+	  n = std::max<long> (n, st.vol->totalPages ());
+	}
+      return n;
+    }
+
+    std::string realPath (const std::string &p)
+    {
+      char b[PATH_MAX];
+      return realpath (p.c_str (), b) != nullptr ? b : p;
+    }
+
+    /* "allocated .. reserved .. unreserved .. total .. MB" with the same columns for every volume. */
+    class Figures
+    {
+      public:
+	Figures (const std::vector<VolumeStat> &stats, int room) : room_ (room)
+	{
+	  int64_t all = 0;
+	  for (const VolumeStat &st : stats)
+	    {
+	      all += st.sizeBytes ();
+	    }
+	  numW_ = mb (all).size ();
+	}
+
+	/* Reserved is what the sector table says, so it includes the volume header's sectors. */
+	std::string text (const VolumeStat &st) const
+	{
+	  const int64_t unreserved = st.unreserved * st.sectorBytes ();
+	  const std::string v[4] = {mb (st.allocBytes ()), st.trusted ? mb (st.sizeBytes () - unreserved) : "?",
+				    st.trusted ? mb (unreserved) : "?", mb (st.sizeBytes ())};
+	  static const char *const names[4] = {"allocated", "reserved", "unreserved", "total"};
+	  std::string padded, plain;
+	  for (int i = 0; i < 4; i++)
+	    {
+	      const std::string head = std::string (i > 0 ? "  " : "") + names[i] + " ";
+	      padded += head + std::string (numW_ - std::min (numW_, v[i].size ()), ' ') + v[i];
+	      plain += head + v[i];
+	    }
+	  return (static_cast<int> (padded.size ()) + 3 <= room_ ? padded : plain) + " MB";
+	}
+
+      private:
+	size_t numW_ = 0;
+	int room_;
+    };
+
+    std::string volumeLabel (const VolumeStat &st)
+    {
+      return std::string (st.vol->isTempPurpose () ? "temp " : "perm ") + std::to_string (static_cast<int> (st.vol->volId ()));
+    }
+
+
+  } // namespace
+
   BatchReporter::BatchReporter (const Options &opts, VolumeRepository &vols, FileRegistry &files,
 				const FileDiscovery &discovery, const BufferPoolSnapshot &bufmap,
 				const ProcessMonitor &proc, DiskIoMonitor &io, RecordInspector &inspector)
@@ -184,100 +278,716 @@ namespace cub_volmap
     std::fprintf (fp, "\n");
   }
 
-  DiagnosticReport BatchReporter::emit (FILE *fp)
+  std::vector<std::string> BatchReporter::volumeNotes (const VolumeStat &st, bool sameFmt) const
   {
-    int64_t totalBytes = 0, totalReservedPages = 0, totalAllocPages = 0;
-    int untrustedStabVols = 0;
-    for (int vi = 0; vi < vols_.count (); vi++)
+    std::vector<std::string> out;
+    const Volume &v = *st.vol;
+    const int64_t psz = v.ioPageSize ();
+    if (!st.trusted)
       {
-	const Volume &v = vols_.at (vi);
-	totalBytes += static_cast<int64_t> (v.nSectTotal ()) * kSectNPages * v.ioPageSize ();
-	if (v.stabOutOfRange ())
+	out.push_back ("sector table not trusted: only the used size is known, left out of the total");
+      }
+    if (st.trusted && st.unknown > 0)
+      {
+	out.push_back ("unknown owner " + mb (st.unknown * st.sectorBytes ()) + "MB");
+      }
+    if (st.unverified > 0)
+      {
+	out.push_back ("owner not verified " + mb (st.unverified * st.sectorBytes ()) + "MB");
+      }
+    if (!sameFmt)
+      {
+	out.push_back ("storage format " + std::to_string (static_cast<int> (v.storageFormat ())));
+      }
+    if (opts_.residency)
+      {
+	const int64_t all = static_cast<int64_t> (v.totalPages ()) * (v.ioPageSize () / 4096);
+	out.push_back (v.residency ().available ()
+			 ? "in the OS page cache " + pct (v.residency ().resTotal, all) + "%"
+			 : "in the OS page cache: unknown (needs file owner or write permission)");
+      }
+    if (bufmap_.isEnabled () && bufmap_.isLoaded () && v.bufmap ().available () && v.bufmap ().total > 0)
+      {
+	const auto &bm = v.bufmap ();
+	std::string s = "in the buffer pool " + mb (bm.total * psz) + "MB";
+	s += bm.dirty > 0 ? ", unflushed " + mb (bm.dirty * psz) : "";
+	s += bm.flushing > 0 ? ", flushing " + mb (bm.flushing * psz) : "";
+	s += bm.freed > 0 ? ", freed on disk " + mb (bm.freed * psz) : "";
+	out.push_back (s);
+      }
+    if (opts_.deep)
+      {
+	const auto &ds = v.deep ();
+	if (ds.dataPages > 0)
 	  {
-	    untrustedStabVols++;
+	    const int64_t data = ds.dataPages * v.userSize ();
+	    std::string s = "records " + std::to_string (ds.recs) + " in " + mb (data) + "MB";
+	    s += ds.freeBytes > 0 ? ", free inside pages " + mb (ds.freeBytes) + " (" + pct (ds.freeBytes, data) + "%)" : "";
+	    s += ds.fwdSlots > 0 ? ", forwarded " + pct (ds.fwdSlots, ds.slots) + "%" : "";
+	    out.push_back (s);
+	  }
+	if (ds.tdeSkipped > 0)
+	  {
+	    out.push_back ("TDE pages not read " + mb (ds.tdeSkipped * psz) + "MB");
+	  }
+	if (ds.idMismatch > 0)
+	  {
+	    out.push_back ("skipped, page id mismatch " + mb (ds.idMismatch * psz) + "MB");
+	  }
+	if (ds.readFailSects > 0)
+	  {
+	    out.push_back ("skipped, read failed " + mb (ds.readFailSects * st.sectorBytes ()) + "MB");
+	  }
+	if (ds.cacheReturned > 0 || ds.cacheKept > 0)
+	  {
+	    std::string s = "OS page cache:";
+	    s += ds.cacheReturned > 0 ? " returned " + mb (ds.cacheReturned) + "MB" : "";
+	    s += ds.cacheKept > 0 ? " kept " + mb (ds.cacheKept) + "MB that was there before" : "";
+	    out.push_back (s);
 	  }
       }
-    if (untrustedStabVols == 0)
+    return out;
+  }
+
+  std::vector<KindStat> BatchReporter::kindStats (const std::vector<VolumeStat> &stats) const
+  {
+    std::vector<KindStat> k = {
+      {"data", 'd', "\033[34m", "\033[36m"}, {"index", 'i', "\033[32m", "\033[35m"},
+      {"catalog", 'c', "\033[31m", "\033[91m"}, {"system", 's', "\033[31m", "\033[91m"},
+      {"oos/ovf", 'o', "\033[38;5;215m", "\033[38;5;172m"}, {"temp", 't', "", ""}};
+    std::vector<char> seen (static_cast<size_t> (files_.count ()), 0);
+    for (const VolumeStat &st : stats)
       {
-	for (int i = 0; i < files_.count (); i++)
+	const auto &r = st.vol->read ();
+	for (DKNSECTS s = 0; s < st.vol->nSectTotal (); s++)
 	  {
-	    totalReservedPages += static_cast<int64_t> (files_[i].nSectorTotal) * kSectNPages;
-	    totalAllocPages += files_[i].allocPages;
+	    const size_t sid = static_cast<size_t> (s);
+	    const int o = r.owner[sid];
+	    if (o < 0 || o >= files_.count () || (st.trusted && !r.stab[sid]))
+	      {
+		continue;
+	      }
+	    const FILE_TYPE ftype = files_[o].ftype;
+	    const int ki = FileTypeInfo::kindIndex (ftype);
+	    KindStat &e = k[static_cast<size_t> (FileTypeInfo::objectRole (ftype) == 2 ? 4 : (ki >= 0 && ki < 4) ? ki : 5)];
+	    e.reserved += st.sectorBytes ();
+	    e.used += static_cast<int64_t> (r.alloc[sid]) * st.vol->ioPageSize ();
+	    e.files += seen[static_cast<size_t> (o)] == 0 ? 1 : 0;
+	    seen[static_cast<size_t> (o)] = 1;
 	  }
+      }
+    k.erase (std::remove_if (k.begin (), k.end (), [] (const KindStat &e) { return e.files == 0; }), k.end ());
+    return k;
+  }
+
+  /* One volume as rows of cells; "kinds" is the letter line for output without colour. */
+  std::vector<BatchReporter::MapRow> BatchReporter::mapRows (const VolumeStat &st, long perPages, int width)
+  {
+    Volume &vol = *st.vol;
+    const long totalPages = vol.totalPages ();
+    const long cells = (totalPages + perPages - 1) / perPages;
+    const HighlightState emptyHl;
+    int prevMaj = -1, tone = 0;
+    std::vector<MapRow> rows;
+    vol.updateHwm ();
+    for (long c = 0; c < cells; c++)
+      {
+	if (c % width == 0)
+	  {
+	    rows.emplace_back ();
+	  }
+	MapRow &row = rows.back ();
+	const MapCell cell = CellRenderer::classify (vol, files_, opts_.residency, bufmap_, false, emptyHl,
+						     c * perPages, perPages, totalPages, prevMaj, tone, true);
+	row.cells++;
+	if (opts_.color)
+	  {
+	    char cbuf[kCellStrMax];
+	    CellRenderer::paint (cell, files_, emptyHl, kPaintBgReset, cbuf, sizeof (cbuf));
+	    row.text += cbuf;
+	  }
+	else
+	  {
+	    row.text += CellRenderer::glyph (cell);
+	    row.kinds += CellRenderer::kindLetter (cell, files_);
+	  }
+      }
+    for (MapRow &row : rows)
+      {
+	row.text += opts_.color ? ansi::kReset : "";
+	row.kinds.erase (row.kinds.find_last_not_of (' ') + 1);
+      }
+    return rows;
+  }
+
+  /* Smallest cell, doubling from "from" pages, that keeps the largest volume within -r rows. */
+  long BatchReporter::cellPages (const std::vector<VolumeStat> &stats, long from, int width) const
+  {
+    long per = opts_.full ? 1 : from;
+    while (!opts_.full && (maxTotalPages (stats) + per - 1) / per > static_cast<long> (width) * opts_.rows)
+      {
+	per *= 2;
+      }
+    return per;
+  }
+
+  std::string BatchReporter::cellSize (const std::vector<VolumeStat> &stats, long perPages) const
+  {
+    return opts_.full || stats.empty () ? "1 page"
+	   : FormatUtil::humanBytes (static_cast<int64_t> (perPages) * stats[0].vol->ioPageSize ());
+  }
+
+  void BatchReporter::printShadeLegend (FILE *fp) const
+  {
+    if (opts_.color && bufmap_.isEnabled () && bufmap_.isLoaded ())
+      {
+	std::fprintf (fp, "  [\033[48;5;23m  \033[49m] in the buffer pool  [\033[48;5;53m  \033[49m] not yet flushed\n");
+      }
+    if (opts_.color && opts_.residency)
+      {
+	std::fprintf (fp, "  [\033[48;5;240m  \033[49m] in the OS page cache  [\033[48;5;237m  \033[49m] partly\n");
+      }
+  }
+
+  /* Every volume as a framed map; returns the printed width. */
+  int BatchReporter::printMaps (FILE *fp, const std::vector<VolumeStat> &stats, bool sameFmt)
+  {
+    const char *const bold = opts_.color ? ansi::kBold : "";
+    const char *const dim = opts_.color ? ansi::kDim : "";
+    const char *const reset = opts_.color ? ansi::kReset : "";
+    bool hasTemp = false;
+    for (const KindStat &k : kindStats (stats))
+      {
+	hasTemp = hasTemp || k.letter == 't';
+      }
+    int width = opts_.autoWidth ? std::max (24, opts_.width - 4) : opts_.width;
+    const long perPages = cellPages (stats, 16, width);
+    width = static_cast<int> (std::min<long> (width, std::max (76L, (maxTotalPages (stats) + perPages - 1) / perPages)));
+    const Figures figures (stats, width - 4);
+    const char *const edge = opts_.color ? "\033[38;5;240m" : "";
+
+    std::fprintf (fp, "%s1 cell = %s in every volume%s\n", dim, cellSize (stats, perPages).c_str (), reset);
+    /* The legend line of the interactive screen. */
+    if (opts_.color)
+      {
+	std::fprintf (fp, "%s\n", MapText::legendLine (false, width + 4).c_str ());
       }
     else
       {
-	for (int i = 0; i < files_.count (); i++)
+	std::fprintf (fp, "%s", MapText::legendBlock (hasTemp).c_str ());
+      }
+    printShadeLegend (fp);
+    std::fprintf (fp, "\n");
+
+    /* A border line with one label: at the left of the top, at the right of the bottom. */
+    const auto border = [&] (bool top, std::string label)
+    {
+      const int room = width - 4;
+      if (static_cast<int> (label.size ()) > room && DisplayWidth::measure (label.c_str ()) > room)
+	{
+	  /* Cut the front of the path, never the volume id. */
+	  const size_t colon = label.find (": ");
+	  const std::string head = colon == std::string::npos ? "" : label.substr (0, colon + 2);
+	  const size_t tail = static_cast<size_t> (std::max (1, room - 2 - static_cast<int> (head.size ())));
+	  label = head + ".." + label.substr (label.size () - std::min (tail, label.size ()));
+	}
+      std::string line;
+      for (int i = DisplayWidth::measure (label.c_str ()); i < room + 2; i++)
+	{
+	  line += "─";
+	}
+      if (top)
+	{
+	  std::fprintf (fp, "%s╭┤%s %s%s%s %s├%s╮%s\n", edge, reset, bold, label.c_str (), reset, edge, line.c_str (), reset);
+	}
+      else
+	{
+	  std::fprintf (fp, "%s╰%s┤%s %s %s├╯%s\n", edge, line.c_str (), reset, label.c_str (), edge, reset);
+	}
+    };
+    const auto inside = [&] (const std::string &text, int cols)
+    {
+      std::fprintf (fp, "%s│%s %s%*s %s│%s\n", edge, reset, text.c_str (), std::max (0, width - cols), "", edge, reset);
+    };
+
+    for (const VolumeStat &st : stats)
+      {
+	border (true, volumeLabel (st) + ": " + realPath (st.vol->path ()));
+	for (const MapRow &row : mapRows (st, perPages, width))
 	  {
-	    for (const auto &sr : files_[i].sects)
+	    inside (row.text, row.cells);
+	    if (!row.kinds.empty ())
 	      {
-		const Volume *sv = vols_.findByVolId (sr.volid);
-		if (sv != nullptr && !sv->stabOutOfRange ())
+		inside (row.kinds, static_cast<int> (row.kinds.size ()));
+	      }
+	  }
+	for (const std::string &n : volumeNotes (st, sameFmt))
+	  {
+	    inside (dim + n + reset, static_cast<int> (n.size ()));
+	  }
+	border (false, figures.text (st));
+      }
+    return width + 4;
+  }
+
+  /* Every volume with one line per kind, in the column order of the kind table; returns the width of the table. */
+  int BatchReporter::printLanes (FILE *fp, const std::vector<VolumeStat> &stats, bool sameFmt)
+  {
+    const char *const bold = opts_.color ? ansi::kBold : "";
+    const char *const dim = opts_.color ? ansi::kDim : "";
+    const char *const reset = opts_.color ? ansi::kReset : "";
+    enum { Meta, CatSys, Data, Ovf, Index, Temp, Unknown, Unreserved, LaneCount };
+    static const char *const names[LaneCount] = {"meta", "cat/sys", "data", "oos/ovf", "index", "temp", "unknown", "unreserved"};
+    static const char *const tones[LaneCount][2] = {{"\033[38;5;238m", "\033[38;5;238m"}, {"\033[31m", "\033[91m"},
+      {"\033[34m", "\033[36m"}, {"\033[38;5;215m", "\033[38;5;172m"}, {"\033[32m", "\033[35m"},
+      {"\033[33m", "\033[93m"}, {"\033[1m", "\033[1m"}, {"\033[38;5;242m", "\033[38;5;242m"}};
+    const auto laneOf = [this] (int file)
+    {
+      const FILE_TYPE t = files_[file].ftype;
+      static const int byKind[4] = {Data, Index, CatSys, CatSys};
+      const int ki = FileTypeInfo::kindIndex (t);
+      return FileTypeInfo::objectRole (t) == 2 ? static_cast<int> (Ovf) : ki >= 0 && ki < 4 ? byKind[ki] : static_cast<int> (Temp);
+    };
+
+    const int gutter = 13;	/* "  unreserved|" */
+    int width = opts_.autoWidth ? std::max (16, (opts_.width - gutter - 1) / 8 * 8) : opts_.width;
+    const long perPages = cellPages (stats, kSectNPages, width);
+    width = static_cast<int> (std::min<long> (width, std::max (16L, (maxTotalPages (stats) + perPages - 1) / perPages)));
+    const Figures figures (stats, opts_.width - 2);
+    const HighlightState noHl;
+
+    std::fprintf (fp, "%s1 cell = %s in every volume%s%s\n", dim, cellSize (stats, perPages).c_str (),
+		  opts_.color ? ", tone change = other file" : "", reset);
+    std::fprintf (fp, "⠿⠾⠶⠴⠤ 100..20%% allocated  ⠂ reserved  - unreserved  # meta  ? unknown\n");
+    printShadeLegend (fp);
+
+    for (const VolumeStat &st : stats)
+      {
+	Volume &vol = *st.vol;
+	std::fprintf (fp, "\n%s%s: %s%s\n  %s\n", bold, volumeLabel (st).c_str (), realPath (vol.path ()).c_str (), reset,
+		      figures.text (st).c_str ());
+	for (const std::string &n : volumeNotes (st, sameFmt))
+	  {
+	    std::fprintf (fp, "%s  %s%s\n", dim, n.c_str (), reset);
+	  }
+	const auto &r = vol.read ();
+	const long total = vol.totalPages ();
+	const long cells = (total + perPages - 1) / perPages;
+	int prevMaj = -1, tone = 0;
+	int laneFile[LaneCount], laneTone[LaneCount] = {0};
+	std::fill (laneFile, laneFile + LaneCount, -1);
+	vol.updateHwm ();
+	for (long c0 = 0; c0 < cells; c0 += width)
+	  {
+	    const int n = static_cast<int> (std::min<long> (width, cells - c0));
+	    std::string lane[LaneCount];
+	    bool any[LaneCount] = {false};
+	    for (int i = 0; i < n; i++)
+	      {
+		const long p0 = (c0 + i) * perPages;
+		const long p1 = std::min (p0 + perPages, total);
+		const MapCell cell = CellRenderer::classify (vol, files_, opts_.residency, bufmap_, false, noHl, p0, perPages, total,
+							     prevMaj, tone, true);
+		/* Pages of the cell by lane, and the first file seen in each. */
+		long res[LaneCount] = {0}, use[LaneCount] = {0};
+		int file[LaneCount];
+		std::fill (file, file + LaneCount, -1);
+		bool meta = false;
+		if (perPages < kSectNPages)
 		  {
-		    totalReservedPages += kSectNPages;
-		    totalAllocPages += __builtin_popcountll (sr.bitmap);
+		    if (cell.maj >= 0 && cell.maj < files_.count ())
+		      {
+			const int l = laneOf (cell.maj);
+			res[l] = cell.npagesCell;
+			use[l] = cell.nalloc;
+			file[l] = cell.maj;
+		      }
+		    else if (cell.state == '_')
+		      {
+			res[Meta] = cell.npagesCell;	/* rest of the volume header's sector */
+		      }
+		    meta = cell.state == '#';
+		    res[Unknown] = cell.state == '?' ? 1 : 0;
+		    res[Unreserved] = cell.state == '.' ? 1 : 0;
+		  }
+		else
+		  {
+		    /* Every kind in the cell gets its mark, not only the largest. */
+		    for (long s = p0 / kSectNPages; s * kSectNPages < p1; s++)
+		      {
+			const size_t sid = static_cast<size_t> (s);
+			const int o = r.owner[sid];
+			if (st.trusted && !r.stab[sid])
+			  {
+			    res[Unreserved]++;
+			  }
+			else if (o >= 0 && o < files_.count ())
+			  {
+			    const int l = laneOf (o);
+			    res[l] += kSectNPages;
+			    use[l] += r.alloc[sid];
+			    file[l] = file[l] < 0 ? o : file[l];
+			  }
+			else if (vol.isSystemSector (static_cast<DKNSECTS> (s)))
+			  {
+			    meta = true;
+			  }
+			else
+			  {
+			    res[Unknown]++;
+			  }
+		      }
+		  }
+		const char *const bg = cell.bufBg == 2 ? "\033[48;5;53m" : cell.bufBg == 1 ? "\033[48;5;23m"
+				       : cell.resBg == 1 ? "\033[48;5;240m" : cell.resBg == 0 ? "\033[48;5;237m" : "";
+		bool taken = false;
+		for (int l = 0; l < LaneCount; l++)
+		  {
+		    if (file[l] >= 0 && file[l] != laneFile[l])
+		      {
+			laneTone[l] = laneFile[l] < 0 ? 0 : 1 - laneTone[l];
+			laneFile[l] = file[l];
+		      }
+		    const char *g = nullptr;
+		    if (l == Meta && meta)
+		      {
+			g = "#";
+		      }
+		    else if (l == Unreserved)
+		      {
+			g = res[l] > 0 && !taken ? "-" : nullptr;
+		      }
+		    else if (l == Unknown)
+		      {
+			g = res[l] > 0 ? "?" : nullptr;
+		      }
+		    else if (res[l] > 0)
+		      {
+			const double f = static_cast<double> (use[l]) / static_cast<double> (res[l]);
+			g = use[l] == 0 ? "⠂" : FileTypeInfo::brailleRamp (f >= 0.9 ? 0 : f >= 0.7 ? 1 : f >= 0.5 ? 2 : f >= 0.3 ? 3 : 4);
+		      }
+		    if (g == nullptr)
+		      {
+			lane[l] += ' ';
+			continue;
+		      }
+		    taken = true;
+		    any[l] = true;
+		    lane[l] += opts_.color ? std::string (bg) + tones[l][laneTone[l]] + g + ansi::kReset : std::string (g);
+		  }
+	      }
+	    const auto toMb = [&vol] (long page)
+	    {
+	      return static_cast<long long> (static_cast<int64_t> (page) * vol.ioPageSize () / static_cast<int64_t> (kMB));
+	    };
+	    std::fprintf (fp, "%s%*s%lld..%lld MB%s\n", dim, gutter, "", toMb (c0 * perPages),
+			  toMb (std::min ((c0 + n) * perPages, total)), reset);
+	    for (int l = 0; l < LaneCount; l++)
+	      {
+		if (any[l])
+		  {
+		    std::fprintf (fp, "  %-10s%s|%s%s%s|%s\n", names[l], dim, reset, lane[l].c_str (), dim, reset);
 		  }
 	      }
 	  }
       }
+    return std::max (gutter + width + 1, std::min (80, opts_.width));
+  }
+
+  /* Reserved and allocated space of every volume by kind, under either map. */
+  void BatchReporter::printKindTable (FILE *fp, const std::vector<VolumeStat> &stats, int tableWidth) const
+  {
+    const char *const bold = opts_.color ? ansi::kBold : "";
+    const char *const reset = opts_.color ? ansi::kReset : "";
+    const char *const edge = opts_.color ? "\033[38;5;240m" : "";
+    int64_t allSize = 0;
+    for (const VolumeStat &st : stats)
+      {
+	allSize += st.sizeBytes ();
+      }
+    /* Reserved space of every volume by kind; the last rows are per kind over all volumes. */
+    struct Column
+    {
+      std::string head;
+      std::string tones;
+      std::string letters;		/* KindStat letters summed here; '#' volume header and sector table, '?' no owner */
+      std::vector<int64_t> reserved;
+      std::vector<int64_t> allocated;
+      int64_t sum = 0;
+      int64_t used = 0;
+      int files = 0;
+    };
+    std::vector<Column> cols;
+    static const char *const defs[][2] = {{"meta", "#"}, {"cat/sys", "cs"}, {"data", "d"}, {"oos/ovf", "o"},
+      {"index", "i"}, {"temp", "t"}, {"unknown", "?"}};
+    for (const auto &d : defs)
+      {
+	Column c;
+	c.head = d[0];
+	c.letters = d[1];
+	cols.push_back (c);
+      }
+    const auto add = [&] (char letter, int64_t bytes, int64_t allocBytes)
+    {
+      for (Column &c : cols)
+	{
+	  if (c.letters.find (letter) != std::string::npos)
+	    {
+	      c.reserved.back () += bytes;
+	      c.allocated.back () += allocBytes;
+	      c.used += allocBytes;
+	      c.sum += bytes;
+	    }
+	}
+    };
+    std::vector<int64_t> rowSum;
+    int64_t reserved = 0;
+    for (const VolumeStat &st : stats)
+      {
+	for (Column &c : cols)
+	  {
+	    c.reserved.push_back (0);
+	    c.allocated.push_back (0);
+	  }
+	for (const KindStat &k : kindStats ({st}))
+	  {
+	    add (k.letter, k.reserved, k.used);
+	  }
+	add ('#', st.trusted ? st.meta * st.sectorBytes () : 0, 0);
+	add ('?', st.trusted ? st.unknown * st.sectorBytes () : 0, 0);
+	int64_t sum = 0;
+	for (const Column &c : cols)
+	  {
+	    sum += c.reserved.back ();
+	  }
+	rowSum.push_back (sum);
+	reserved += sum;
+      }
+    /* A file can span volumes, so files are counted once over all of them. */
+    for (const KindStat &k : kindStats (stats))
+      {
+	for (Column &c : cols)
+	  {
+	    if (c.letters.find (k.letter) != std::string::npos)
+	      {
+		c.files += k.files;
+		c.tones = std::string (k.tone1) + "⠿" + k.tone2 + "⠿" + ansi::kReset;
+	      }
+	  }
+      }
+    cols.erase (std::remove_if (cols.begin (), cols.end (), [] (const Column &c) { return c.sum == 0; }), cols.end ());
+
+    const auto valueShare = [] (int64_t part, int64_t whole)
+    {
+      if (part <= 0 || whole <= 0)
+	{
+	  return mb (part);
+	}
+      const double p = 100.0 * static_cast<double> (part) / static_cast<double> (whole);
+      char b[16];
+      std::snprintf (b, sizeof (b), "%.0f", p);
+      return mb (part) + " (" + (p < 0.5 ? "<1" : b) + "%)";
+    };
+    /* rows[0] and rows[1] are the heading; every row has a label, one cell per column, reserved and size. */
+    std::vector<std::vector<std::string>> rows = {{"MB"}, {"files"}};
+    for (const Column &c : cols)
+      {
+	rows[0].push_back (c.head);
+	rows[1].push_back (c.files > 0 ? std::to_string (c.files) : "");
+      }
+    rows[0].insert (rows[0].end (), {"reserved", "size"});
+    rows[1].insert (rows[1].end (), {"", ""});
+    /* Reserved: a kind's share of the row, the sum's share of the file size; below it how much of that is allocated. */
+    const auto addPair = [&] (const std::string &label, const std::string &sum, int64_t size,
+			      const std::function<int64_t (const Column &)> &res, const std::function<int64_t (const Column &)> &used)
+    {
+      std::vector<std::string> top = {label}, below = {" allocated"};
+      int64_t all = 0, allUsed = 0;
+      for (const Column &c : cols)
+	{
+	  all += res (c);
+	  allUsed += used (c);
+	}
+      for (const Column &c : cols)
+	{
+	  top.push_back (c.letters == "#" ? mb (res (c)) : valueShare (res (c), all));
+	  below.push_back (used (c) > 0 ? valueShare (used (c), res (c)) : "");
+	}
+      top.insert (top.end (), {sum, mb (size)});
+      below.insert (below.end (), {valueShare (allUsed, all), ""});
+      rows.push_back (top);
+      if (allUsed > 0)
+	{
+	  rows.push_back (below);
+	}
+    };
+    for (size_t v = 0; v < stats.size (); v++)
+      {
+	addPair (volumeLabel (stats[v]), stats[v].trusted ? valueShare (rowSum[v], stats[v].sizeBytes ()) : "?",
+		 stats[v].sizeBytes (), [v] (const Column &c) { return c.reserved[v]; },
+		 [v] (const Column &c) { return c.allocated[v]; });
+      }
+    const size_t totalRow = rows.size ();
+    addPair ("total", valueShare (reserved, allSize), allSize, [] (const Column &c) { return c.sum; },
+	     [] (const Column &c) { return c.used; });
+
+    /* Line up the figures and the shares separately, so "(8%)" and "(100%)" do not shift the figure. */
+    for (size_t i = 1; i < rows[0].size (); i++)
+      {
+	size_t shareW = 0;
+	for (size_t n = 2; n < rows.size (); n++)
+	  {
+	    const size_t at = rows[n][i].find (" (");
+	    shareW = std::max (shareW, at == std::string::npos ? 0 : rows[n][i].size () - at);
+	  }
+	for (size_t n = 2; n < rows.size (); n++)
+	  {
+	    std::string &cell = rows[n][i];
+	    const size_t at = std::min (cell.find (" ("), cell.size ());
+	    cell.insert (at, shareW - (cell.size () - at), ' ');
+	  }
+      }
+
+    /* Content width and the gap before each column; one blank at both ends of the table. */
+    std::vector<size_t> w (rows[0].size (), 0), gap (rows[0].size (), 2);
+    gap[0] = 1;
+    size_t need = 1;
+    for (size_t i = 0; i < w.size (); i++)
+      {
+	for (const auto &r : rows)
+	  {
+	    w[i] = std::max (w[i], r[i].size ());
+	  }
+	need += w[i] + gap[i];
+      }
+    const size_t tableW = static_cast<size_t> (tableWidth);
+    /* When it is tight, the gaps give way first where that costs no colour sample. */
+    const size_t last = w.size () - 1;
+    const auto tighten = [&] (size_t i)
+    {
+      if (need > tableW && gap[i] > 1)
+	{
+	  gap[i]--;
+	  need--;
+	}
+    };
+    tighten (last - 1);
+    tighten (last);
+    for (size_t i = 1; i + 1 < last; i++)
+      {
+	if (cols[i - 1].tones.empty () || w[i] + 1 >= cols[i - 1].head.size () + 4)
+	  {
+	    tighten (i);
+	  }
+      }
+    /* The columns stay together at the right; only a little more air when there is room. */
+    for (int round = 0; round < 2 && need + w.size () - 1 <= tableW; round++)
+      {
+	for (size_t i = 1; i < w.size (); i++)
+	  {
+	    gap[i]++;
+	    need++;
+	  }
+      }
+    gap[0] += tableW > need ? tableW - need : 0;
+    std::string rule;
+    for (size_t i = 0; i < tableW; i++)
+      {
+	rule += "─";
+      }
+    /* Colour samples stand before the headings when every kind column has room for one. */
+    bool samples = opts_.color;
+    for (size_t i = 0; i < cols.size (); i++)
+      {
+	samples = samples && (cols[i].tones.empty () || w[i + 1] + gap[i + 1] >= cols[i].head.size () + 4);
+      }
+    std::fprintf (fp, "\n");
+    for (size_t n = 0; n < rows.size (); n++)
+      {
+	const bool isTotal = n == totalRow;
+	if (n == 2 || isTotal)
+	  {
+	    std::fprintf (fp, "%s%s%s\n", edge, rule.c_str (), reset);
+	  }
+	std::fprintf (fp, "%s%*s%-*s", n == 0 || isTotal ? bold : "", static_cast<int> (gap[0]), "", static_cast<int> (w[0]), rows[n][0].c_str ());
+	for (size_t i = 1; i < w.size (); i++)
+	  {
+	    const std::string &cell = rows[n][i];
+	    const bool sample = n == 0 && samples && i <= cols.size () && !cols[i - 1].tones.empty ();
+	    std::fprintf (fp, "%*s", static_cast<int> (gap[i] + w[i] - cell.size () - (sample ? 3 : 0)), "");
+	    std::fprintf (fp, "%s%s%s%s", sample ? cols[i - 1].tones.c_str () : "", sample ? " " : "", sample ? bold : "",
+			  cell.c_str ());
+	  }
+	std::fprintf (fp, "%s\n", reset);
+      }
+    std::fprintf (fp, "\n");
+  }
+
+  DiagnosticReport BatchReporter::emit (FILE *fp)
+  {
+    const char *const bold = opts_.color ? ansi::kBold : "";
+    const char *const reset = opts_.color ? ansi::kReset : "";
 
     const time_t now = std::time (nullptr);
     struct tm tmv;
-    char ts[32] = "";
+    char ts[40] = "";
     if (localtime_r (&now, &tmv) != nullptr)
       {
 	std::strftime (ts, sizeof (ts), "%Y-%m-%d %H:%M:%S %z", &tmv);
       }
 
-    /* One format for all volumes goes in the summary; otherwise each volume shows its own. */
-    bool sameFmt = !vols_.hasUnsupportedStorageFormatSelected (opts_.volFilter);
-    for (int vi = 1; vi < vols_.count (); vi++)
+    std::vector<VolumeStat> stats;
+    for (int vi = 0; vi < vols_.count (); vi++)
       {
-	sameFmt = sameFmt && vols_.at (vi).storageFormat () == vols_.at (0).storageFormat ();
+	Volume &vol = vols_.at (vi);
+	if (!opts_.volFilter.isSelected (vol.volId ()))
+	  {
+	    continue;
+	  }
+	VolumeStat st;
+	st.vol = &vol;
+	st.trusted = !vol.stabOutOfRange ();
+	const auto &r = vol.read ();
+	for (DKNSECTS s = 0; s < vol.nSectTotal (); s++)
+	  {
+	    const size_t sid = static_cast<size_t> (s);
+	    st.allocPages += r.alloc[sid];
+	    if (!r.stab[sid])
+	      {
+		st.unreserved++;
+	      }
+	    else if (r.owner[sid] < 0 && vol.isSystemSector (s))
+	      {
+		st.meta++;
+	      }
+	    else if (r.owner[sid] < 0)
+	      {
+		st.unknown++;
+	      }
+	    if (sid < r.ownerUnverified.size () && r.ownerUnverified[sid] != 0)
+	      {
+		st.unverified++;
+	      }
+	  }
+	stats.push_back (st);
+      }
+
+    bool sameFmt = !vols_.hasUnsupportedStorageFormatSelected (opts_.volFilter);
+    for (const VolumeStat &st : stats)
+      {
+	sameFmt = sameFmt && st.vol->storageFormat () == stats[0].vol->storageFormat ();
       }
     std::string fmtInfo;
-    if (sameFmt && vols_.count () > 0 && vols_.at (0).storageFormat () > 0)
+    if (sameFmt && !stats.empty () && stats[0].vol->storageFormat () > 0)
       {
-	fmtInfo = ", storage format " + std::to_string (static_cast<int> (vols_.at (0).storageFormat ()));
+	fmtInfo = ", storage format " + std::to_string (static_cast<int> (stats[0].vol->storageFormat ()));
       }
 
     const std::string &rel = vols_.logInfo ().release;
-    std::fprintf (fp, "\n%sCUBRID VOLUME MAP%s  %s, %s\n\n",
-		  opts_.color ? ansi::kBold : "", opts_.color ? ansi::kReset : "", OptionParser::toolVersion (), ts);
-    std::fprintf (fp, "  instance: %s, release %s, volumes %d, files %d, total %s%s\n",
+    std::fprintf (fp, "\n%sCUBRID VOLUME MAP%s  %s, %s\n\n", bold, reset, OptionParser::toolVersion (), ts);
+    std::fprintf (fp, "  instance: %s, release %s, volumes %d, files %d%s\n",
 		  opts_.dbName.empty () ? "?" : opts_.dbName.c_str (), rel.empty () ? "unknown" : rel.c_str (),
-		  vols_.count (), files_.activeCount (), FormatUtil::humanBytes (totalBytes).c_str (), fmtInfo.c_str ());
-    if (untrustedStabVols > 0 && untrustedStabVols == vols_.count ())
-      {
-	int64_t allVolAlloc = 0;
-	for (int vi = 0; vi < vols_.count (); vi++)
-	  {
-	    const Volume &v = vols_.at (vi);
-	    const auto &vr = v.read ();
-	    for (DKNSECTS s = 0; s < v.nSectTotal (); s++)
-	      {
-		allVolAlloc += vr.alloc[static_cast<size_t> (s)];
-	      }
-	  }
-	std::fprintf (fp, "            pages unknown reserved / %lld allocated  (sector table untrusted on all %d volume(s))\n",
-		      static_cast<long long> (allVolAlloc), untrustedStabVols);
-      }
-    else if (totalReservedPages > 0)
-      {
-	const int64_t idlep = (totalReservedPages - totalAllocPages > 0) ? (totalReservedPages - totalAllocPages) : 0;
-	const int psz = (vols_.count () > 0) ? vols_.at (0).ioPageSize () : 16384;
-	const double ip = 100.0 * static_cast<double> (idlep) / static_cast<double> (totalReservedPages);
-	char exclNote[80] = "";
-	if (untrustedStabVols > 0)
-	  {
-	    std::snprintf (exclNote, sizeof (exclNote), "  [excludes %d volume(s) with untrusted sector table]",
-			   untrustedStabVols);
-	  }
-	std::fprintf (fp, "            pages %lld reserved / %lld allocated  (idle %s = %.2f%%)%s\n",
-		      static_cast<long long> (totalReservedPages), static_cast<long long> (totalAllocPages),
-		      FormatUtil::humanBytes (idlep * psz).c_str (), ip,
-		      exclNote);
-      }
+		  vols_.count (), files_.activeCount (), fmtInfo.c_str ());
     io_.finishBatchWindow (proc_.snapshot ().serverPid);
     printEnvironment (fp);
     printShutdown (fp);
@@ -305,272 +1015,14 @@ namespace cub_volmap
 	std::fprintf (fp, "  %s\n", cn.c_str ());
       }
     printDiscovery (fp);
-    std::fprintf (fp, "\n");
-
-    bool hasTemp = false;
-    for (int vi = 0; vi < vols_.count (); vi++)
-      {
-	hasTemp = hasTemp || vols_.at (vi).isTempPurpose ();
-      }
-    std::fprintf (fp, "%sLEGEND%s\n%s\n", opts_.color ? ansi::kBold : "", opts_.color ? ansi::kReset : "",
-		  MapText::legendBlock (opts_.color, hasTemp).c_str ());
-
     if (bufmap_.hasPath ())
       {
-	const std::string bsum = bufmap_.summary ();
-	if (!opts_.color)
-	  {
-	    std::fprintf (fp,
-			  "BUFMAP  %s\n        (per-volume 'buf N pages (unflushed M)' = pages of that volume in cub_server's buffer pool; unflushed = DIRTY or FLUSHING)\n\n",
-			  bsum.c_str ());
-	  }
-	else
-	  {
-	    std::fprintf (fp,
-			  "%sBUFMAP%s  %s\n        background \033[48;5;23m teal \033[49m = cell has buffered pages   "
-			  "\033[48;5;53m purple \033[49m = cell has unflushed buffered pages, DIRTY or FLUSHING (memory newer than volume)\n\n",
-			  ansi::kBold, ansi::kReset, bsum.c_str ());
-	  }
-      }
-
-    const HighlightState emptyHl;
-    for (int vi = 0; vi < vols_.count (); vi++)
-      {
-	Volume &vol = vols_.at (vi);
-	if (!opts_.volFilter.isSelected (vol.volId ()))
-	  {
-	    continue;
-	  }
-	const auto &r = vol.read ();
-	long res = 0, switches = 0, unknown2 = 0, unverifiedOwners = 0;
-	int64_t alloc = 0;
-	for (DKNSECTS s = 0; s < vol.nSectTotal (); s++)
-	  {
-	    const size_t sid = static_cast<size_t> (s);
-	    res += r.stab[sid];
-	    alloc += r.alloc[sid];
-	    if (r.stab[sid] && r.owner[sid] < 0 && !vol.isSystemSector (s))
-	      {
-		unknown2++;
-	      }
-	    if (sid < r.ownerUnverified.size () && r.ownerUnverified[sid] != 0)
-	      {
-		unverifiedOwners++;
-	      }
-	    if (s > 0 && r.owner[sid] >= 0 && r.owner[sid - 1] >= 0 && r.owner[sid] != r.owner[sid - 1])
-	      {
-		switches++;
-	      }
-	  }
-
-	const long totalPages = vol.totalPages ();
-	long cells = static_cast<long> (opts_.width) * opts_.rows;
-	long perPages = opts_.full
-			  ? 1
-			  : (((totalPages + cells - 1) / cells + kSectNPages - 1) / kSectNPages) * kSectNPages;
-	if (perPages < 1)
-	  {
-	    perPages = 1;
-	  }
-	if (opts_.full)
-	  {
-	    cells = totalPages;
-	  }
-
-	/* Count map-visible switches. */
-	long visibleSwitches = 0;
-	{
-	  int pm = -1, dpm = -1, dtn = 0;
-	  for (long c2 = 0; c2 < cells; c2++)
-	    {
-	      const MapCell cl = CellRenderer::classify (vol, files_, opts_.residency, bufmap_, false, emptyHl,
-							 c2 * perPages, perPages, totalPages, dpm, dtn, false);
-	      if (cl.state == ' ')
-		{
-		  break;
-		}
-	      if (cl.maj >= 0)
-		{
-		  if (pm >= 0 && cl.maj != pm)
-		    {
-		      visibleSwitches++;
-		    }
-		  pm = cl.maj;
-		}
-	    }
-	}
-
-	std::string resinfo;
-	if (!sameFmt)
-	  {
-	    resinfo += "  storage format " + std::to_string (static_cast<int> (vol.storageFormat ()));
-	  }
-	if (opts_.residency && vol.residency ().available ())
-	  {
-	    const int sub = vol.ioPageSize () / 4096;
-	    char rb[64];
-	    std::snprintf (rb, sizeof (rb), "  resident %.1f%%",
-			   totalPages > 0 ? 100.0 * static_cast<double> (vol.residency ().resTotal)
-					      / (static_cast<double> (totalPages) * sub)
-					  : 0.0);
-	    resinfo += rb;
-	  }
-	else if (opts_.residency && vol.residency ().untrusted)
-	  {
-	    resinfo += "  resident unknown (needs file owner or write permission)";
-	  }
-	if (bufmap_.isEnabled () && bufmap_.isLoaded () && vol.bufmap ().available ())
-	  {
-	    const auto &bm = vol.bufmap ();
-	    char bb[128], fl[40] = "", fr[40] = "";
-	    if (bm.flushing > 0)
-	      {
-		std::snprintf (fl, sizeof (fl), ", flushing %ld", bm.flushing);
-	      }
-	    if (bm.freed > 0)
-	      {
-		std::snprintf (fr, sizeof (fr), ", freed %ld", bm.freed);
-	      }
-	    std::snprintf (bb, sizeof (bb), "  buf %ld pages (unflushed %ld%s%s)", bm.total, bm.dirty, fl, fr);
-	    resinfo += bb;
-	  }
-
-	char absBuf[PATH_MAX];
-	const std::string absPath = (realpath (vol.path ().c_str (), absBuf) != nullptr) ? absBuf : vol.path ();
-	const char *const dim = opts_.color ? ansi::kDim : "";
-	const char *const reset = opts_.color ? ansi::kReset : "";
-	std::fprintf (fp, "%s[vol %d] %s%s  %s\n", opts_.color ? ansi::kBold : "", static_cast<int> (vol.volId ()),
-		      absPath.c_str (), reset, MapText::volumeSize (vol).c_str ());
-	std::string note;
-	if (switches > visibleSwitches)
-	  {
-	    note = " (map shows " + std::to_string (visibleSwitches) + ")";
-	  }
-	const std::string unverified = unverifiedOwners > 0 ? ", unverified " + std::to_string (unverifiedOwners) : "";
-	std::fprintf (fp, "            %s\n", MapText::volumeFacts (vol, res, perPages, false).c_str ());
-	std::fprintf (fp, "%s            %s%s%s\n", dim,
-		      MapText::volumeStats (vol, res, alloc, switches, unknown2, note, false, true).c_str (),
-		      unverified.c_str (), reset);
-
-	if (!resinfo.empty ())
-	  {
-	    std::fprintf (fp, "%s          %s%s\n", dim, resinfo.c_str (), reset);
-	  }
-
-	if (switches > 100 && visibleSwitches * 10 < switches)
-	  {
-	    std::fprintf (fp,
-			  "%s            fragmentation detail mostly hidden by cell zoom - use -f or --check for per-page view%s\n",
-			  opts_.color ? ansi::kDim : "", opts_.color ? ansi::kReset : "");
-	  }
-
-	const auto &ds = vol.deep ();
-	if (opts_.deep && ds.dataPages == 0 && ds.tdeSkipped > 0)
-	  {
-	    std::fprintf (fp, "%s            deep: no readable data pages - %lld TDE pages excluded (not decrypted)%s\n",
-			  opts_.color ? ansi::kDim : "", static_cast<long long> (ds.tdeSkipped),
-			  opts_.color ? ansi::kReset : "");
-	  }
-	if (opts_.deep && ds.dataPages > 0)
-	  {
-	    char tde[64] = "";
-	    if (ds.tdeSkipped > 0)
-	      {
-		std::snprintf (tde, sizeof (tde), ", %lld TDE pages excluded (not decrypted)",
-			       static_cast<long long> (ds.tdeSkipped));
-	      }
-	    char skipped[96] = "";
-	    if (ds.idMismatch > 0 || ds.readFailSects > 0)
-	      {
-		std::snprintf (skipped, sizeof (skipped), ", skipped: id mismatch %lld pages, read failed %lld sectors",
-			       static_cast<long long> (ds.idMismatch), static_cast<long long> (ds.readFailSects));
-	      }
-	    std::fprintf (fp,
-			  "%s            deep: data pages %lld, records %lld, in-page free %s of %s, forwarding %.2f%%%s%s"
-			  "  (page cache returned %s, kept %s pre-warm)%s\n",
-			  opts_.color ? ansi::kDim : "", static_cast<long long> (ds.dataPages),
-			  static_cast<long long> (ds.recs),
-			  FormatUtil::humanBytes (ds.freeBytes).c_str (),
-			  FormatUtil::humanBytes (ds.dataPages * vol.userSize ()).c_str (),
-			  ds.slots > 0 ? 100.0 * static_cast<double> (ds.fwdSlots) / static_cast<double> (ds.slots) : 0.0,
-			  tde, skipped, FormatUtil::humanBytes (ds.cacheReturned).c_str (),
-			  FormatUtil::humanBytes (ds.cacheKept).c_str (), opts_.color ? ansi::kReset : "");
-	  }
-
-	int prevMaj = -1, tone = 0;
-	std::string kinds;		/* without colour: the line below each map row */
-	const auto endRow = [&] ()
-	{
-	  std::fprintf (fp, "%s\n", opts_.color ? ansi::kReset : "");
-	  kinds.erase (kinds.find_last_not_of (' ') + 1);
-	  if (!kinds.empty ())
-	    {
-	      std::fprintf (fp, "%s\n", kinds.c_str ());
-	      kinds.clear ();
-	    }
-	};
-	vol.updateHwm ();
-	for (long c = 0; c < cells; c++)
-	  {
-	    const long p0 = c * perPages;
-	    if (p0 >= totalPages)
-	      {
-		break;
-	      }
-	    if (c > 0 && c % opts_.width == 0)
-	      {
-		endRow ();
-	      }
-	    const MapCell cell = CellRenderer::classify (vol, files_, opts_.residency, bufmap_, false, emptyHl,
-							 p0, perPages, totalPages, prevMaj, tone, true);
-	    if (!opts_.color)
-	      {
-		std::fputs (CellRenderer::glyph (cell), fp);
-		kinds += CellRenderer::kindLetter (cell, files_);
-		continue;
-	      }
-	    char cbuf[kCellStrMax];
-	    CellRenderer::paint (cell, files_, emptyHl, kPaintBgReset, cbuf, sizeof (cbuf));
-	    std::fputs (cbuf, fp);
-	  }
-	endRow ();
-	std::fprintf (fp, "\n");
-      }
-
-    /* BY KIND summary */
-    static const char *const kKinds[5] = {"DATA", "INDEX", "CATALOG", "SYSTEM", "ETC(temp)"};
-    std::fprintf (fp, "%sBY KIND%s\n", opts_.color ? ansi::kBold : "", opts_.color ? ansi::kReset : "");
-    const int psz = (vols_.count () > 0) ? vols_.at (0).ioPageSize () : 16384;
-    for (int ki = 0; ki < 5; ki++)
-      {
-	int cnt = 0;
-	int64_t resPages = 0, allocPages = 0;
-	for (int i = 0; i < files_.count (); i++)
-	  {
-	    if (files_[i].nSectorTotal == 0 && files_[i].sectorsSeen == 0)
-	      {
-		continue;
-	      }
-	    if (FileTypeInfo::kindIndex (files_[i].ftype) == ki)
-	      {
-		cnt++;
-		resPages += static_cast<int64_t> (files_[i].nSectorTotal) * kSectNPages;
-		allocPages += files_[i].allocPages;
-	      }
-	  }
-	if (cnt == 0)
-	  {
-	    continue;
-	  }
-	const int64_t idle = (resPages - allocPages > 0) ? (resPages - allocPages) : 0;
-	std::fprintf (fp, "  %-9s files %5d  reserved %9s  allocated %9s  idle %8s (%5.1f%%)\n",
-		      kKinds[ki], cnt, FormatUtil::humanBytes (resPages * psz).c_str (),
-		      FormatUtil::humanBytes (allocPages * psz).c_str (),
-		      FormatUtil::humanBytes (idle * psz).c_str (),
-		      resPages > 0 ? (100.0 * static_cast<double> (idle) / static_cast<double> (resPages)) : 0.0);
+	std::fprintf (fp, "  bufmap: %s\n", bufmap_.summary ().c_str ());
       }
     std::fprintf (fp, "\n");
 
+    const int mapWidth = opts_.byKind ? printLanes (fp, stats, sameFmt) : printMaps (fp, stats, sameFmt);
+    printKindTable (fp, stats, mapWidth);
     printSkipped (fp);
 
     DiagnosticReport report;

@@ -108,7 +108,7 @@ namespace cub_volmap
   {
     public:
       static std::string legendLine (bool ko, int maxCols);
-      static std::string legendBlock (bool color, bool hasTemp);
+      static std::string legendBlock (bool hasTemp);
       static std::string volumeSize (const Volume &vol);
       static std::string volumeFacts (const Volume &vol, long resSectors, long perPages, bool narrow);
       /* unknown < 0: not known yet, left out. */

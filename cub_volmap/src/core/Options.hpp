@@ -52,6 +52,7 @@ namespace cub_volmap
     std::string tempPath;
 
     int width = 0;         // 0 = auto (terminal width)
+    bool autoWidth = false; // width came from the terminal
     int rows = 20;
     int tickSec = 2;
     int warnIdlePct = 0;   // 0 = disabled
@@ -63,6 +64,7 @@ namespace cub_volmap
     bool fullSweep = false;
     bool noTracker = false;
     bool full = false;
+    bool byKind = false;   // --kind: one map line per kind
     bool interactive = false;
     bool residency = false;
     bool bufmap = false;

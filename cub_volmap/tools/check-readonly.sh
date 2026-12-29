@@ -85,7 +85,7 @@ with open(snap, "wb") as f:
         f.write(struct.pack("<hhiIiQQ", 0, 1, p, 0, 1, 0, 0))
 
 r = subprocess.run([BIN, "-B", snap, DB], capture_output=True, text=True)
-if "BUFMAP " not in r.stdout:
+if "  bufmap: " not in r.stdout:
     bad += 1
     print("  FAIL  -B: the snapshot was not used: " + r.stderr[-200:])
 

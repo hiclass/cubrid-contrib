@@ -439,27 +439,12 @@ namespace cub_volmap
     return {};
   }
 
-  std::string MapText::legendBlock (bool color, bool hasTemp)
+  std::string MapText::legendBlock (bool hasTemp)
   {
-    if (!color)
-      {
-	return std::string ("  [\xe2\xa0\xbf\xe2\xa0\xbe\xe2\xa0\xb6\xe2\xa0\xb4\xe2\xa0\xa4] 100..20% allocated"
-			    "  [\xe2\xa0\x82] empty (_ reserved)  [#] metadata  [?] unknown\n"
-			    "  d data  i index  c cat  s sys  o oos/ovf")
-	       + (hasTemp ? "  t temp" : "") + "  (case change = other file)\n";
-      }
-    std::string s = " ";
-    for (size_t i = 0; i < kLegendCount; i++)
-      {
-	if (i == kLegendKinds)
-	  {
-	    s += hasTemp ? "  temp: one color per file  (tone change = other file)\n " : "  (tone change = other file)\n ";
-	  }
-	/* A single dot is easily taken for a blank, so repeat it. */
-	const bool dot = (i == kLegendReserved || i == kLegendReserved + 1);
-	s += (i == 0 || i == kLegendKinds ? " " : "  ") + legendItem (kLegend[i], false, true, dot ? 3 : 1);
-      }
-    return s + "\n";
+    return std::string ("  [\xe2\xa0\xbf\xe2\xa0\xbe\xe2\xa0\xb6\xe2\xa0\xb4\xe2\xa0\xa4] 100..20% allocated"
+			"  [\xe2\xa0\x82] empty (_ reserved)  [#] metadata  [?] unknown\n"
+			"  d data  i index  c cat  s sys  o oos/ovf")
+	   + (hasTemp ? "  t temp" : "") + "  (case change = other file)\n";
   }
 
   std::string MapText::volumeSize (const Volume &vol)

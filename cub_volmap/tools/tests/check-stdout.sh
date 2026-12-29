@@ -65,21 +65,35 @@ for name, args in (("(none)", []), ("--format=json", ["--format=json"])):
         bad += not ok
         print(f"  {'ok  ' if ok else 'FAIL'} {name:14s} {where:8s} control characters {n} ({'expected' if want else 'want 0'})")
 DOTS = "\u283f\u283e\u2836\u2834\u2824\u2802"
+def inner(l):                               # a line inside a volume frame, else ""
+    return l[1:-1].strip() if l[:1] == "\u2502" and l[-1:] == "\u2502" else ""
 def maps(b):
     t = re.sub(r"\x1b\[[0-9;]*m", "", b.decode("utf-8"))
-    return [l for l in t.split("\n") if l and not set(l) - set(DOTS + "#?")]
+    return [l for l in map(inner, t.split("\n")) if l and not set(l) - set(DOTS + "#?")]
 want = maps(on_pty(["-w", "80"]))
 kinds = 0
 for where, fn in (("file", to_file), ("pipe", to_pipe)):
     out = fn(["-w", "80"])
-    lines = out.decode("utf-8").split("\n")
+    lines = [inner(l) if l[:1] != "\u2502" else l[2:-2].rstrip() for l in out.decode("utf-8").split("\n")]
     same = len(want) > 0 and maps(out) == want
-    rows = [(a, b) for a, b in zip(lines, lines[1:]) if a and not set(a) - set(DOTS + "#?")]
+    rows = [(a, b) for a, b in zip(lines, lines[1:] + [""]) if a and not set(a) - set(DOTS + "#?")]
     lined = all(len(b) <= len(a) and all((g in DOTS[:5]) == (k.isalpha()) for g, k in zip(a, b.ljust(len(a))))
                 for a, b in rows)
     bad += not same or not lined
     print(f"  {'ok  ' if same else 'FAIL'} {where}: the {len(want)} map rows equal the terminal ones")
     print(f"  {'ok  ' if lined else 'FAIL'} {where}: a kind letter below every allocated cell, none elsewhere")
+def table(b):
+    t = re.sub(r"\x1b\[[0-9;]*m", "", b.decode("utf-8"))
+    return [l.split() for l in t[re.search(r"^ +MB  ", t, re.M).start():].split("\n") if l.strip(" \u2500")]     # rows without the rules
+plain, kind = to_file(["-w", "80"]), to_file(["--kind", "-w", "80"])
+head = [w for w in table(plain)[0][1:]]
+order = ["meta", "cat/sys", "data", "oos/ovf", "index", "temp", "unknown", "reserved", "size"]
+for what, ok in (("--kind: no control characters in a file", len(kind) > 0 and ctrl(kind) == 0),
+                 ("--kind: the same table as the default output", table(kind) == table(plain)),
+                 ("table columns in order: " + " ".join(head), head == [w for w in order if w in head]
+                  and head[0] == "meta" and head[-2:] == ["reserved", "size"])):
+    bad += not ok
+    print(f"  {'ok  ' if ok else 'FAIL'} {what}")
 for name, args in (("--version", ["--version"]), ("--help", ["--help"]), ("(none)", [DB]), ("--format=json", ["--format=json", DB])):
     fd = "stderr" if name == "--help" else "stdout"        # usage goes to stderr
     for what, shell in (("/dev/full", "> /dev/full"), ("closed", ">&-"), ("/dev/null", "> /dev/null")):
