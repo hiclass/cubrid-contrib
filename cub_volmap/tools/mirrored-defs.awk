@@ -9,7 +9,39 @@ function squeeze(t) {
   gsub(/ *: */, ":", t); gsub(/,}/, "}", t); sub(/^ /, "", t); sub(/ $/, "", t)
   return t
 }
+# Braces are matched in hid(t): the text with the characters inside literals blanked, position for position.
+function hid(t,   out, i, c, q, n) {
+  if (t !~ /["']/) return t
+  n = length(t); q = ""; out = ""
+  for (i = 1; i <= n; i++) {
+    c = substr(t, i, 1)
+    if (q != "") {
+      if (c == "\\") { out = out "__"; i++; continue }
+      if (c == q) q = ""; else c = "_"
+    } else if (c == "\"" || (c == "'" && substr(t, i - 1, 1) !~ /[0-9A-Za-z_]/)) q = c
+    out = out c
+  }
+  return out
+}
+# One source line without comments. "inc" (inside a block comment) carries over to the next line.
+function uncomment(line,   out, n, i, c, q) {
+  if (!inc && line !~ /\/[*\/]/) return line
+  out = ""; q = ""; n = length(line)
+  for (i = 1; i <= n; i++) {
+    c = substr(line, i, 1)
+    if (inc) { if (c == "*" && substr(line, i + 1, 1) == "/") { inc = 0; i++; out = out " " } continue }
+    if (q != "") {
+      if (c == "\\") { out = out c substr(line, ++i, 1); continue }
+      if (c == q) q = ""
+    } else if (c == "\"" || (c == "'" && substr(line, i - 1, 1) !~ /[0-9A-Za-z_]/)) q = c
+    else if (c == "/" && substr(line, i + 1, 1) == "/") break
+    else if (c == "/" && substr(line, i + 1, 1) == "*") { inc = 1; i++; continue }
+    out = out c
+  }
+  return out
+}
 function close_brace(t, p,   d, i, c) {
+  t = hid(t)
   for (i = p; i <= length(t); i++) {
     c = substr(t, i, 1)
     if (c == "{") d++
@@ -18,6 +50,7 @@ function close_brace(t, p,   d, i, c) {
   return 0
 }
 function open_brace(t, p,   d, i, c) {
+  t = hid(t)
   for (i = p; i > 0; i--) {
     c = substr(t, i, 1)
     if (c == "}") d++
@@ -40,31 +73,19 @@ function enum_of(nm,   base, rest, re, p, o, e) {
   return ""
 }
 function flush_part() { txt = txt part; part = ""; np = 0 }
-{ line = $0; sub(/\r$/, "", line) }
-cont {
-  # a continued #define; comments inside it are dropped with the rest below
-  def = def " " line
-  if (line ~ /\\$/) sub(/\\$/, "", def)
-  else { cont = 0; gsub(/\/\*([^*]|\*+[^*\/])*\*+\//, " ", def); D[++nd] = def }
-  next
-}
 {
-  out = ""
-  while (length(line)) {
-    if (inc) {
-      i = index(line, "*/")
-      if (!i) break
-      line = substr(line, i + 2); inc = 0
-      continue
-    }
-    a = index(line, "/*"); b = index(line, "//")
-    if (b && (!a || b < a)) { out = out substr(line, 1, b - 1); break }
-    if (!a) { out = out line; break }
-    out = out substr(line, 1, a - 1) " "; line = substr(line, a + 2); inc = 1
+  line = $0; sub(/\r$/, "", line)
+  more = (line ~ /\\$/)
+  if (more) sub(/\\$/, "", line)
+  out = uncomment(line)
+  if (cont) {			# a continued #define
+    def = def " " out
+    if (!more) { cont = 0; D[++nd] = def }
+    next
   }
   if (out ~ /^[ \t]*#[ \t]*define/) {
     def = out
-    if (out ~ /\\$/) { sub(/\\$/, "", def); cont = 1 } else D[++nd] = def
+    if (more) cont = 1; else D[++nd] = def
     next
   }
   part = part " " out
