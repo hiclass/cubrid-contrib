@@ -587,7 +587,7 @@ namespace cub_volmap
     const char *const dim = opts_.color ? ansi::kDim : "";
     const char *const reset = opts_.color ? ansi::kReset : "";
     enum { Meta, CatSys, Data, Ovf, Index, Temp, Unknown, Unreserved, LaneCount };
-    static const char *const names[LaneCount] = {"meta", "cat/sys", "data", "oos/ovf", "index", "temp", "unknown", "unreserved"};
+    static const char *const names[LaneCount] = {"meta", "cat/sys", "dat", "oos/ovf", "idx", "temp", "unknown", "unresv"};
     static const char *const tones[LaneCount][2] = {{"\033[38;5;238m", "\033[38;5;238m"}, {"\033[31m", "\033[91m"},
       {"\033[34m", "\033[36m"}, {"\033[38;5;215m", "\033[38;5;172m"}, {"\033[32m", "\033[35m"},
       {"\033[33m", "\033[93m"}, {"\033[1m", "\033[1m"}, {"\033[38;5;242m", "\033[38;5;242m"}};
@@ -605,7 +605,7 @@ namespace cub_volmap
       {
 	merged = merged || (opts_.color && k.letter == 'o');
       }
-    const int nameW = merged ? 12 : 10;		/* "data/oos/ovf", "unreserved" */
+    const int nameW = merged ? 11 : 7;		/* "dat/oos/ovf", "cat/sys" */
     const int gutter = nameW + 2;
     /* MB of a kind, right of the map: "│ alloc   resv  unresv "; the last column only where the map keeps 64 cells. */
     const int64_t pageSize = stats.empty () ? 0 : stats[0].vol->ioPageSize ();
@@ -839,11 +839,11 @@ namespace cub_volmap
 		const std::string side = k > 0 ? columns ("", "", "")
 					 : l == Unreserved ? columns ("", "", kindMb (sumRes[l]))
 					 : columns (kindMb (sumUse[l]), kindMb (sumRes[l]), "");
-		const std::string plain = k > 0 ? "" : merged && l == Data ? "data/oos/ovf" : names[l];
+		const std::string plain = k > 0 ? "" : merged && l == Data ? "dat/oos/ovf" : names[l];
 		std::string name = std::string (opts_.color && kind ? tones[l][0] : dim) + plain + reset;
 		if (merged && l == Data && k == 0)
 		  {
-		    name = std::string (tones[Data][0]) + "data" + reset + "/" + tones[Ovf][0] + "oos/ovf" + reset;
+		    name = std::string (tones[Data][0]) + "dat" + reset + "/" + tones[Ovf][0] + "oos/ovf" + reset;
 		  }
 		name += std::string (static_cast<size_t> (nameW + 1) - plain.size (), ' ');
 		frame.row (name + edge + "│" + reset

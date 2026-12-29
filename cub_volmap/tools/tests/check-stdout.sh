@@ -88,7 +88,7 @@ def table(b):
     return [l.split() for l in t[re.search(r"^ +MB  ", t, re.M).start():].split("\n") if l.strip(" \u2500")]     # rows without the rules
 def lanes(b):
     t = re.sub(r"\x1b\[[0-9;]*m", "", b.decode("utf-8"))
-    return [l for l in t.split("\n") if re.match(r"\u2502 [a-z/ ]{11,13}\u2502.*\u2502$", l)]
+    return [l for l in t.split("\n") if re.match(r"\u2502 [a-z/ ]{8,12}\u2502.*\u2502$", l)]
 def kinds(b):                               # map rows per volume and kind; data and oos/ovf together, as on a terminal
     out, vol, name = {}, 0, ""
     for l in re.sub(r"\x1b\[[0-9;]*m", "", b.decode("utf-8")).split("\n"):
@@ -96,7 +96,7 @@ def kinds(b):                               # map rows per volume and kind; data
         c = l.split("\u2502")
         if len(c) == 5:
             name, row = c[1].strip() or name, 0 if c[1].strip() else row + 1
-            key = (vol, "data" if name in ("oos/ovf", "data/oos/ovf") else name, row)
+            key = (vol, "dat" if name in ("oos/ovf", "dat/oos/ovf") else name, row)
             old = out.get(key, "").ljust(len(c[2]))
             out[key] = "".join(y if y != " " else x for x, y in zip(old, c[2].ljust(len(old)))).rstrip()
     return {k: v for k, v in out.items() if v}
@@ -105,7 +105,7 @@ term = on_pty(["-w", "80"])
 sums = {}
 for l in lanes(plain):                      # the figures of the lines add up to the table
     c = l.split("\u2502")
-    if len(c) == 5 and c[1].strip() != "unreserved":
+    if len(c) == 5 and c[1].strip() != "unresv":
         n = [float(v.lstrip("<").replace("-", "0")) for v in c[3].split()[:2]]
         if n:                               # only the first line of a kind has figures
             sums["all"] = [a + b for a, b in zip(sums.get("all", [0, 0]), n)]
