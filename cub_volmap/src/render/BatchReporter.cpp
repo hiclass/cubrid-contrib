@@ -86,15 +86,16 @@ namespace cub_volmap
 	  reset_ (color ? ansi::kReset : "")
       {
       }
-      /* RIGHT labels stand at the right end, all or none: the path comes first. */
+      /* RIGHT labels stand at the right end; the path is cut for them unless too little of it is left. */
       bool fits (const std::string &label, const std::vector<std::string> &right) const
       {
 	return DisplayWidth::measure (label.c_str ()) + 4 + rightWidth (right) <= width_ + 1;
       }
       void top (const std::string &label, const std::vector<std::string> &right = {}) const
       {
-	const std::vector<std::string> r = fits (label, right) ? right : std::vector<std::string> ();
-	const std::string l = fit (label);
+	const bool keep = fits (label, right) || width_ - 3 - rightWidth (right) >= 32;
+	const std::vector<std::string> r = keep ? right : std::vector<std::string> ();
+	const std::string l = fit (label, r.empty () ? width_ - 4 : width_ - 3 - rightWidth (r));
 	std::fprintf (fp_, "%s╭┤%s %s%s%s %s├%s%s%s╮%s\n", edge_, reset_, bold_, l.c_str (), reset_, edge_,
 		      rule (width_ - 2 - DisplayWidth::measure (l.c_str ()) - rightWidth (r)).c_str (), labels (r).c_str (), edge_, reset_);
       }
@@ -144,9 +145,8 @@ namespace cub_volmap
 	return line;
       }
       /* Cut the front of the path, never the volume id. */
-      std::string fit (const std::string &label) const
+      static std::string fit (const std::string &label, int room)
       {
-	const int room = width_ - 4;
 	if (static_cast<int> (label.size ()) <= room || DisplayWidth::measure (label.c_str ()) <= room)
 	  {
 	    return label;
