@@ -129,7 +129,7 @@ namespace cub_volmap
     return argc;
   }
 
-  bool ProcessMonitor::readProcStarttime (pid_t pid, long long &startOut, bool &deniedOut)
+  bool ProcessMonitor::readProcStarttime (pid_t pid, long long &startOut, std::string &commOut, bool &deniedOut)
   {
     startOut = -1;
     char path[64], line[1024];
@@ -159,6 +159,11 @@ namespace cub_volmap
     if (p == nullptr)
       {
 	return false;
+      }
+    const char *const open0 = std::strchr (line, '(');
+    if (open0 != nullptr && open0 < p)
+      {
+	commOut.assign (open0 + 1, p);
       }
     p++;
     for (int field = 3; *p != '\0'; field++)
@@ -624,11 +629,12 @@ namespace cub_volmap
 	  }
 	const pid_t pid = static_cast<pid_t> (std::atol (de->d_name));
 	long long stTime = -1;
-	const bool haveSt = readProcStarttime (pid, stTime, sawProcDenied);
+	std::string comm;
+	const bool haveSt = readProcStarttime (pid, stTime, comm, sawProcDenied);
 	if (haveSt)
 	  {
 	    auto it = procCache_.find (pid);
-	    if (it != procCache_.end () && it->second.starttime == stTime)
+	    if (it != procCache_.end () && it->second.starttime == stTime && it->second.comm == comm)
 	      {
 		it->second.seenGen = scanGen_;
 		if (it->second.isServer)
@@ -648,6 +654,7 @@ namespace cub_volmap
 	const int argc = readCmdline (pid, buf, sizeof (buf), argv, 64, sawProcDenied);
 	CachedProcEntry ent;
 	ent.starttime = stTime;
+	ent.comm = comm;
 	ent.seenGen = scanGen_;
 	if (argc >= 2)
 	  {
@@ -696,7 +703,8 @@ namespace cub_volmap
 		  }
 	      }
 	  }
-	if (haveSt && (argc >= 2 || ent.starttime >= 0))
+	/* right after exec the new name can be there before the arguments */
+	if (haveSt && (argc >= 1 || comm.compare (0, 3, "cub") != 0))
 	  {
 	    procCache_[pid] = ent;
 	  }

@@ -72,6 +72,7 @@ namespace cub_volmap
       struct CachedProcEntry
       {
 	long long starttime = -1;
+	std::string comm; // changes at exec, the start time does not
 	bool isServer = false;
 	bool sameName = false;
 	int utilIdx = -1;
@@ -88,7 +89,7 @@ namespace cub_volmap
       };
 
       static int readCmdline (pid_t pid, char *buf, size_t bufsz, char **argv, int maxargv, bool &deniedOut);
-      static bool readProcStarttime (pid_t pid, long long &startOut, bool &deniedOut);
+      static bool readProcStarttime (pid_t pid, long long &startOut, std::string &commOut, bool &deniedOut);
       static long readProcessElapsed (pid_t pid);
       static int isServerRegistered (pid_t pid);
 
