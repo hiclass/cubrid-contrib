@@ -102,6 +102,13 @@ c=$(edit src/storage/heap_file.c '$a int unrelated_function (void);')
 run "$c"; expect "check: unrelated code" 4 "$rc"
 c=$(edit src/base/error_code.h '$a #define ER_NEW -99999')
 run "$c"; expect "check: vendored header, no disk definition" 4 "$rc"
+git -C "$E" update-ref --no-deref HEAD "$BASE_SHA"
+git -C "$E" read-tree "$BASE_SHA"
+git -C "$E" ls-files VERSION include src/base src/compat src/storage src/thread src/transaction \
+  | git -C "$E" checkout-index --stdin
+sed -i 's/unsigned int record_length:14;/unsigned int record_length:15;/' "$E/src/storage/slotted_page.h"
+rc=0; SRC="$E" sh "$T/tools/update-headers.sh" --check > "$TMP/out" 2>&1 || rc=$?
+expect "check: uncommitted change on the baseline" 2 "$rc" "DEFINITION CHANGED: spage_slot"
 sed '/^spage_slot /d' "$ROOT/tools/mirrored-defs.txt" > "$T/tools/mirrored-defs.txt"
 run "$BASE_SHA"; expect "check: list misses a copy" 3 "$rc" "spage_slot"
 

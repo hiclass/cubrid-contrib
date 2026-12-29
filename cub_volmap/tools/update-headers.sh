@@ -225,10 +225,16 @@ if [ "$MODE" = "check" ]; then
   get_file() {
     mkdir -p "$(dirname "$3")"
     if [ -n "${SRC:-}" ]; then
-      if [ "$1" = "$COMMIT_SHA" ]; then src_get "$2" > "$3"; else git -C "$SRC" show "$1:$2" > "$3" 2>/dev/null; fi
+      git -C "$SRC" show "$1:$2" > "$3" 2>/dev/null
     else
       curl -fsSL --retry 2 "$RAW_REPO/$1/$2" -o "$3" 2>/dev/null
     fi && [ -s "$3" ] || { rm -f "$3"; return 1; }
+  }
+  # get_new <path> <out>; the work tree of SRC when no REF is given, even if HEAD is the baseline
+  get_new() {
+    if [ -z "${SRC:-}" ]; then get_file "$COMMIT_SHA" "$1" "$2"; return; fi
+    mkdir -p "$(dirname "$2")"
+    src_get "$1" > "$2" && [ -s "$2" ] || { rm -f "$2"; return 1; }
   }
 
   if ! sh "$ROOT/tools/check-mirrored-defs.sh"; then
@@ -236,7 +242,7 @@ if [ "$MODE" = "check" ]; then
   fi
 
   UPSTREAM_FMT=""
-  if get_file "$COMMIT_SHA" src/storage/disk_manager.h "$TMP/disk_manager.h"; then
+  if get_new src/storage/disk_manager.h "$TMP/disk_manager.h"; then
     UPSTREAM_FMT=$(awk '/^#define[ \t]+DISK_STORAGE_FORMAT_REVISION[ \t]+[0-9]+/ { print $3; exit }' "$TMP/disk_manager.h")
   fi
   case "$UPSTREAM_FMT" in
@@ -257,7 +263,7 @@ if [ "$MODE" = "check" ]; then
     names=$(awk -v f="$s" '!/^(#|ignore )/ && NF == 4 && $2 == f && !seen[$1]++ { printf "%s ", $1 }' "$DEFS_LIST")
     ok=1
     [ -n "$OLD_SHA" ] && get_file "$OLD_SHA" "$s" "$TMP/old/$s" || { echo "UNVERIFIED: no $s at baseline '$OLD_SHA'"; ok=0; }
-    get_file "$COMMIT_SHA" "$s" "$TMP/new/$s" || { echo "UNVERIFIED: no $s at $COMMIT_SHA"; ok=0; }
+    get_new "$s" "$TMP/new/$s" || { echo "UNVERIFIED: no $s at $COMMIT_SHA"; ok=0; }
     if [ "$ok" -eq 0 ]; then
       UNVERIFIED=1
       continue
