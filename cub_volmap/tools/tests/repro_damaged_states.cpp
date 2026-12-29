@@ -1,7 +1,9 @@
 #include "analysis/DiagnosticsEngine.hpp"
 #include "core/Options.hpp"
+#include "monitor/DiskIoMonitor.hpp"
 #include "monitor/ProcessMonitor.hpp"
 #include "ondisk/CubridHeaders.hpp"
+#include "render/BatchReporter.hpp"
 #include "storage/FileDiscovery.hpp"
 #include "storage/FileRegistry.hpp"
 #include "storage/RecordInspector.hpp"
@@ -340,11 +342,11 @@ namespace
     std::printf ("PASS a volume added while -V 0 is given is opened (%s)\n", byVinf ? "vinf" : "volume chain");
   }
 
-  void writeLgat (const std::string &path, int64_t pageid)
+  void writeLgat (const std::string &path, int64_t pageid, const char *release = "11.5.0")
   {
     std::vector<char> b (512, 0);
     std::memcpy (b.data (), "CUBRID/LogActive", 16);
-    std::memcpy (b.data () + 32, "11.5.0", 7);
+    std::memcpy (b.data () + 32, release, std::strlen (release) + 1);
     const INT16 psz = kPgSz;
     std::memcpy (b.data () + 52, &psz, sizeof (psz));
     std::memcpy (b.data () + 54, &psz, sizeof (psz));
@@ -431,6 +433,120 @@ namespace
     std::printf ("PASS an overflow key file follows its index\n");
   }
 
+  std::vector<std::string> batchLines (const Options &opts)
+  {
+    VolumeRepository vols;
+    FileRegistry files;
+    FileDiscovery disc (vols, files, false, false);
+    CHECK (vols.resolveAndOpen (opts) && disc.discoverAll ());
+    RecordInspector ri (vols, files);
+    ProcessMonitor proc;
+    DiskIoMonitor io;
+    const BufferPoolSnapshot bufmap;
+    BatchReporter rep (opts, vols, files, disc, bufmap, proc, io, ri);
+    FILE *fp = std::tmpfile ();
+    CHECK (fp != nullptr);
+    (void) rep.emit (fp);
+    std::rewind (fp);
+    std::vector<std::string> out;
+    char line[4096];
+    while (std::fgets (line, sizeof (line), fp) != nullptr)
+      {
+	out.emplace_back (line);
+      }
+    std::fclose (fp);
+    return out;
+  }
+
+  /* Index of the first line from FROM with every word in WORDS, or -1. */
+  int lineWith (const std::vector<std::string> &out, const std::vector<std::string> &words, size_t from = 0)
+  {
+    for (size_t i = from; i < out.size (); i++)
+      {
+	bool all = true;
+	for (const std::string &w : words)
+	  {
+	    all = all && out[i].find (w) != std::string::npos;
+	  }
+	if (all)
+	  {
+	    return static_cast<int> (i);
+	  }
+      }
+    return -1;
+  }
+
+  /* 1024 sectors in 64 cells; every cell has 15 reserved sectors and an unreserved one. */
+  void caseScatteredUnreserved (const std::string &dir)
+  {
+    const std::string v0 = dir + "/s0", vinf = dir + "/s_vinf";
+    Options opts;
+    writeVinf (vinf, v0);
+    opts.dbArg = vinf;
+    opts.width = 64;
+    opts.rows = 1;
+    opts.color = false;
+    writeVol (v0, 0, 1024, ~0ULL, 64);
+    setFormat (v0, 4);
+    std::vector<unsigned char> stab (128, 0xFF);
+    for (size_t i = 1; i < stab.size (); i += 2)
+      {
+	stab[i] = 0x7F;
+      }
+    const int fd = ::open (v0.c_str (), O_RDWR);
+    CHECK (::pwrite (fd, stab.data (), stab.size (), kPgSz + userAreaOffset ()) == 128);
+    ::close (fd);
+    const std::vector<std::string> out = batchLines (opts);
+    const int bottom = lineWith (out, {"╰", " 960.0", " 64.0 "});
+    const int row = lineWith (out, {"│ unresv", " 64.0  │"});
+    CHECK (bottom > 0);
+    CHECK (row > 0 && row < bottom);
+    std::printf ("PASS unreserved space that shares every cell has its figure\n");
+  }
+
+  /* Volume 1 of an unknown release has no usable sector table and an unknown purpose. */
+  void caseUntrustedTable (const std::string &dir)
+  {
+    const std::string v0 = dir + "/u0", v1 = dir + "/u0_x001", vinf = dir + "/u_vinf", lgat = dir + "/u_lgat";
+    Options opts;
+    setUp (v0, vinf, opts);
+    writeTrackerPage (v0, 0, 129, {{64, 0, FILE_HEAP, 0, {0}}}, 50, 0, -1);
+    writeFileHeader (v0, 0, 64, FILE_HEAP, 100, {{0, 1, 3ULL}, {1, 2, 0xFULL}}, 10);
+    setFormat (v0, 4);
+    writeVol (v1, 1, 8, 0xFF, 64);
+    setFormat (v1, 4);
+    const int fd = ::open (v1.c_str (), O_RDWR);
+    const INT32 purpose = 99;
+    const INT16 none = 0;
+    CHECK (::pwrite (fd, &purpose, 4, userAreaOffset () + offsetof (DISK_VOLUME_HEADER, purpose)) == 4);
+    CHECK (::pwrite (fd, &none, 2, userAreaOffset () + offsetof (DISK_VOLUME_HEADER, stab_npages)) == 2);
+    ::close (fd);
+    writeLgat (lgat, 1, "12.0.0");
+    FILE *fp = std::fopen (vinf.c_str (), "a");
+    std::fprintf (fp, "1 %s\n-2 %s\n", v1.c_str (), lgat.c_str ());
+    std::fclose (fp);
+    opts.width = 64;
+    opts.color = false;
+    const std::vector<std::string> out = batchLines (opts);
+    for (const std::string &l : out)
+      {
+	std::fputs (l.c_str (), stdout);
+      }
+    const int top = lineWith (out, {"╭", "unknown 1: "});
+    CHECK (top > 0);
+    const size_t from = static_cast<size_t> (top);
+    CHECK (lineWith (out, {"left out of the total"}, from) > 0);
+    CHECK (lineWith (out, {"│ meta", "#"}, from) < 0);
+    CHECK (lineWith (out, {"│ dat ", " ? "}, from) > 0 && lineWith (out, {"│ unknown", " ? "}, from) > 0);
+    const int row = lineWith (out, {" unknown 1 ", "?", " 8.0"}, from);
+    CHECK (row > 0 && out[static_cast<size_t> (row)].find ('%') == std::string::npos);
+    CHECK (out[static_cast<size_t> (row) + 1].find ('%') == std::string::npos);
+    const int total = lineWith (out, {" total "}, static_cast<size_t> (row));
+    CHECK (total > 0 && out[static_cast<size_t> (total)].find ("(50%)") != std::string::npos);
+    CHECK (out[static_cast<size_t> (total)].find (" 8.0") != std::string::npos);
+    std::printf ("PASS a volume without a usable sector table is left out of the totals\n");
+  }
+
   /* The child is a copy of this program until it execs itself under the server's name. */
   void caseExec (const std::string &dir)
   {
@@ -484,6 +600,8 @@ int main (int, char **argv)
   caseAddedVolume (dir, false);
   caseTrackerReadFails (dir);
   caseOverflowKeyOwner (dir);
+  if (std::getenv ("SKIP15") == nullptr) caseScatteredUnreserved (dir);
+  caseUntrustedTable (dir);
   caseExec (dir);
   const std::string rm = "rm -rf " + dir;
   (void) !std::system (rm.c_str ());
