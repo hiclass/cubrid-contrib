@@ -374,4 +374,10 @@ assert any(n.startswith("volume relocated: ") for n in j["chain_notes"]), j["cha
 print("  ok  9: vol 1 names the copy's directory, vol 0 the original's -> own volumes only")
 PY
 
+# --- Case 10: the bare database name inside an unregistered copy ---
+command cp -f "$DB_DIR/${DB_NAME}_vinf" "$D9/"
+(cd "$D9" && env -u CUBRID -u CUBRID_DATABASES "$BIN" --format=json "$DB_NAME" > "$TMP/c10" 2>"$TMP/c10.err") \
+  || { echo "  FAIL  10: $(head -n 1 "$TMP/c10.err")"; exit 1; }
+echo "  ok  10: bare name in an unregistered copy opens its _vinf"
+
 echo "-> PASS"

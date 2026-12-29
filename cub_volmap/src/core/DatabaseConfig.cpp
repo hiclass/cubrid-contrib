@@ -138,25 +138,23 @@ namespace cub_volmap
 
     bool vinfContainsFile (const std::string &vinfPath, const std::string &targetPath)
     {
-      FILE *fp = std::fopen (vinfPath.c_str (), "r");
-      if (fp == nullptr)
+      std::vector<VinfEntry> entries;
+      std::string base;
+      if (!DatabaseConfig::readVinfEntries (vinfPath, entries, true))
 	{
 	  return false;
 	}
-      char line[PATH_MAX + 64];
-      bool matched = false;
-      while (std::fgets (line, sizeof (line), fp) != nullptr)
+      /* a copy: its volumes are the files of the same name beside the vinf */
+      const bool copied = DatabaseConfig::isRelocated (vinfPath, DatabaseConfig::vinfStoredPath (entries), base);
+      for (const VinfEntry &e : entries)
 	{
-	  int id = 0;
-	  char path[PATH_MAX];
-	  if (std::sscanf (line, " %d %4095s", &id, path) == 2 && id >= 0 && sameFileEntity (path, targetPath))
+	  const std::string path = copied ? base + "/" + FormatUtil::basenameOf (e.path.c_str ()) : e.path;
+	  if (e.volid >= 0 && sameFileEntity (path, targetPath))
 	    {
-	      matched = true;
-	      break;
+	      return true;
 	    }
 	}
-      std::fclose (fp);
-      return matched;
+      return false;
     }
 
     bool lookupInDatabasesTxt (const std::string &dbTxtPath, const std::string &dbName,
