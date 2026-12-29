@@ -842,8 +842,7 @@ namespace cub_volmap
 	    drop = (stat (vol.path ().c_str (), &st) != 0 || !vol.sameInode (st));
 	    if (!drop && !other.empty ())
 	      {
-		const size_t vslash = vol.path ().rfind ('/');
-		const std::string vdir = (vslash == std::string::npos) ? "." : vol.path ().substr (0, vslash);
+		const std::string vdir = dirOfPath (vol.path ());
 		const std::string lpath = live + "/" + b;
 		if (!FormatUtil::sameDir (vdir.c_str (), live.c_str ()) && access (lpath.c_str (), R_OK) == 0)
 		  {

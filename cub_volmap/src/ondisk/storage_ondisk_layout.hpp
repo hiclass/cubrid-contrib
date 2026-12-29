@@ -23,7 +23,7 @@
  * Upstream source files mirrored here:
  *   - src/storage/file_manager.h  (FILE_TYPE, FILE_*_DES, FILE_DESCRIPTORS, FILE_TABLESPACE, FILE_PARTIAL_SECTOR)
  *   - src/storage/slotted_page.h  (SPAGE_HEADER, SPAGE_SLOT)
- *   - src/storage/disk_manager.c  (DISK_VOLUME_HEADER, DISK_RECV_LINK_PERM_VOLUME)
+ *   - src/storage/disk_manager.c  (DISK_VOLUME_HEADER)
  *   - src/storage/file_manager.c  (FILE_HEADER, FILE_EXTENSIBLE_DATA)
  *   - src/storage/heap_file.c     (HEAP_CHAIN, HEAP_PAGE_FLAG_BESTSPACE)
  *   - src/storage/oos_file.hpp    (OOS_RECORD_HEADER, format 3+)
@@ -244,8 +244,6 @@ struct disk_volume_header
 				 * var_fields */
 
 };
-
-typedef struct disk_recv_link_perm_volume DISK_RECV_LINK_PERM_VOLUME;
 
 /************************************************************************/
 /* File header (from src/storage/file_manager.c)                        */

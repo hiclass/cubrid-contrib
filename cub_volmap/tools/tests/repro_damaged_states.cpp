@@ -16,6 +16,7 @@
 #include <string>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include <ctime>
 #include <unistd.h>
 #include <vector>
 
@@ -287,6 +288,149 @@ namespace
     std::printf ("PASS duplicate_sector_owner and stale_file_entry only on a known storage format\n");
   }
 
+  void setNextVolume (const std::string &p, const std::string &next)
+  {
+    const int fd = ::open (p.c_str (), O_RDWR);
+    std::vector<char> b (kPgSz);
+    CHECK (::pread (fd, b.data (), kPgSz, 0) == kPgSz);
+    auto *vh = reinterpret_cast<DISK_VOLUME_HEADER *> (b.data () + userAreaOffset ());
+    vh->next_volid = next.empty () ? NULL_VOLID : 1;
+    vh->offset_to_vol_fullname = 0;
+    vh->offset_to_next_vol_fullname = static_cast<INT16> (p.size () + 1);
+    vh->offset_to_vol_remarks = static_cast<INT16> (p.size () + next.size () + 2);
+    char *var = reinterpret_cast<char *> (vh) + offsetof (DISK_VOLUME_HEADER, var_fields);
+    std::memcpy (var, p.c_str (), p.size () + 1);
+    std::memcpy (var + p.size () + 1, next.c_str (), next.size () + 1);
+    var[p.size () + next.size () + 2] = 0;
+    CHECK (::pwrite (fd, b.data (), kPgSz, 0) == kPgSz);
+    ::close (fd);
+  }
+
+  /* -V 0 limits what is shown, not which permanent volumes a rescan opens. */
+  void caseAddedVolume (const std::string &dir, bool byVinf)
+  {
+    const std::string db = dir + (byVinf ? "/a" : "/c"), v1 = db + "_x001", vinf = db + "_vinf";
+    Options opts;
+    base (db, 0x07);
+    writeTrackerPage (db, 0, 129, {{64, 0, FILE_HEAP, 0, {0}}}, 50, 0, -1);
+    setNextVolume (db, "");
+    writeVinf (vinf, db);
+    opts.dbArg = byVinf ? vinf : db;
+    opts.volFilter.enable ();
+    opts.volFilter.select (0);
+    VolumeRepository vols;
+    FileRegistry files;
+    FileDiscovery disc (vols, files, false, false);
+    CHECK (vols.resolveAndOpen (opts) && disc.discoverAll ());
+    CHECK (vols.count () == 1);
+
+    writeVol (v1, 1, 8, 0x03, 64);
+    setNextVolume (v1, "");
+    setNextVolume (db, v1);
+    writeFileHeader (db, 0, 64, FILE_HEAP, 100, {{0, 1, 3ULL}, {1, 1, 0xFULL}}, 20);
+    FILE *fp = std::fopen (vinf.c_str (), "a");
+    std::fprintf (fp, "1 %s\n", v1.c_str ());
+    std::fclose (fp);
+    bool inodeChanged = false;
+    CHECK (vols.rescanLiveVolumes (opts.volFilter, true, inodeChanged) && !inodeChanged);
+    CHECK (vols.count () == 2);
+    CHECK (disc.refresh ());
+    const Volume *nv = vols.findByVolId (1);
+    CHECK (nv != nullptr && nv->read ().owner[1] >= 0);
+    std::printf ("PASS a volume added while -V 0 is given is opened (%s)\n", byVinf ? "vinf" : "volume chain");
+  }
+
+  void writeLgat (const std::string &path, int64_t pageid)
+  {
+    std::vector<char> b (512, 0);
+    std::memcpy (b.data (), "CUBRID/LogActive", 16);
+    std::memcpy (b.data () + 32, "11.5.0", 7);
+    const INT16 psz = kPgSz;
+    std::memcpy (b.data () + 52, &psz, sizeof (psz));
+    std::memcpy (b.data () + 54, &psz, sizeof (psz));
+    LOG_LSA lsa{};
+    lsa.pageid = pageid;
+    lsa.offset = 100;
+    std::memcpy (b.data () + 96, &lsa, sizeof (lsa));
+    std::memcpy (b.data () + 104, &lsa, sizeof (lsa));
+    const int fd = ::open (path.c_str (), O_CREAT | O_TRUNC | O_WRONLY, 0644);
+    CHECK (::write (fd, b.data (), b.size ()) == static_cast<ssize_t> (b.size ()));
+    ::close (fd);
+  }
+
+  void setMtime (const std::string &p, time_t sec)
+  {
+    const struct timespec ts[2] = {{sec, 123456789L}, {sec, 123456789L}};
+    CHECK (::utimensat (AT_FDCWD, p.c_str (), ts, 0) == 0);
+  }
+
+  /* A tracker that could not be read once is read again, even when nothing was written since. */
+  void caseTrackerReadFails (const std::string &dir)
+  {
+    const std::string v0 = dir + "/t0", vinf = dir + "/t_vinf", lgat = dir + "/t_lgat";
+    const time_t t0 = std::time (nullptr) - 60;
+    Options opts;
+    setUp (v0, vinf, opts);
+    FILE *fp = std::fopen (vinf.c_str (), "a");
+    std::fprintf (fp, "-2 %s\n", lgat.c_str ());
+    std::fclose (fp);
+    writeLgat (lgat, 1);
+    writeTrackerPage (v0, 0, 129, {{64, 0, FILE_HEAP, 0, {0}}}, 50, 0, -1);
+    setFormat (v0, 4);
+    setMtime (v0, t0);
+    VolumeRepository vols;
+    FileRegistry files;
+    FileDiscovery disc (vols, files, false, false);
+    CHECK (vols.resolveAndOpen (opts) && disc.discoverAll () && disc.trackerState () == 1);
+    CHECK (disc.refresh () && disc.refresh () && disc.lastRefreshShortCircuited ());
+
+    const std::vector<TrackSpec> both = {{64, 0, FILE_HEAP, 0, {0}}, {192, 0, FILE_HEAP, 0, {0}}};
+    writeFileHeader (v0, 0, 192, FILE_HEAP, 102, {{0, 3, 0xFULL}}, 12);
+    writeTrackerPage (v0, 0, 129, both, 60, 1, -1);	/* cannot be interpreted this time */
+    writeLgat (lgat, 2);
+    setMtime (v0, t0 + 10);
+    CHECK (disc.refresh () && !disc.lastRefreshShortCircuited ());
+    writeTrackerPage (v0, 0, 129, both, 60, 0, -1);
+    setMtime (v0, t0 + 10);
+    CHECK (disc.refresh () && !disc.lastRefreshShortCircuited ());
+    const int fi = files.find (0, 192);
+    CHECK (fi >= 0 && files[fi].tracked != 0);
+    CHECK (disc.refresh () && disc.lastRefreshShortCircuited ());
+    std::printf ("PASS a failed tracker read is repeated by the next refresh\n");
+  }
+
+  /* The index an overflow key file belongs to can change while every other header field stays. */
+  void caseOverflowKeyOwner (const std::string &dir)
+  {
+    const std::string v0 = dir + "/k0", vinf = dir + "/k_vinf";
+    Options opts;
+    setUp (v0, vinf, opts);
+    const auto put = [&v0] (INT32 root, int64_t lsa)
+    {
+      writeFileHeader (v0, 0, 192, FILE_BTREE_OVERFLOW_KEY, 102, {{0, 3, 0xFULL}}, lsa);
+      const BTID b = {{64, 0}, root};
+      const int fd = ::open (v0.c_str (), O_RDWR);
+      const off_t at = static_cast<off_t> (192) * kPgSz + userAreaOffset () + offsetof (FILE_HEADER, descriptor)
+		       + offsetof (FILE_OVF_BTREE_DES, btid);
+      CHECK (::pwrite (fd, &b, sizeof (b), at) == static_cast<ssize_t> (sizeof (b)));
+      ::close (fd);
+    };
+    put (70, 12);
+    writeTrackerPage (v0, 0, 129, {{64, 0, FILE_HEAP, 0, {0}}, {192, 0, static_cast<INT16> (FILE_BTREE_OVERFLOW_KEY), 0, {0}}},
+		      50, 0, -1);
+    setFormat (v0, 4);
+    VolumeRepository vols;
+    FileRegistry files;
+    FileDiscovery disc (vols, files, false, false);
+    CHECK (vols.resolveAndOpen (opts) && disc.discoverAll ());
+    const int fi = files.find (0, 192);
+    CHECK (fi >= 0 && files[fi].indexBtid.root_pageid == 70);
+    put (71, 13);
+    CHECK (disc.refresh ());
+    CHECK (files[fi].indexBtid.root_pageid == 71);
+    std::printf ("PASS an overflow key file follows its index\n");
+  }
+
   /* The child is a copy of this program until it execs itself under the server's name. */
   void caseExec (const std::string &dir)
   {
@@ -336,6 +480,10 @@ int main (int, char **argv)
   const std::string dir (d);
   caseOosSlot (dir);
   caseUnknownFormat (dir);
+  caseAddedVolume (dir, true);
+  caseAddedVolume (dir, false);
+  caseTrackerReadFails (dir);
+  caseOverflowKeyOwner (dir);
   caseExec (dir);
   const std::string rm = "rm -rf " + dir;
   (void) !std::system (rm.c_str ());

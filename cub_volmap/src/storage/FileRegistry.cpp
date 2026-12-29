@@ -379,10 +379,12 @@ namespace cub_volmap
     /* Pre-allocate changed sector lists and optional freeList/index before mutating read_. */
     std::vector<std::vector<SectorRef>> nextSects (work.size ());
     std::vector<unsigned char> sectsCopied (work.size (), 0);
+    std::vector<decltype (FileEntry::tablePages)> nextTablePages (work.size ());
     for (size_t wi = 0; wi < work.size (); wi++)
       {
 	const size_t i = work[wi];
 	const auto &ss = shadow_.files[i].sects;
+	nextTablePages[wi] = shadow_.files[i].tablePages;
 	if (i >= oldN || !sectsEqual (read_.files[i].sects, ss))
 	  {
 	    nextSects[wi] = ss;
@@ -420,7 +422,7 @@ namespace cub_volmap
 	  }
 	r.vfid = s.vfid;
 	r.hdrLsa = s.hdrLsa;
-	r.tablePages = s.tablePages;
+	r.tablePages.swap (nextTablePages[wi]);
 	if (sectsCopied[wi])
 	  {
 	    r.sects.swap (nextSects[wi]);

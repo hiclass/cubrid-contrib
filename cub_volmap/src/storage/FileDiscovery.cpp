@@ -1025,7 +1025,7 @@ namespace cub_volmap
 	const int rfd = vol.rawFd ();
 	if ((rfd >= 0 ? fstatfs (rfd, &sf) : statfs (vol.path ().c_str (), &sf)) != 0)
 	  {
-	    sf.f_type = 0;
+	    return FullPass::StatFailed;
 	  }
 	if (!isTrustedMtimeFs (static_cast<unsigned long> (sf.f_type)))
 	  {
@@ -1135,14 +1135,15 @@ namespace cub_volmap
 	return fullPass (FullPass::Changed);
       }
     long activeFiles = 0;
-    const int nf = files_.writeCount ();
+    const FileRegistry &files = files_;	/* the const accessor does not mark entries dirty */
+    const int nf = files.writeCount ();
     for (int fi = 0; fi < nf; fi++)
       {
-	if (files_.writeAt (fi).isTombstone ())
+	if (files.writeAt (fi).isTombstone ())
 	  {
 	    continue;
 	  }
-	if (files_.writeAt (fi).hdrLsa == 0)
+	if (files.writeAt (fi).hdrLsa == 0)
 	  {
 	    return fullPass (FullPass::IncompleteFile);
 	  }
@@ -1978,7 +1979,12 @@ namespace cub_volmap
 	  }
 	const OID newClassOid = FileEntry::extractClassOid (*fhead);
 	const INT32 rawType = readRawFileType (*fhead);
-	const bool identityChanged = (rawType != static_cast<INT32> (f.ftype))
+	const BTID &ovfOwner = fhead->descriptor.btree_key_overflow.btid;
+	const bool ovfOwnerChanged = f.ftype == FILE_BTREE_OVERFLOW_KEY
+				     && (ovfOwner.vfid.volid != f.indexBtid.vfid.volid
+					 || ovfOwner.vfid.fileid != f.indexBtid.vfid.fileid
+					 || ovfOwner.root_pageid != f.indexBtid.root_pageid);
+	const bool identityChanged = (rawType != static_cast<INT32> (f.ftype)) || ovfOwnerChanged
 				     || (fhead->time_creation != f.timeCreation)
 				     || (fhead->vpid_sticky_first.pageid != f.rootPage)
 				     || !OID_EQ (&newClassOid, &f.classOid);
