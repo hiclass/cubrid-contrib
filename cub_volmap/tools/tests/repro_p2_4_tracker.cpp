@@ -325,6 +325,45 @@ namespace
     CHECK (idx >= 0 && files[idx].tracked == 1 && vols.at (0).read ().owner[5] == idx);
     std::printf ("PASS case (e): a tracked file stays listed until its sector is reserved\n");
   }
+
+  /* Dropped file 256 comes before file 192 in the list, or after it, and 192 now owns sector 4. */
+  void caseDroppedReused (const std::string &dir, bool droppedFirst)
+  {
+    const std::string v0 = dir + (droppedFirst ? "/reuse1_v0" : "/reuse2_v0");
+    const std::string vinf = v0 + "inf";
+    writeVol (v0, 0, 6, 0x1F, 64);
+    writeFileHeader (v0, 0, 64, FILE_HEAP, 100, {{0, 1, 0x03ULL}}, 10);
+    writeBootHeapPage (v0, 0, 65, {128, 0});
+    writeFileHeader (v0, 0, 128, FILE_TRACKER, 101, {{0, 2, 0x03ULL}}, 11, {129, 0});
+    writeFileHeader (v0, 0, 192, FILE_HEAP, 102, {{0, 3, 0x0FULL}}, 12);
+    writeFileHeader (v0, 0, 256, FILE_HEAP, 103, {{0, 4, 0x0FULL}}, 13);
+    std::vector<TrackSpec> items = {{64, 0, FILE_HEAP, 0, {0}}, {256, 0, FILE_HEAP, 0, {0}}, {192, 0, FILE_HEAP, 0, {0}}};
+    if (!droppedFirst)
+      {
+	std::swap (items[1], items[2]);
+      }
+    writeTrackerPage (v0, 0, 129, items, 50, 0, -1);
+    writeVinf (vinf, v0);
+    Options opts;
+    opts.dbArg = vinf;
+    VolumeRepository vols;
+    FileRegistry files;
+    FileDiscovery disc (vols, files, false, false);
+    CHECK (vols.resolveAndOpen (opts) && disc.discoverAll () && disc.trackerState () == 1);
+    CHECK ((files.find (0, 256) < files.find (0, 192)) == droppedFirst);
+
+    writeTrackerPage (v0, 0, 129, {{64, 0, FILE_HEAP, 0, {0}}, {192, 0, FILE_HEAP, 0, {0}}}, 51, 0, -1);
+    writeFileHeader (v0, 0, 192, FILE_HEAP, 102, {{0, 3, 0x0FULL}, {0, 4, 0x01ULL}}, 14);
+    CHECK (disc.refresh ());
+    long dups = -1;
+    INT16 dv = -1;
+    DKNSECTS ds = -1;
+    disc.dupSectorSnapshot (dups, dv, ds);
+    CHECK (dups == 0 && files.find (0, 256) < 0);
+    CHECK (vols.at (0).read ().owner[4] == files.find (0, 192));
+    std::printf ("PASS case (f): reused sector belongs to the new file at once (dropped file listed %s)\n",
+		 droppedFirst ? "first" : "last");
+  }
 } // namespace
 
 int main ()
@@ -335,6 +374,8 @@ int main ()
   const std::string dir (d);
   caseTdeTracker (dir);
   caseTrackedOrGone (dir);
+  caseDroppedReused (dir, true);
+  caseDroppedReused (dir, false);
   caseUserSizeClamp (dir, "clamp_overflow", INT16_MAX);
   const int prv = userAreaOffset ();
   const int alignedHdr = static_cast<int> (DB_ALIGN (sizeof (FILE_EXTENSIBLE_DATA), MAX_ALIGNMENT));

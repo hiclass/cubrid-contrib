@@ -18,6 +18,7 @@
 #include "core/FormatUtil.hpp"
 
 #include <algorithm>
+#include <numeric>
 #include <atomic>
 #include <cerrno>
 #include <cstdio>
@@ -1891,12 +1892,22 @@ namespace cub_volmap
 	}
     };
 
-    for (int fi = 0; fi < existingCount; fi++)
+    /* Files in the tracker claim their sectors first: a dropped file's header page stays on disk
+     * after its sectors went to another file. */
+    std::vector<int> order (static_cast<size_t> (existingCount));
+    std::iota (order.begin (), order.end (), 0);
+    const bool byTracker = (trackerState () == 1);
+    if (byTracker)
       {
-	if ((fi & 63) == 0 && isStopped ())
+	std::stable_partition (order.begin (), order.end (), [this] (int i) { return files_.writeAt (i).tracked != 0; });
+      }
+    for (size_t oi = 0; oi < order.size (); oi++)
+      {
+	if ((oi & 63) == 0 && isStopped ())
 	  {
 	    return false;
 	  }
+	const int fi = order[oi];
 	FileEntry &f = files_.writeAt (fi);
 	if (f.isTombstone () || f.refreshedGen == rfEpoch_)
 	  {
@@ -1921,6 +1932,15 @@ namespace cub_volmap
 	  {
 	    invalidateFile (fi);
 	    continue;
+	  }
+	if (byTracker && f.tracked == 0 && hdrSect >= 0 && hdrSect < vol->writeNSectTotal ())
+	  {
+	    const int ow = vol->write ().owner[static_cast<size_t> (hdrSect)];
+	    if (ow >= 0 && ow != fi)
+	      {
+		invalidateFile (fi);	/* dropped: its header sector belongs to another file now */
+		continue;
+	      }
 	  }
 
 	FILEIO_PAGE_RESERVED pr;
