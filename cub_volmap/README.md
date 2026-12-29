@@ -57,6 +57,7 @@ sh tools/smoke-test.sh /path/to/<db>/<db>
 Additional regression check scripts in `tools/`:
 - `tools/check-readonly.sh [db_vinf]` — no write-capable call in `src/`, and (with a database and `strace`) no file opened for writing in batch or interactive runs
 - `tools/check-heap-slots.sh` — verifies `PAGE_HEAP` slot 0 / bestspace map dead stats, slot labels, and `[OOS]` gating
+- `tools/check-mirrored-defs.sh` — every copied engine definition, and every name `src/` uses from the 16 vendored headers, is in `tools/mirrored-defs.txt`
 - `tools/check-version-detect.sh` — verifies `_lgat` release validation, fallback guards, and v10.0 `BelowMin` handling
 - `tools/check-proc-monitor.sh [db-dir]` — verifies per-utility value-option parsing, attribution of a server by the files it holds (lock, inode), a real `file_lock=no` server (with `CUBRID` set), and a server in another PID/network namespace
 - `tools/check-diskio.sh` — verifies `/proc/diskstats` error clearing, transient recovery, PID-change reset, and overlayfs `/proc/<pid>/io` sampling

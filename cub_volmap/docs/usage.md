@@ -52,7 +52,7 @@ cub_volmap [옵션] <database-name | vinf-path | volume-file>
 > `--format=json`·`--check`·`--warn-idle` 을 `-i` 와 함께 주면 오류를 출력하고 종료코드 1 로 종료한다(`-i --deep` 은 L0 del/dead 집계를 위해 허용).
 
 ```
-  -V, --volume=N[,N]   지정 볼륨만 출력. 볼륨별 소견(findings, `file_sector_not_reserved` 포함)과 --check/--warn-idle 종료코드, 범위 밖 버전·미지원 저장 형식 경고(`WARNING`/`warning:`/`notes[]`/`-i` 배너)·종료코드 3 도 지정 볼륨 기준
+  -V, --volume=N[,N]   지정 볼륨만 출력. 볼륨별 소견(findings, `file_sector_not_reserved` 포함 — 미지원 버전·저장 형식 볼륨에 놓인 섹터와 그런 볼륨에 헤더가 있는 파일은 건너뜀)과 --check/--warn-idle 종료코드, 범위 밖 버전·미지원 저장 형식 경고(`WARNING`/`warning:`/`notes[]`/`-i` 배너)·종료코드 3 도 지정 볼륨 기준
                        (전역 탐색 소견인 duplicate_sector_owner · file_limit_exceeded 및 stale_file_entry 검사는 DB 전체에 범위 밖 볼륨이 있으면 계속 건너뜀.
                        미지원 저장 형식 볼륨이 하나라도 있으면 duplicate_sector_owner 를, 파일 헤더가 그 볼륨에 있으면 stale_file_entry 를 건너뜀).
                        숫자가 아니거나 존재하지 않는 volid 를 주면 오류 메시지와 함께 종료코드 1
@@ -110,7 +110,7 @@ cub_volmap [옵션] <database-name | vinf-path | volume-file>
 `[sp/rtn/tab]drill-down [1-3]box [f]iles [bksp]up [<>]volfile [r]efresh [a]uto [m]resid [!]diag [l]한글 [h]elp [q]uit` 순이다
 (`b` = 버퍼풀 층 토글 `--bufmap` 지정 시, `p` = 논리 체인 뷰, `c` = 커서 스타일 토글, `g` = ASCII 테두리·배지 — 키바에는 안 나오지만 동작한다).
 
-`[r]` 와 자동 새로고침(`a`)은 지도를 다시 읽을 뿐 아니라 **라이브 볼륨 목록(`rescanLiveVolumes`)도 재스캔**한다: `_vinf` 에 `addvoldb` 등으로 새로 추가된 영구 볼륨(vinf 미지정 시 볼륨 헤더 체인의 새 `next_volid` 포함)과 쿼리 spill 용 temp 볼륨(`<db>_t<NNNNN>`)을 즉시 목록에 반영하고, 이전에 실패해 스킵된 영구 볼륨이 복구되면 스킵·진단 항목을 자동 제거하며, 사라진 temp 볼륨을 제거하고 기존 영구 볼륨의 inode 변경 시 재시작 권고 경고를 띄운다. `DiskIoMonitor` 와 `ProcessMonitor::scan` 은 `gateActive` 와 무관하게 상시 실행(활성 1초/유휴 3초)되며, `gateActive` 는 보류(`hold_`) 일시정지만 제어한다(`a`·`m`·`b` 토글 시 즉시 1회 재판정해 헤더의 `server: ...` / 유틸리티 또는 `⏸ ... paused` 에 반영). `⚠ N [!]` 진단 배지는 초기 스캔 완료 후 및 새로고침·볼륨 목록 변경·볼륨 전환 시(`refreshLiveDiagnostics()`) 갱신된다.
+`[r]` 와 자동 새로고침(`a`)은 지도를 다시 읽을 뿐 아니라 **라이브 볼륨 목록(`rescanLiveVolumes`)도 재스캔**한다: `_vinf` 에 `addvoldb` 등으로 새로 추가된 영구 볼륨(vinf 미지정 시 볼륨 헤더 체인의 새 `next_volid` 포함)과 쿼리 spill 용 temp 볼륨(`<db>_t<NNNNN>`)을 즉시 목록에 반영하고(`-V` 를 주어도 영구 볼륨은 모두 연다 — `-V` 는 표시할 볼륨만 고른다), 이전에 실패해 스킵된 영구 볼륨이 복구되면 스킵·진단 항목을 자동 제거하며, 사라진 temp 볼륨을 제거하고 기존 영구 볼륨의 inode 변경 시 재시작 권고 경고를 띄운다. `DiskIoMonitor` 와 `ProcessMonitor::scan` 은 `gateActive` 와 무관하게 상시 실행(활성 1초/유휴 3초)되며, `gateActive` 는 보류(`hold_`) 일시정지만 제어한다(`a`·`m`·`b` 토글 시 즉시 1회 재판정해 헤더의 `server: ...` / 유틸리티 또는 `⏸ ... paused` 에 반영). `⚠ N [!]` 진단 배지는 초기 스캔 완료 후 및 새로고침·볼륨 목록 변경·볼륨 전환 시(`refreshLiveDiagnostics()`) 갱신된다.
 
 ### 옆에서 도는 것의 감지 (/proc 만 읽는다)
 
@@ -161,7 +161,7 @@ JSON(`server`·`maintenance`·`disk`)에 적히고, 인터랙티브에서는 2�
 - `allocated` 행: 바로 윗줄 가운데 실제로 할당된 용량과 비율. 할당이 없는 볼륨에는 나오지 않는다.
 - `files` 행: 종류별 파일 수. 한 파일이 여러 볼륨에 걸칠 수 있어 볼륨별로 나누지 않는다.
 
-터미널에서는 배치 출력과 대화형 화면이 같은 범례 줄을 쓴다(`MapText::legendLine`). 폭이 모자라면 대괄호를 빼고, 그래도 모자라면 짧은 말로 바꾸고, 끝에서부터 항목을 뺀다. 파이프·파일에서는 색으로만 구분되는 항목이 없는 범례를 쓴다. 기본 출력은 `[⠿⠾⠶⠴⠤] 100..20% allocated  [⠂] empty  [#] metadata  [?] unknown` 한 줄, `--simple` 은 종류 글자 설명을 더한 두 줄이다.
+터미널에서는 배치 출력과 대화형 화면이 같은 범례 줄을 쓴다(`MapText::legendLine`). 다만 종류별로 줄을 나누는 기본 배치 출력에서는 빈 칸이 그 줄의 색으로 나오므로 `reserved`·`not reserved` 대신 `[⠂] empty` 하나만 적는다. 폭이 모자라면 대괄호를 빼고, 그래도 모자라면 짧은 말로 바꾸고, 끝에서부터 항목을 뺀다. 파이프·파일에서는 색으로만 구분되는 항목이 없는 범례를 쓴다. 기본 출력은 `[⠿⠾⠶⠴⠤] 100..20% allocated  [⠂] empty  [#] metadata  [?] unknown` 한 줄, `--simple` 은 종류 글자 설명을 더한 두 줄이다.
 
 화면: 1행 범례 / 2행 `[vol ID] (n/N)` 볼륨 헤더 / 3행 공백 / 4행~ **라운드 프레임 지도** — 상단 테두리에 DB 이름과 할당 통계(pages/idle/owner switches/unknown), 하단 테두리에 시각과 볼륨 파일 경로가 inset으로 / 하단 인스펙션 2줄 + 키 목록 /
 하단 상태바 3줄. 한 볼륨 = 한 화면.
@@ -243,7 +243,7 @@ FINDINGS
 | fragmented_object | 위 영구 볼륨에서 가장 끼어 있는 객체 2개: 섹터 수·익스텐트 수·끼어든 상대 객체·경계 수 |
 | bufmap_snapshot_mismatch | `--bufmap` 스냅샷의 버퍼 페이지가 64장 이상이고 그중 90% 를 넘는 수가 이 영구 볼륨에 미할당 — 오래됐거나 다른 DB 의 스냅샷(임시 목적 볼륨과 `sweep_skipped` 로 미프로브된 미상 섹터가 남은 볼륨은 제외). 그 미만의 미할당분은 정상(해제 페이지가 BCB 에 남음)이라 배치 볼륨 상자의 `freed on disk N`(MB)·`-i` 상단 테두리의 `freed N`(페이지)으로만 표기 |
 
-소견과 별도로 **note** 가 있다(텍스트 `note:` 줄, JSON `notes[]`). `tde_encrypted_pages`·`sweep_skipped`·`findings_while_server_running`·`deep_page_id_mismatch`·`deep_sector_read_failed` 는 안내라 종료 코드에 들어가지 않으며, `unsupported_volume_version` 과 `storage_format_unsupported` 는 지원 범위 밖의 볼륨을 가까운 스펙으로 표시한 것이라 종료 코드 `3` 을 낸다.
+소견과 별도로 **note** 가 있다(텍스트 `note:` 줄, JSON `notes[]`). `tde_encrypted_pages`·`sweep_skipped`·`storage_format_mixed`·`findings_while_server_running`·`deep_page_id_mismatch`·`deep_sector_read_failed` 는 안내라 종료 코드에 들어가지 않으며, `unsupported_volume_version` 과 `storage_format_unsupported` 는 지원 범위 밖의 볼륨을 가까운 스펙으로 표시한 것이라 종료 코드 `3` 을 낸다.
 
 | note | 뜻 |
 |---|---|
@@ -262,7 +262,7 @@ FINDINGS
 자동화에서는 JSON 의 `skipped_volumes` 가 비어 있는지로 보고가 완전한지 판단한다.
 
 **지원 범위 밖 버전 (10.0 이하·11.5 초과·중간 미등록 버전)**: 볼륨이나 `_lgat` 에서 버전을 판별할 수 있으면 거부하지 않고 지원 목록(`src/storage/VolumeLayout.cpp` 의 `kSupportedVersions[]`)에서 가장 가까운 스펙으로 열어 보여 준다:
-- 최소 지원 버전보다 낮으면(`9.x`·`10.0` 등): 가장 낮은 스펙(`10.1`) 적용 (16B 헤더 9.x 단독 파일도 오프셋 16 매직으로 자동 식별; 헤더 레이아웃이 다르므로 `purpose`·`stab`·`sys_lastpage` 를 신뢰하지 않고 `purpose: "unknown"`·`stab_trusted: false` 로 표시)
+- 최소 지원 버전보다 낮으면(`9.x`·`10.0` 등): 가장 낮은 스펙(`10.1`) 적용 (16B 헤더 9.x 단독 파일도 오프셋 16 매직으로 자동 식별; 헤더 레이아웃이 다르므로 `purpose`·`stab`·`sys_lastpage` 를 신뢰하지 않고 `purpose: "unknown"`·`stab_trusted: false` 로 표시. 배치 출력에서는 이름이 `unknown N` 이고 예약 용량은 `?` 이며, 표의 합계에서 뺀다)
 - 최대 지원 버전보다 높으면(`12.0` 등): 가장 높은 스펙(`11.5`) 적용
 - 사이 버전인데 목록에 없으면: 그보다 작거나 같은 스펙 중 가장 높은 스펙 적용
 
@@ -323,7 +323,7 @@ JSON 최상위에는 정수 필드 `"schema_version": 1` 이 포함된다.
 | `"unknown"` | `/proc` 을 읽을 수 없음 / 같은 이름의 `cub_server` 가 있으나 권한이 없어 어떤 파일을 열었는지 확인하지 못함(`hidepid` 포함) / `_lgat` 이 잠겨 있으나 보유 프로세스가 이 PID 네임스페이스에서 보이지 않음(`log_lock_pid` 는 `-1`) | `"/proc not readable"` / `"/proc hidepid or permission restricted"` / `"the active log is locked by a process that is not visible from here"` |
 
 - **stdout 은 JSON 문서만 담는다.** 볼륨 열기 실패·레이아웃 판별 경고·`-B` 로드 실패·`--deep` 스킵 안내 같은 진단 메시지는 stderr 로만 나간다. 라이브 서버에서 spill 볼륨이 스캔 도중 사라져도 문서는 깨지지 않는다.
-- **`-V` 는 `volumes[]`, `compaction_priority[]`, `skipped_volumes[]`, 볼륨별·파일별 `findings[]`(`file_sector_not_reserved` 는 섹터가 놓인 볼륨 기준), `unsupported_volume_version`·`storage_format_unsupported` (`notes[]`/경고/종료코드 3) 를 함께 거른다**(`files[]`, `by_kind`, 그리고 DB 전체 범위 밖 여부에 따른 전역 탐색 소견 `duplicate_sector_owner`·`file_limit_exceeded`·`stale_file_entry` 건너뜀 여부는 DB 전체 기준). 지정한 volid 가 DB 에 존재하지 않으면 오류를 출력하고 종료코드 1 로 종료한다.
+- **`-V` 는 `volumes[]`, `compaction_priority[]`, `skipped_volumes[]`, 볼륨별·파일별 `findings[]`(`file_sector_not_reserved` 는 섹터가 놓인 볼륨 기준이며, 그 볼륨이나 파일 헤더가 놓인 볼륨이 미지원 버전·저장 형식이면 `-V` 와 무관하게 건너뜀), `unsupported_volume_version`·`storage_format_unsupported` (`notes[]`/경고/종료코드 3) 를 함께 거른다**(`files[]`, `by_kind`, 그리고 DB 전체 범위 밖 여부에 따른 전역 탐색 소견 `duplicate_sector_owner`·`file_limit_exceeded`·`stale_file_entry` 건너뜀 여부는 DB 전체 기준). 지정한 volid 가 DB 에 존재하지 않으면 오류를 출력하고 종료코드 1 로 종료한다.
 - 클래스·인덱스 이름 등은 JSON 문자열로 이스케이프된다(따옴표·백슬래시·제어문자·`0x7F` 및 비유효 UTF-8 바이트는 `\u00XX` 로 변환, 유효 UTF-8 은 유지). 텍스트 리포트는 원래 이름 그대로다.
 
 ## 5. 활용 예
@@ -382,6 +382,7 @@ cub_volmap /path/to/olddb_vinf                          # 서버 없는 장비�
 - **회귀 검사 스크립트 (`tools/`)**:
   - `tools/check-readonly.sh [db_vinf]` — `src/` 에 쓰기 호출이 없는지, 배치·인터랙티브 실행이 파일을 쓰기로 열지 않는지(`strace`) 검증
   - `tools/check-heap-slots.sh` — `PAGE_HEAP` 슬롯 0·bestspace map dead 제외, 라벨, `[OOS]` 조건 검증
+  - `tools/check-mirrored-defs.sh` — 엔진에서 베껴 온 정의와 `src/` 가 쓰는 내장 헤더 16개의 이름이 모두 `tools/mirrored-defs.txt` 에 있는지 검증
   - `tools/check-version-detect.sh` — `_lgat` 릴리스 검증, 미검증 폴백 차단, v10.0 `BelowMin` 처리 검증
   - `tools/check-proc-monitor.sh [db-dir]` — 유틸리티별 값 옵션 파싱, 연 파일(잠금·inode)에 의한 서버 귀속, `file_lock=no` 실서버(`CUBRID` 지정 시), 다른 PID·네트워크 네임스페이스의 서버 등록 검증
   - `tools/check-diskio.sh` — `/proc/diskstats` 오류 시 지표 초기화, 일시 오류 복구, PID 변경 초기화, overlayfs `/proc/<pid>/io` 독립 수집 검증
