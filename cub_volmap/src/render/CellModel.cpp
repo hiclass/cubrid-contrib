@@ -391,9 +391,6 @@ namespace cub_volmap
       {"\033[38;5;238m#\033[0m", "metadata", "\xeb\xa9\x94\xed\x83\x80\xeb\x8d\xb0\xec\x9d\xb4\xed\x84\xb0", "meta", "\xeb\xa9\x94\xed\x83\x80"},
       {"?", "unknown", "\xec\x86\x8c\xec\x9c\xa0\xec\x9e\x90 \xeb\xaf\xb8\xec\x83\x81", "unknown", "\xeb\xaf\xb8\xec\x83\x81"},
     };
-    constexpr size_t kLegendCount = sizeof (kLegend) / sizeof (kLegend[0]);
-    constexpr size_t kLegendKinds = 4;	/* the leading file kinds */
-    constexpr size_t kLegendReserved = 5;	/* the two single-dot samples */
 
     std::string legendItem (const LegendItem &it, bool ko, bool brackets, int repeat, bool brief = false)
     {
