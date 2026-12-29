@@ -555,7 +555,7 @@ namespace cub_volmap
 	if (!singleVolumeMode && !vols_.empty ())
 	  {
 	    bool chainChanged = false;
-	    walkNoVinfChain (vols_.back ().get (), nullptr, false, chainChanged);
+	    walkNoVinfChain (vols_.back ().get (), false, chainChanged);
 	  }
 
 	(void) scanTempVolumes (opts.volFilter, false);
@@ -959,7 +959,7 @@ namespace cub_volmap
       }
   }
 
-  void VolumeRepository::walkNoVinfChain (Volume *lastPerm, const VolIdFilter *filter, bool quiet, bool &changedOut)
+  void VolumeRepository::walkNoVinfChain (Volume *lastPerm, bool quiet, bool &changedOut)
   {
     if (lastPerm == nullptr || vols_.empty ())
       {
@@ -1013,14 +1013,6 @@ namespace cub_volmap
 	  {
 	    appendChainNoteUnique ("chain: vol " + std::to_string (nextId) + " using basename fallback " + nextPath
 				   + " (header: " + storedNext + ")");
-	  }
-	if (filter != nullptr && filter->isEnabled () && !filter->isSelected (nextId))
-	  {
-	    if (!VolumeLayoutDetector::readChainHeaderFromFile (nextPath, cur))
-	      {
-		break;
-	      }
-	    continue;
 	  }
 	OpenError nerr;
 	if (!openVolume (nextPath, nerr, quiet, true, nextId))
@@ -1076,7 +1068,8 @@ namespace cub_volmap
 	    listedIds.reserve (entries.size ());
 	    for (const auto &e : entries)
 	      {
-		if (e.volid < 0 || (filter.isEnabled () && !filter.isSelected (e.volid)))
+		/* Every permanent volume is opened, as at start; -V only limits what is shown. */
+		if (e.volid < 0)
 		  {
 		    continue;
 		  }
@@ -1151,7 +1144,7 @@ namespace cub_volmap
 	  }
 	if (lastPerm != nullptr && !singleVolumeMode_)
 	  {
-	    walkNoVinfChain (lastPerm, &filter, quiet, changed);
+	    walkNoVinfChain (lastPerm, quiet, changed);
 	  }
       }
 

@@ -108,7 +108,7 @@ namespace cub_volmap
       void readConfTempPath ();
       void noteMissingRelocatedLog ();
       void appendChainNoteUnique (const std::string &note);
-      void walkNoVinfChain (Volume *lastPerm, const VolIdFilter *filter, bool quiet, bool &changedOut);
+      void walkNoVinfChain (Volume *lastPerm, bool quiet, bool &changedOut);
       bool resolveVinfEntryPath (const VinfEntry &e, std::string &resolvedOut) const;
       void recordMissingRelocated (const VinfEntry &e, const std::string &lookedAt);
 
