@@ -17,6 +17,7 @@
 #ifndef CUB_VOLMAP_CORE_IO_THROTTLE_HPP_
 #define CUB_VOLMAP_CORE_IO_THROTTLE_HPP_
 
+#include <algorithm>
 #include <atomic>
 #include <cerrno>
 #include <cstddef>
@@ -52,6 +53,12 @@ namespace cub_volmap
 	  {
 	    tokens_ = burstBytes_;
 	  }
+      }
+
+      /* Rate while the server is busy: a quarter of the cap, 5 MB/s at least, never above the cap. */
+      static int busyRateMbS (int limitMbS) noexcept
+      {
+	return (limitMbS > 0) ? std::min (limitMbS, std::max (5, limitMbS / 4)) : 0;
       }
 
       double rateBytesPerSec () const noexcept { return bytesPerSec_; }

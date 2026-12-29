@@ -413,7 +413,7 @@ namespace cub_volmap
     clock_gettime (CLOCK_MONOTONIC, &now);
     const bool idle = (now.tv_sec - lastKeySec_.load (std::memory_order_relaxed)) > 2;
     const bool busy = io_.isBusy ();
-    const int effRate = (ioLimitMbS_ > 0) ? (busy ? std::max (5, ioLimitMbS_ / 4) : ioLimitMbS_) : 0;
+    const int effRate = busy ? IoThrottle::busyRateMbS (ioLimitMbS_) : ioLimitMbS_;
     scanThrottle_.setRateMbS (effRate);
     const bool done = discovery_.stepProgressive (busy ? 128 : 1024, idle && !busy, true, busy,
 						  (effRate > 0) ? &scanThrottle_ : nullptr);

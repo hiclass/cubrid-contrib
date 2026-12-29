@@ -140,7 +140,7 @@ namespace cub_volmap
     const int prv = userAreaOffset ();
     const size_t osPg = osPageSize ();
     const int baseRate = (ioLimitMbS > 0) ? ioLimitMbS : 0;
-    const int busyRate = (baseRate > 0) ? std::max (5, baseRate / 4) : 0;
+    const int busyRate = IoThrottle::busyRateMbS (baseRate);
     IoThrottle throttle (baseRate);
     struct timespec lastSample{};
     clock_gettime (CLOCK_MONOTONIC, &lastSample);

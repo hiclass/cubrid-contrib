@@ -136,6 +136,8 @@ done
 "$TMP/asan/repro_p1_8"
 "$CXX" $FLAGS_asan $INC "$SELF/repro_p1_12.cpp" $OBJS_asan -o "$TMP/asan/repro_p1_12"
 "$TMP/asan/repro_p1_12"
+"$CXX" $FLAGS_asan $INC "$SELF/repro_io_limit.cpp" $OBJS_asan -o "$TMP/asan/repro_io_limit"
+"$TMP/asan/repro_io_limit"
 "$CXX" $FLAGS_asan $INC "$SELF/repro_p2_4_tracker.cpp" $OBJS_asan -o "$TMP/asan/repro_p2_4_tracker"
 "$TMP/asan/repro_p2_4_tracker"
 "$CXX" $FLAGS_asan $INC "$SELF/repro_ni5_shortcircuit.cpp" $OBJS_asan -o "$TMP/asan/repro_ni5_shortcircuit"

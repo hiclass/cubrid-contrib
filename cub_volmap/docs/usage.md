@@ -72,6 +72,7 @@ cub_volmap [옵션] <database-name | vinf-path | volume-file>
                        mincore 를 믿을 수 없는 계정(소유자·쓰기 권한자·root 가 아님)에서는 반납 대상을 가릴 수 없어
                        거부한다(종료코드 1) — DB 소유 계정으로 실행
       --io-limit=MB/S  `--deep` 및 TUI 점진 스캔 자체 읽기 대역폭 상한 (기본 `0` = 무제한; 운영 중 DB 에서 켤 때 지정).
+                       서버 I/O 가 혼잡하면 상한의 1/4(최소 5MB/s, 단 지정한 상한은 넘지 않음)로 낮춘다
                        새로고침(`r`·자동)과 `--deep` 없는 배치 실행에는 적용되지 않는다
       --check          무결성 소견(findings) 리포트 — 소견 존재 시 종료코드 2
       --format=json    JSON 출력 (schema_version=1, volumes/files/findings/notes + discovery/server/maintenance/disk/chain_notes; `--deep`·`-m` 메트릭은 스키마에 없어 스캔을 건너뛰며 stderr 로 스킵 안내, `-B` 로드 실패도 stderr 출력)
