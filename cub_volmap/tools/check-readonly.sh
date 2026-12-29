@@ -75,8 +75,7 @@ def judge(name, log, tty_ok):
 
 j = json.loads(subprocess.run([BIN, "--format=json", DB], capture_output=True, text=True).stdout)
 pages = [int(f["vfid"].split("|")[1]) for f in j["files"] if f["vfid"].startswith("0|")][:4]
-label = os.path.basename(DB)
-label = label[:-5] if label.endswith("_vinf") else label
+label = j["db"]
 snap = TMP + "/snap.bcb"
 with open(snap, "wb") as f:
     f.write(struct.pack("<8sIIqqiiiiQQQQ32s", b"CBCBMAP1", 1, 32, 0, 0, 100, len(pages), 0, j["volumes"][0]["iopagesize"],

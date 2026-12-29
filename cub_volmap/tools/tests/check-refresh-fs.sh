@@ -28,7 +28,7 @@ BIN=${BIN:-$ROOT/cub_volmap}
 VINF=${1:?usage: sh tools/tests/check-refresh-fs.sh <db_vinf>}
 if [ "${VOLMAP_FS_NS:-}" != 1 ]; then
   if ! unshare -m true 2>/dev/null; then echo "-> SKIPPED (cannot create a mount namespace)"; exit 0; fi
-  VOLMAP_FS_NS=1 BIN=$BIN exec unshare -m sh "$0" "$VINF"
+  VOLMAP_FS_NS=1 BIN="$BIN" exec unshare -m sh "$0" "$VINF"
 fi
 mount --make-rprivate / 2>/dev/null || true
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/volmap-fs.XXXXXX")

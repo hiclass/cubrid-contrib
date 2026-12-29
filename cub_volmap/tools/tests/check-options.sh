@@ -90,7 +90,7 @@ $(python3 - "$TMP" <<'PY'
 import json, sys
 d = json.load(open(sys.argv[1]))
 sv = d.get("schema_version", -1)
-perm_idles = [v["idle_pct"] for v in d["volumes"] if v["purpose"] != "temporary" and v["sectors_reserved"] > 0]
+perm_idles = [v["idle_pct"] for v in d["volumes"] if v["purpose"] != "temporary" and (v["sectors_reserved"] or 0) > 0]
 print(int(max(perm_idles)) if perm_idles else 0, sv)
 PY
 )
