@@ -89,10 +89,23 @@ def lanes(b):
     return [l for l in t.split("\n") if re.match(r"\u2502 [a-z/]+ *\u2502.*\u2502$|\u251c", l)]
 plain, simple = to_file(["-w", "80"]), to_file(["--simple", "-w", "80"])
 term = on_pty(["-w", "80"])
+sums = {}
+for l in lanes(plain):                      # the figures of the lines add up to the table
+    c = l.split("\u2502")
+    if len(c) == 5 and c[1].strip() != "unreserved":
+        n = [float(v.replace("-", "0")) for v in c[3].split()]
+        sums["all"] = [a + b for a, b in zip(sums.get("all", [0, 0]), n)]
+rows = table(plain)
+tot = next(i for i, r in enumerate(rows) if r[0] == "total")
+def last(r):
+    return [float(x) for x in r if re.match(r"[0-9.]+$", x)][-1]
+nline = sum(1 for l in lanes(plain) if l[:1] == "\u2502")
+near = all(abs(a - b) <= 0.05 * nline + 0.05 for a, b in zip(sums["all"], (last(rows[tot + 1]), last(rows[tot][:-1]))))
 head = [w for w in table(plain)[0][1:]]
 order = ["meta", "cat/sys", "data", "oos/ovf", "index", "temp", "unknown", "reserved", "size"]
 for what, ok in ((f"the {len(lanes(term))} kind lines and dividers in a file equal the terminal ones", len(lanes(term)) > 0 and lanes(plain) == lanes(term)),
                  ("--simple: the same table as the default output", table(simple) == table(plain)),
+                 (f"allocated and reserved of the lines {sums['all'][0]:.1f} {sums['all'][1]:.1f} add up to the table", near),
                  ("table columns in order: " + " ".join(head), head == [w for w in order if w in head]
                   and head[0] == "meta" and head[-2:] == ["reserved", "size"])):
     bad += not ok
