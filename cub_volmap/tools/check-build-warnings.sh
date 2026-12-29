@@ -17,7 +17,8 @@
 # check-build-warnings.sh - verify both dev (g++, build_standalone.sh) and
 #                           release (clang++, build_release.sh) build with 0 warnings.
 #
-# Usage: sh tools/check-build-warnings.sh
+# Usage: [GXX=g++] [CXX=clang++] sh tools/check-build-warnings.sh
+#   CXX applies to the release build only; the dev build always uses GXX.
 set -eu
 
 SELF=$(cd "$(dirname "$0")" && pwd)
@@ -43,6 +44,6 @@ check_one() {
   echo "  ok  0 warnings"
 }
 
-check_one "dev-g++" env SHOW_WARNINGS=1 OUT="$TMP/cub_volmap-dev" sh "$ROOT/tools/build_standalone.sh"
+check_one "dev-g++" env CXX="${GXX:-g++}" SHOW_WARNINGS=1 OUT="$TMP/cub_volmap-dev" sh "$ROOT/tools/build_standalone.sh"
 check_one "release-clang++" env SHOW_WARNINGS=1 OUT="$TMP/cub_volmap-rel" sh "$ROOT/tools/build_release.sh"
 echo "-> PASS"
