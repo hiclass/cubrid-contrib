@@ -282,6 +282,8 @@ namespace cub_volmap
       unsigned lastDiagSliceGen_ = static_cast<unsigned> (-1);
       int lastDiagVolCount_ = -1;
       bool lastDiagScanActive_ = true;
+      bool lastDiagPermChanged_ = false;
+      int lastDiagFailVol_ = -1;	// volume of the refresh I/O error, -1 = none
       std::string pendingKeys_;
 
       /* Double-click tracker. */

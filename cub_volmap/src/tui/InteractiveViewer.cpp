@@ -654,9 +654,11 @@ namespace cub_volmap
                    MapText::volumeStats (vol, res, alloc, switches, scanning ? -1 : unknown, "", narrow, !scanning).c_str (),
                    resinfo.c_str ());
 
-    if (vols_.hasUnsupportedSelected (opts_.volFilter))
+    const std::string ub = vols_.hasUnsupportedSelected (opts_.volFilter)
+			     ? vols_.unsupportedBannerSelected (opts_.volFilter)
+			     : vols_.storageFormatBannerSelected (opts_.volFilter);
+    if (!ub.empty ())
       {
-	const std::string ub = vols_.unsupportedBannerSelected (opts_.volFilter);
 	const int cut = DisplayWidth::clip (ub.c_str (), std::max (1, scrCols - 4));
 	std::printf ("\033[2K\033[33m! %.*s\033[0m\r\n", cut, ub.c_str ());
       }
@@ -666,7 +668,11 @@ namespace cub_volmap
       }
     const char *dbn = opts_.dbName.empty () ? "?" : opts_.dbName.c_str ();
     const int room = mapw_ - 10 - DisplayWidth::measure (dbn);
-    if (room > 0 && DisplayWidth::measure (stats) > room)
+    if (room <= 0)
+      {
+	stats[0] = '\0';
+      }
+    else if (DisplayWidth::measure (stats) > room)
       {
 	int cut = DisplayWidth::clip (stats, room);
 	stats[cut] = '\0';
@@ -2001,6 +2007,8 @@ namespace cub_volmap
     lastDiagSliceGen_ = discovery_.scanSliceGen ();
     lastDiagVolCount_ = vols_.count ();
     lastDiagScanActive_ = scanActive;
+    lastDiagPermChanged_ = permInodeChanged_;
+    lastDiagFailVol_ = hasIoFail ? static_cast<int> (failVol) : -1;
   }
 
   bool
@@ -2013,6 +2021,10 @@ namespace cub_volmap
     if (vols_.hasUnsupportedSelected (opts_.volFilter))
       {
 	lines.emplace_back ("  warning: " + vols_.unsupportedBannerSelected (opts_.volFilter));
+      }
+    if (vols_.hasUnsupportedStorageFormatSelected (opts_.volFilter))
+      {
+	lines.emplace_back ("  warning: " + vols_.storageFormatBannerSelected (opts_.volFilter));
       }
     lines.emplace_back ("  process: " + proc_.serverStateDescription (vols_.logInfo ().shutdownState));
     if (io_.state () == 1)
@@ -2054,6 +2066,10 @@ namespace cub_volmap
     for (int vi = 0; vi < vols_.count (); vi++)
       {
 	const Volume &v = vols_.at (vi);
+	if (!opts_.volFilter.isSelected (v.volId ()))
+	  {
+	    continue;
+	  }
 	const auto &vr = v.read ();
 	long uvCount = 0;
 	const size_t lim = std::min<size_t> (static_cast<size_t> (v.nSectTotal ()), vr.ownerUnverified.size ());
@@ -3141,8 +3157,12 @@ namespace cub_volmap
 	Volume &vol = vols_.at (vi_);
 	const unsigned diagSgen = discovery_.scanSliceGen ();
 	const bool diagScan = discovery_.isScanActive ();
+	INT16 diagFailVol = -1;
+	int diagFailErrno = 0;
 	if (rgen != lastDiagRefreshGen_ || diagSgen != lastDiagSliceGen_ || vols_.count () != lastDiagVolCount_
-	    || diagScan != lastDiagScanActive_)
+	    || diagScan != lastDiagScanActive_ || permInodeChanged_ != lastDiagPermChanged_
+	    || (discovery_.lastRefreshIoFail (diagFailVol, diagFailErrno) ? static_cast<int> (diagFailVol) : -1)
+		 != lastDiagFailVol_)
 	  {
 	    refreshLiveDiagnostics ();
 	  }

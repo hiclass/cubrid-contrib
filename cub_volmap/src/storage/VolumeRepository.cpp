@@ -259,6 +259,21 @@ namespace cub_volmap
     return false;
   }
 
+  std::string VolumeRepository::storageFormatBannerSelected (const VolIdFilter &filter) const
+  {
+    std::string list;
+    for (const auto &v : vols_)
+      {
+	if (filter.isSelected (v->volId ()) && v->isUnsupportedStorageFormat ())
+	  {
+	    list += (list.empty () ? "vol " : ", vol ") + std::to_string (static_cast<int> (v->volId ())) + " = "
+		    + std::to_string (static_cast<int> (v->storageFormat ()));
+	  }
+      }
+    return list.empty () ? "" : "unsupported storage format (" + list + ") - shown using format "
+				+ std::to_string (kMaxSupportedStorageFormat) + " layout, values may be wrong";
+  }
+
   bool VolumeRepository::unsupportedInfoSelected (const VolIdFilter &filter, std::string &detectedOut,
 						  std::string &appliedSpecOut) const
   {

@@ -91,6 +91,7 @@ namespace cub_volmap
 				    std::string &appliedSpecOut) const;
       std::string unsupportedBanner () const;
       std::string unsupportedBannerSelected (const VolIdFilter &filter) const;
+      std::string storageFormatBannerSelected (const VolIdFilter &filter) const;
 
       void warnIfUnsupported () const;
       void warnIfUnsupported (const VolIdFilter &filter) const;
