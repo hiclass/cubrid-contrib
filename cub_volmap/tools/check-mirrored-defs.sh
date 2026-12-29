@@ -41,7 +41,8 @@ awk 'NF != 4 { print "malformed line: " $0 }' "$TMP/rows" > "$TMP/err"
 [ -s "$TMP/rows" ] || echo "no entry in $LIST" >> "$TMP/err"
 
 # 1. storage_ondisk_layout.hpp
-awk '/^(struct|union|enum) +[A-Za-z_0-9]+ *$/ || /^(struct|union|enum) +[A-Za-z_0-9]+ *(:.*)?[{]/ { print $2 }
+awk '/^enum +(class|struct) +[A-Za-z_0-9]+/ { n = $3; sub(/[^A-Za-z_0-9].*/, "", n); print n; next }
+     /^(struct|union|enum) +[A-Za-z_0-9]+ *$/ || /^(struct|union|enum) +[A-Za-z_0-9]+ *(:.*)?[{]/ { print $2 }
      /^[}] *[A-Za-z_0-9]+ *;/ { sub(/^[}] */, ""); sub(/ *;.*/, ""); print }
      /^# *define +[A-Za-z_0-9]+[ \t(]+[^ \t]/ { n = $0; sub(/^# *define +/, "", n); sub(/[^A-Za-z_0-9].*/, "", n); print n }
      /^typedef / && !/^typedef +(struct|union|enum)/ { n = $0; sub(/ *;.*/, "", n); sub(/.*[ *]/, "", n); print n }
@@ -58,12 +59,13 @@ find src -name '*.cpp' -o -name '*.hpp' | sort > "$TMP/srcs"
 cat $(cat "$TMP/srcs") | tr -c 'A-Za-z0-9_' '\n' | grep -E '^[A-Z][A-Z0-9_]+$' | sort -u > "$TMP/used"
 awk '$4 == "vendored" { print $1, $2 }' "$TMP/rows" > "$TMP/vend"
 : > "$TMP/covered"
-for h in $(awk '{ print $2 }' "$TMP/vend" | sort -u); do
+: > "$TMP/defined"
+for h in $(cd "$HDR" && find include src -name '*.h' -o -name '*.hpp' | sort); do
   names=$(awk -v h="$h" '$2 == h { printf "%s ", $1 }' "$TMP/vend")
   awk -v NAMES="$names" -f "$DEFS" "$HDR/$h" > "$TMP/d"
   awk -F '\t' -v h="$h" '$2 == "-" { print "listed but not defined: " $1 " (" h ")" }' "$TMP/d" >> "$TMP/err"
   # enumerators of a listed enum, and the upper-case typedef of a listed tag
-  awk -F '\t' '{ print $1 } $2 ~ /^(enum)?[ A-Za-z_0-9]*[{][A-Z_0-9]+[=,}]/ { print $2 }' "$TMP/d" \
+  awk -F '\t' '{ print $1 } $2 ~ /^(enum)?[ A-Za-z_0-9]*[{][A-Z_0-9]+[=,}]/ { gsub(/=[^,}]*/, "", $2); print $2 }' "$TMP/d" \
     | tr -c 'A-Za-z0-9_' '\n' >> "$TMP/covered"
   for n in $names; do
     sed -n "s/^ *typedef  *\(struct\|union\|enum\)  *$n  *\([A-Z][A-Z0-9_]*\) *;.*/\2/p" "$HDR/$h" >> "$TMP/covered"

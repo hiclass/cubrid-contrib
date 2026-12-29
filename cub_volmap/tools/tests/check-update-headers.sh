@@ -55,6 +55,24 @@ printf 'static int unusedForTest = CUBRID_MAGIC_LOG_INFO[0];\n' >> "$T/src/core/
 guard; expect "guard: vendored name used but unlisted" 1 "$rc" "CUBRID_MAGIC_LOG_INFO"; restore src/core/FormatUtil.cpp
 sed '/^spage_slot /d' "$ROOT/tools/mirrored-defs.txt" > "$T/tools/mirrored-defs.txt"
 guard; expect "guard: row removed from the list" 1 "$rc" "spage_slot"; restore tools/mirrored-defs.txt
+for n in DB_ALIGN OID_EQ; do                    # headers that had no row, or have none
+  sed -E "/^(ignore )?$n /d" "$ROOT/tools/mirrored-defs.txt" > "$T/tools/mirrored-defs.txt"
+  guard; expect "guard: used name of any vendored header ($n)" 1 "$rc" "not in the list: $n"
+done
+restore tools/mirrored-defs.txt
+sed "/^#endif.*_STORAGE_ONDISK/d" "$ROOT/$L" > "$T/$L"; printf 'enum class new_scoped : int\n{\n  A\n};\n#endif\n' >> "$T/$L"
+guard; expect "guard: unlisted enum class" 1 "$rc" "not in the list: new_scoped"; restore "$L"
+
+def() { printf '%s\n' "$2" | awk -v NAMES="$1" -f "$T/tools/mirrored-defs.awk" > "$TMP/out"; rc=0
+  printf '%s\t%s\n' "$1" "$3" | cmp -s - "$TMP/out" || rc=1; }
+def M '#define M(a) \
+  ((a) + 1)   // note' '|M(a)((a)+ 1)'
+expect "extract: // comment in a continued #define" 0 "$rc"
+def thing 'const char *u = "/*"; const char b = '"'}'"';
+struct thing { int a; /* } */ int b; };' 'struct thing{int a;int b;}'
+expect "extract: comment marks and a brace in literals before it" 0 "$rc"
+def KIND 'typedef enum { A = '"'}'"', B = '"'\\''"', C } KIND;' "{A='}',B='\\'',C}"
+expect "extract: brace and escaped quote as enumerator values" 0 "$rc"
 
 BASE_SHA=$(awk -F= '/^COMMIT_SHA=/ { print $2; exit }' "$ROOT/third_party/cubrid_headers/HEADER_SOURCE.txt")
 if [ -z "$CLONE" ] || ! git -C "$CLONE" cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
@@ -98,6 +116,12 @@ rc=0; SRC="$E" BASE=0000000000000000000000000000000000000000 sh "$T/tools/update
 expect "check: unknown baseline" 3 "$rc"
 c=$(edit src/storage/slotted_page.h 's/Length of record/Record length/')
 run "$c"; expect "check: comment inside a structure" 4 "$rc" "SOURCE CHANGED, no listed definition differs"
+c=$(edit src/base/memory_alloc.h 's|^\( *(((offset) + (align) - 1) & ~((align) - 1))\)$|\1 // note|')
+run "$c"; expect "check: // comment in a continued #define" 4 "$rc"
+c=$(edit src/storage/slotted_page.h '/^typedef struct spage_slot/i static const char *const pattern = "/*";')
+run "$c"; expect "check: comment mark inside a string" 4 "$rc"
+c=$(edit src/base/memory_alloc.h 's/^#define MAX_ALIGNMENT .*/#define MAX_ALIGNMENT INT_ALIGNMENT/')
+run "$c"; expect "check: alignment of the file tables changed" 2 "$rc" "DEFINITION CHANGED: MAX_ALIGNMENT"
 c=$(edit src/storage/heap_file.c '$a int unrelated_function (void);')
 run "$c"; expect "check: unrelated code" 4 "$rc"
 c=$(edit src/base/error_code.h '$a #define ER_NEW -99999')

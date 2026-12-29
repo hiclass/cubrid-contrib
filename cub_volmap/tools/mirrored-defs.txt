@@ -104,6 +104,9 @@ OR_RECORD_MVCC_FLAG_MASK        src/base/object_representation_constants.h OR_RE
 NULL_REPRID                     src/storage/storage_common.h      NULL_REPRID                     vendored
 VOLID_MAX                       src/storage/storage_common.h      VOLID_MAX                       vendored
 OR_RECORD_FLAG_HAS_OOS          src/base/object_representation_constants.h OR_RECORD_FLAG_HAS_OOS          src/ondisk/CubridHeaders.hpp
+DB_ALIGN                        src/base/memory_alloc.h          DB_ALIGN                        vendored
+MAX_ALIGNMENT                   src/base/memory_alloc.h          MAX_ALIGNMENT                   vendored
+DOUBLE_ALIGNMENT                src/base/memory_alloc.h          DOUBLE_ALIGNMENT                vendored
 ignore oos_record_header_v1 frozen layout of storage formats 1 and 2
 ignore DB_PAGESIZE run-time page size, the tool detects it from the volume
 ignore OID_EQ comparison macro
@@ -113,3 +116,17 @@ ignore VPID_EQ comparison macro
 ignore VPID_ISNULL comparison macro
 ignore VSID_INITIALIZER initializer, not used on disk
 ignore S_ISREG portability macro
+ignore INT8 fixed-width integer type
+ignore INT16 fixed-width integer type
+ignore INT32 fixed-width integer type
+ignore INT64 fixed-width integer type
+ignore UINT32 fixed-width integer type
+ignore UINT64 fixed-width integer type
+ignore F_OK system constant, porting.h only defines it on Windows
+ignore R_OK system constant, porting.h only defines it on Windows
+ignore W_OK system constant, porting.h only defines it on Windows
+ignore O_RDONLY system constant, porting.h only defines it on Windows
+ignore PATH_MAX system constant, porting.h only defines it on Windows
+ignore POLLERR system constant, porting.h only defines it on Windows
+ignore POLLHUP system constant, porting.h only defines it on Windows
+ignore POLLIN system constant, porting.h only defines it on Windows
