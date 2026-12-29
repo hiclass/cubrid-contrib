@@ -659,6 +659,7 @@ namespace cub_volmap
     for (const VolumeStat &st : stats)
       {
 	Volume &vol = *st.vol;
+	std::fprintf (fp, "%s", &st == &stats.front () ? "" : "\n");
 	frame.top (volumeLabel (st) + ": " + realPath (vol.path ()), rightOf (st));
 	for (const std::string &n : volumeNotes (st, sameFmt))
 	  {
