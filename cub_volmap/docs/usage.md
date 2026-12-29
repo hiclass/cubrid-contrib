@@ -13,15 +13,16 @@ cub_volmap [옵션] <database-name | vinf-path | volume-file>
        (별도 매직 검사 없음).
      - `/` 가 포함된 경로가 없거나 일반 파일이 아니면 DB 이름 탐색으로 넘어가지 않고 즉시 오류와 함께
        종료코드 1 로 종료한다.
-  b. 그 외(`/` 없고 내용이 vinf 가 아닌 인자)는 DB 이름으로 보고 다음 순서를 모두 확인해, 동일 DB
-     중복(`sameFileEntity` · `vinfContainsFile`)을 합친 뒤 2개 이상 맞으면 후보를 나열
-     (`databases.txt` 등록 여부·실행 중인 서버 PID 확인 시 병기)하고 실제 후보 경로(예: ./<name> 또는 ./<name>_vinf)나 전체 경로를
-     지정하라는 안내와 함께 자동 선택 없이 종료코드 1 로 종료한다. 하나도 없으면 시도한 경로(환경 변수
-     미설정·`databases.txt` 열기 실패 사유 포함)를 전부 나열하고 종료코드 1 로 종료한다:
+  b. 그 외(`/` 없고 내용이 vinf 가 아닌 인자)는 DB 이름으로 보고, 등록된 DB 의 `<name>_vinf` 를 연다:
        1) `$CUBRID_DATABASES/databases.txt`
        2) `$CUBRID/databases/databases.txt`
-       3) `./<name>_vinf`
-       4) ./<name> (페이지 0 이 유효한 볼륨 파일인 경우; 파일이 있으나 헤더가 인식되지 않으면 tried: 목록에 사유와 ./<name> 직접 지정 안내를 표시)
+     - 현재 디렉터리에 이름이 같은 다른 파일(`./<name>_vinf`, `./<name>`)이 있어도 등록된 DB 를 열고, 그 파일은
+       표준 오류에 한 줄로 알린다. 그 파일을 보려면 `./<name>` 처럼 경로로 지정한다.
+     - 등록된 DB 가 없으면 현재 디렉터리의 `./<name>_vinf`, `./<name>`(페이지 0 이 유효한 볼륨 파일) 을 연다.
+     - 같은 이름이 서로 다른 DB 로 두 번 이상 등록돼 있거나, 등록 없이 현재 디렉터리에서 서로 다른 DB 가 둘 맞으면
+       자동으로 고르지 않는다. 후보(등록 여부, 실행 중인 서버 PID)를 나열하고 종료코드 1 로 끝낸다.
+     - 하나도 없으면 시도한 경로와 사유(환경 변수 미설정, `databases.txt` 열기 실패, 볼륨 헤더 미인식)를 나열하고
+       종료코드 1 로 끝낸다.
   c. vinf 없이 볼륨 파일로 열었을 때 영구 볼륨은 페이지 0 의 `DISK_VOLUME_HEADER.next_volid` 와
      `offset_to_next_vol_fullname`(`var_fields`) 체인으로 잇는다(10.1~11.3 의 8바이트 시프트는
      `probeVolCreation` 방식 재사용).
@@ -96,7 +97,7 @@ cub_volmap [옵션] <database-name | vinf-path | volume-file>
 **owner switches** = 지도에서 톤이 반전된 횟수 = 파일 교대 배치(조각화) 지표.
 소형 DB에서는 파일이 1MB 섹터 단위로 올림 예약되므로 idle%가 높게 나오는 것이 정상이다.
 
-`database-name`은 `$CUBRID_DATABASES/databases.txt` → `$CUBRID/databases/databases.txt` → `./<name>_vinf` → `./<name>` 순으로 해석하며, 존재하는 파일(`*_vinf` 또는 볼륨 파일 직접 지정)을 넘기면 내용으로 vinf/볼륨을 자동 판별한다. 임시 볼륨(`<db>_t<N>`)은 자동 포함된다.
+`database-name`은 `$CUBRID_DATABASES/databases.txt`, `$CUBRID/databases/databases.txt` 에 등록된 DB 를 뜻하고, 등록이 없을 때만 현재 디렉터리의 `./<name>_vinf`, `./<name>` 을 찾는다. 존재하는 파일(`*_vinf` 또는 볼륨 파일 직접 지정)을 넘기면 내용으로 vinf/볼륨을 자동 판별한다. 임시 볼륨(`<db>_t<N>`)은 자동 포함된다.
 배치 모드에서는 셀(1칸) 크기가 항상 **섹터(64페이지=1MB)의 정수배로 스냅**되어 1.0MB/4.0MB처럼 딱 떨어진다(`-f` 페이지 모드 제외). `-w`/`-r`/`--wide`는 배치 출력 전용이며, 인터랙티브(`-i`)는 터미널 크기를 실시간 감지해 16페이지(`256KB`) 단위로 스냅하고 64배수가 아닐 때는 `~N sect` 형태로 표시한다. `-i` 에서 열린 볼륨(또는 `-V` 선택 볼륨 중 열린 것)이 없으면 종료코드 3 으로 종료한다.
 
 ## 2. 인터랙티브 모드 (-i)

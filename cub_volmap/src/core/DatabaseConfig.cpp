@@ -308,7 +308,7 @@ namespace cub_volmap
 	return true;
       }
 
-    /* Bare DB name: search databases.txt and cwd in order, rejecting ambiguity or missing DBs. */
+    /* Bare DB name: the database registered in databases.txt, else one in cwd; ambiguous or missing names fail. */
     struct CandidateEntry
     {
       ResolvedInput input;
@@ -384,6 +384,8 @@ namespace cub_volmap
 	tried.push_back ("$CUBRID/databases/databases.txt (CUBRID unset)");
       }
 
+    const size_t registered = candidates.size ();
+
     const std::string localVinf = "./" + arg + "_vinf";
     tried.push_back (localVinf);
     if (stat (localVinf.c_str (), &st) == 0 && S_ISREG (st.st_mode) && isVinfContent (localVinf))
@@ -410,6 +412,17 @@ namespace cub_volmap
 	tried.push_back (localVol);
       }
 
+    /* A name means the registered database; a different file of that name in cwd is only mentioned. */
+    if (registered == 1 && candidates.size () > 1)
+      {
+	for (size_t i = 1; i < candidates.size (); i++)
+	  {
+	    const char *const local = candidates[i].input.path.c_str ();
+	    std::fprintf (stderr, "volmap: note: opening the registered %s; %s is a different file, specify %s to open it\n",
+			  candidates[0].input.path.c_str (), local, local);
+	  }
+	candidates.resize (1);
+      }
     if (candidates.size () > 1)
       {
 	std::fprintf (stderr, "volmap: ambiguous database '%s' - multiple candidates matched:\n", arg.c_str ());

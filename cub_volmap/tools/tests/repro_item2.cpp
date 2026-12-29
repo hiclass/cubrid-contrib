@@ -95,6 +95,11 @@ int main ()
   writeDummyFile (dbTxtDir + "/databases.txt",
 		  ("mydb " + regDir + " localhost " + regDir + " file:" + regDir + "\n").c_str ());
 
+  const std::string dbTxtTwo = base + "/dbtxt2";
+  REPRO_CHECK (mkdir (dbTxtTwo.c_str (), 0755) == 0);
+  writeDummyFile (dbTxtTwo + "/databases.txt",
+		  ("mydb " + regDir + " localhost x\nmydb " + base + "/other localhost x\n").c_str ());
+
   const std::string dirEmpty = base + "/empty";
   const std::string dirVolOnly = base + "/volonly";
   const std::string dirBothSame = base + "/bothsame";
@@ -119,9 +124,10 @@ int main ()
   checkCase ("mydb", dirEmpty, "", false, ResolvedInputKind::Vinf, "");
   checkCase ("mydb", dirEmpty, dbTxtDir, true, ResolvedInputKind::Vinf, regDir + "/mydb_vinf");
   checkCase ("mydb", dirVinfOnly, "", true, ResolvedInputKind::Vinf, "./mydb_vinf");
-  checkCase ("mydb", dirVinfOnly, dbTxtDir, false, ResolvedInputKind::Vinf, "");
+  checkCase ("mydb", dirVinfOnly, dbTxtDir, true, ResolvedInputKind::Vinf, regDir + "/mydb_vinf"); /* #4 registered wins */
   checkCase ("mydb", dirVolOnly, "", true, ResolvedInputKind::VolumeFile, "./mydb");
-  checkCase ("mydb", dirVolOnly, dbTxtDir, false, ResolvedInputKind::Vinf, "");   /* #6 ambiguous */
+  checkCase ("mydb", dirVolOnly, dbTxtDir, true, ResolvedInputKind::Vinf, regDir + "/mydb_vinf");  /* #6 registered wins */
+  checkCase ("mydb", dirEmpty, dbTxtTwo, false, ResolvedInputKind::Vinf, "");                    /* registered twice */
   checkCase ("mydb", dirBothSame, "", true, ResolvedInputKind::Vinf, "./mydb_vinf");
   checkCase ("mydb", regDir, dbTxtDir, true, ResolvedInputKind::Vinf, regDir + "/mydb_vinf");
   checkCase ("mydb", dirNoise, dbTxtDir, true, ResolvedInputKind::Vinf, regDir + "/mydb_vinf"); /* #9 non-vol ignored */
@@ -137,6 +143,6 @@ int main ()
   REPRO_CHECK (::dup2 (savedStderr, STDERR_FILENO) >= 0);
   ::close (savedStderr);
   (void) std::system (("rm -rf " + base).c_str ());
-  std::printf ("  ok   repro_item2: all 16 resolveInput matrix cases verified\n");
+  std::printf ("  ok   repro_item2: all 17 resolveInput matrix cases verified\n");
   return 0;
 }
