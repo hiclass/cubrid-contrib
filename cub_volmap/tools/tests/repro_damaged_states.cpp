@@ -528,10 +528,6 @@ namespace
     opts.width = 64;
     opts.color = false;
     const std::vector<std::string> out = batchLines (opts);
-    for (const std::string &l : out)
-      {
-	std::fputs (l.c_str (), stdout);
-      }
     const int top = lineWith (out, {"╭", "unknown 1: "});
     CHECK (top > 0);
     const size_t from = static_cast<size_t> (top);
@@ -600,7 +596,7 @@ int main (int, char **argv)
   caseAddedVolume (dir, false);
   caseTrackerReadFails (dir);
   caseOverflowKeyOwner (dir);
-  if (std::getenv ("SKIP15") == nullptr) caseScatteredUnreserved (dir);
+  caseScatteredUnreserved (dir);
   caseUntrustedTable (dir);
   caseExec (dir);
   const std::string rm = "rm -rf " + dir;
