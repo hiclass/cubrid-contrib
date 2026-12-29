@@ -1761,10 +1761,16 @@ namespace cub_volmap
     rfWalked_ = 0;
     rfTrackerWalked_ = false;
     const int existingCount = files_.writeCount ();
+    bool trackerFailed = false;
     if (trackerState () == 1)
       {
 	std::string why;
 	const int reg = walkTracker (trackerFirst_, why);
+	if (reg < 0 && isStopped ())
+	  {
+	    return false;
+	  }
+	trackerFailed = (reg < 0);
 	if (reg > 0)
 	  {
 	    rfWalked_ += reg;
@@ -2149,7 +2155,7 @@ namespace cub_volmap
       }
     publishDupStats ();
     publishIoFail (writeIoFailVol, writeIoFailErrno);
-    captureRefreshSnap (anySkipped || anyIoErr);
+    captureRefreshSnap (anySkipped || anyIoErr || trackerFailed);
     return true;
   }
 } // namespace cub_volmap
