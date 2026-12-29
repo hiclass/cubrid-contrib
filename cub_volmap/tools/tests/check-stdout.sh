@@ -88,7 +88,18 @@ def table(b):
     return [l.split() for l in t[re.search(r"^ +MB  ", t, re.M).start():].split("\n") if l.strip(" \u2500")]     # rows without the rules
 def lanes(b):
     t = re.sub(r"\x1b\[[0-9;]*m", "", b.decode("utf-8"))
-    return [l for l in t.split("\n") if re.match(r"\u2502 [a-z/ ]{11}\u2502.*\u2502$", l)]
+    return [l for l in t.split("\n") if re.match(r"\u2502 [a-z/ ]{11,13}\u2502.*\u2502$", l)]
+def kinds(b):                               # map rows per volume and kind; data and oos/ovf together, as on a terminal
+    out, vol, name = {}, 0, ""
+    for l in re.sub(r"\x1b\[[0-9;]*m", "", b.decode("utf-8")).split("\n"):
+        vol += l[:1] == "\u256d"
+        c = l.split("\u2502")
+        if len(c) == 5:
+            name, row = c[1].strip() or name, 0 if c[1].strip() else row + 1
+            key = (vol, "data" if name in ("oos/ovf", "data/oos/ovf") else name, row)
+            old = out.get(key, "").ljust(len(c[2]))
+            out[key] = "".join(y if y != " " else x for x, y in zip(old, c[2].ljust(len(old)))).rstrip()
+    return {k: v for k, v in out.items() if v}
 plain, simple = to_file(["-w", "80"]), to_file(["--simple", "-w", "80"])
 term = on_pty(["-w", "80"])
 sums = {}
@@ -125,7 +136,7 @@ nline = sum(1 for l in lanes(plain) if l[:1] == "\u2502")
 near = all(abs(a - b) <= 0.05 * nline + 0.05 for a, b in zip(sums["all"], (last(rows[tot + 1]), last(rows[tot][:-1]))))
 head = [w for w in table(plain)[0][1:]]
 order = ["meta", "cat/sys", "data", "oos/ovf", "index", "temp", "unknown", "reserved", "size"]
-for what, ok in ((f"the {len(lanes(term))} kind lines in a file equal the terminal ones", len(lanes(term)) > 0 and lanes(plain) == lanes(term)),
+for what, ok in ((f"the {len(lanes(term))} kind lines in a file equal the terminal ones", len(lanes(term)) > 0 and kinds(plain) == kinds(term)),
                  ("--simple: the same table as the default output", table(simple) == table(plain)),
                  (f"allocated and reserved of the lines {sums['all'][0]:.1f} {sums['all'][1]:.1f} add up to the table", near),
                  ("126 columns: alloc, resv, unresv in the border are the sums of the lines", sumsok(wideout) and all(len(n) == 3 for _, n in borders(wideout))),

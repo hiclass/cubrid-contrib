@@ -599,14 +599,21 @@ namespace cub_volmap
       return FileTypeInfo::objectRole (t) == 2 ? static_cast<int> (Ovf) : ki >= 0 && ki < 4 ? byKind[ki] : static_cast<int> (Temp);
     };
 
-    const int gutter = 12;	/* "unreserved │" */
+    /* Data and OOS/OVF share a line where colour tells them apart. */
+    bool merged = false;
+    for (const KindStat &k : kindStats (stats))
+      {
+	merged = merged || (opts_.color && k.letter == 'o');
+      }
+    const int nameW = merged ? 12 : 10;		/* "data/oos/ovf", "unreserved" */
+    const int gutter = nameW + 2;
     /* MB of a kind, right of the map: "│ alloc   resv  unresv "; the last column only where the map keeps 64 cells. */
     const int64_t pageSize = stats.empty () ? 0 : stats[0].vol->ioPageSize ();
     const int numW = static_cast<int> (std::max<size_t> (5, mb (static_cast<int64_t> (maxTotalPages (stats)) * pageSize).size ()));
     const int unresW = std::max (6, numW);
     const auto cellsWith = [&] (int side)
     {
-      return opts_.autoWidth ? std::max (16, (opts_.width - gutter - 4 - side) / 8 * 8) : opts_.width;
+      return opts_.autoWidth ? std::max (16, opts_.width - gutter - 4 - side) : opts_.width;
     };
     const int narrowW = 2 * numW + 5;
     const bool wide = cellsWith (narrowW + unresW + 2) >= 64;
@@ -759,6 +766,14 @@ namespace cub_volmap
 			laneTone[l] = laneFile[l] < 0 ? 0 : 1 - laneTone[l];
 			laneFile[l] = file[l];
 		      }
+		  }
+		if (merged)
+		  {
+		    /* The larger of the two is drawn. */
+		    (res[Ovf] > res[Data] ? res[Data] : res[Ovf]) = 0;
+		  }
+		for (int l = 0; l < LaneCount; l++)
+		  {
 		    const char *g = nullptr;
 		    if (l == Meta && meta)
 		      {
@@ -783,8 +798,17 @@ namespace cub_volmap
 			continue;
 		      }
 		    taken = true;
+		    const std::string mark = opts_.color ? std::string (bg) + tones[l][laneTone[l]] + g + ansi::kReset : std::string (g);
+		    if (merged && l == Ovf)
+		      {
+			lane[Data].pop_back ();		/* the blank of this cell */
+			lane[Data] += mark;
+			last[Data] = static_cast<int> (lineCells.size ());
+			lane[l] += ' ';
+			continue;
+		      }
 		    last[l] = static_cast<int> (lineCells.size ());
-		    lane[l] += opts_.color ? std::string (bg) + tones[l][laneTone[l]] + g + ansi::kReset : std::string (g);
+		    lane[l] += mark;
 		  }
 	      }
 	    for (int l = 0; l < LaneCount; l++)
@@ -794,6 +818,11 @@ namespace cub_volmap
 	    lineCells.push_back (n);
 	  }
 	/* Unreserved lines at the end of the volume are told as a range; -m and -B shade them, so not then. */
+	if (merged)
+	  {
+	    sumRes[Data] += sumRes[Ovf];
+	    sumUse[Data] += sumUse[Ovf];
+	  }
 	int tail = *std::max_element (last, last + Unreserved) + 1;
 	if (opts_.residency || bufmap_.hasPath () || last[Unreserved] - tail < 1)
 	  {
@@ -807,12 +836,17 @@ namespace cub_volmap
 		const bool rest = l == Unreserved && k == tail;
 		const std::string range = rest ? mbRange (k * static_cast<long> (width) * perPages, total) : "";
 		const int n = rest ? static_cast<int> (range.size ()) : lineCells[k];
-		char name[16];
-		std::snprintf (name, sizeof (name), "%-11s", k == 0 ? names[l] : "");
 		const std::string side = k > 0 ? columns ("", "", "")
 					 : l == Unreserved ? columns ("", "", kindMb (sumRes[l]))
 					 : columns (kindMb (sumUse[l]), kindMb (sumRes[l]), "");
-		frame.row (std::string (opts_.color && kind ? tones[l][0] : dim) + name + reset + edge + "│" + reset
+		const std::string plain = k > 0 ? "" : merged && l == Data ? "data/oos/ovf" : names[l];
+		std::string name = std::string (opts_.color && kind ? tones[l][0] : dim) + plain + reset;
+		if (merged && l == Data && k == 0)
+		  {
+		    name = std::string (tones[Data][0]) + "data" + reset + "/" + tones[Ovf][0] + "oos/ovf" + reset;
+		  }
+		name += std::string (static_cast<size_t> (nameW + 1) - plain.size (), ' ');
+		frame.row (name + edge + "│" + reset
 			   + (rest ? dim + range + reset : lines[l][k])
 			   + std::string (static_cast<size_t> (std::max (0, inner - gutter - sideW - n)), ' ') + edge + "│" + reset + " " + side + " ",
 			   inner);
