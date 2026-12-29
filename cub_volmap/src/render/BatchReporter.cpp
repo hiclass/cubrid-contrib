@@ -25,6 +25,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <vector>
 
 namespace cub_volmap
 {
@@ -85,29 +86,22 @@ namespace cub_volmap
 	  reset_ (color ? ansi::kReset : "")
       {
       }
-      /* HEAD: column names at the right, dropped when the label needs the room. */
-      void top (const std::string &label, const std::string &head = "") const
+      /* RIGHT labels stand at the right end, all or none: the path comes first. */
+      bool fits (const std::string &label, const std::vector<std::string> &right) const
       {
-	const int fill = width_ - 4 - DisplayWidth::measure (label.c_str ()) - static_cast<int> (head.size ()) - 2;
-	if (head.empty () || fill < 0)
-	  {
-	    const std::string l = fit (label);
-	    std::fprintf (fp_, "%s╭┤%s %s%s%s %s├%s╮%s\n", edge_, reset_, bold_, l.c_str (), reset_, edge_, rule (l).c_str (),
-			  reset_);
-	    return;
-	  }
-	std::string line;
-	for (int i = 0; i < fill; i++)
-	  {
-	    line += "─";
-	  }
-	std::fprintf (fp_, "%s╭┤%s %s%s%s %s├%s┤%s %s %s├╮%s\n", edge_, reset_, bold_, label.c_str (), reset_, edge_, line.c_str (),
-		      reset_, head.c_str (), edge_, reset_);
+	return DisplayWidth::measure (label.c_str ()) + 4 + rightWidth (right) <= width_ + 1;
       }
-      void bottom (const std::string &label) const
+      void top (const std::string &label, const std::vector<std::string> &right = {}) const
       {
+	const std::vector<std::string> r = fits (label, right) ? right : std::vector<std::string> ();
 	const std::string l = fit (label);
-	std::fprintf (fp_, "%s╰%s┤%s %s %s├╯%s\n", edge_, rule (l).c_str (), reset_, l.c_str (), edge_, reset_);
+	std::fprintf (fp_, "%s╭┤%s %s%s%s %s├%s%s%s╮%s\n", edge_, reset_, bold_, l.c_str (), reset_, edge_,
+		      rule (width_ - 2 - DisplayWidth::measure (l.c_str ()) - rightWidth (r)).c_str (), labels (r).c_str (), edge_, reset_);
+      }
+      void bottom (const std::vector<std::string> &right) const
+      {
+	std::fprintf (fp_, "%s╰%s%s%s╯%s\n", edge_, rule (width_ + 2 - rightWidth (right)).c_str (), labels (right).c_str (),
+		      edge_, reset_);
       }
       /* TEXT takes COLS columns. */
       void row (const std::string &text, int cols) const
@@ -122,10 +116,28 @@ namespace cub_volmap
       const char *bold_;
       const char *reset_;
 
-      std::string rule (const std::string &label) const
+      static int rightWidth (const std::vector<std::string> &right)
+      {
+	int w = right.empty () ? 0 : static_cast<int> (right.size ()) - 1;
+	for (const std::string &r : right)
+	  {
+	    w += DisplayWidth::measure (r.c_str ()) + 4;
+	  }
+	return w;
+      }
+      std::string labels (const std::vector<std::string> &right) const
+      {
+	std::string out;
+	for (const std::string &r : right)
+	  {
+	    out += std::string (out.empty () ? "" : "─") + "┤" + reset_ + " " + r + " " + edge_ + "├";
+	  }
+	return out;
+      }
+      static std::string rule (int cols)
       {
 	std::string line;
-	for (int i = DisplayWidth::measure (label.c_str ()); i < width_ - 2; i++)
+	for (int i = 0; i < cols; i++)
 	  {
 	    line += "─";
 	  }
@@ -564,7 +576,7 @@ namespace cub_volmap
 	  {
 	    frame.row (dim + n + reset, static_cast<int> (n.size ()));
 	  }
-	frame.bottom (figures.text (st));
+	frame.bottom ({figures.text (st)});
       }
     return width + 4;
   }
@@ -588,26 +600,49 @@ namespace cub_volmap
     };
 
     const int gutter = 12;	/* "unreserved │" */
-    /* Allocated and reserved MB of a kind, right of the map: "│ alloc   resv " */
+    /* MB of a kind, right of the map: "│ alloc   resv  unresv "; the last column only where the map keeps 64 cells. */
     const int64_t pageSize = stats.empty () ? 0 : stats[0].vol->ioPageSize ();
-    const auto figureWidth = [&stats, pageSize] (long pages)
+    const int numW = static_cast<int> (std::max<size_t> (5, mb (static_cast<int64_t> (maxTotalPages (stats)) * pageSize).size ()));
+    const int unresW = std::max (6, numW);
+    const auto cellsWith = [&] (int side)
     {
-      return std::max<size_t> (5, mb (static_cast<int64_t> (std::min (pages, maxTotalPages (stats))) * pageSize).size ());
+      return opts_.autoWidth ? std::max (16, (opts_.width - gutter - 4 - side) / 8 * 8) : opts_.width;
     };
-    int width = opts_.autoWidth ? std::max (16, (opts_.width - gutter - 4 - 15) / 8 * 8) : opts_.width;
+    const int narrowW = 2 * numW + 5;
+    const bool wide = cellsWith (narrowW + unresW + 2) >= 64;
+    const int sideW = narrowW + (wide ? unresW + 2 : 0);
+    int width = cellsWith (sideW);
     const long perPages = cellPages (stats, kSectNPages, width);
     width = static_cast<int> (std::min<long> (width, std::max (16L, (maxTotalPages (stats) + perPages - 1) / perPages)));
-    const int numW = static_cast<int> (figureWidth (maxTotalPages (stats)));
-    const int sideW = 2 * numW + 5;
     const int inner = std::max (gutter + width + sideW, opts_.autoWidth ? std::min (76, opts_.width - 4) : 76);
     const Frame frame (fp, inner, opts_.color);
-    const Figures figures (stats, inner - 4);
     const HighlightState noHl;
     const char *const edge = opts_.color ? "\033[38;5;240m" : "";
 
-    char head[64];
-    std::snprintf (head, sizeof (head), "%*s  %*s", numW, "alloc", numW, "resv");
-    std::fprintf (fp, "%s1 cell = %s in every volume, at the right: allocated and reserved MB%s\n", dim,
+    const auto columns = [&] (const std::string &alloc, const std::string &resv, const std::string &unres)
+    {
+      char b[96];
+      std::snprintf (b, sizeof (b), "%*s  %*s", numW, alloc.c_str (), numW, resv.c_str ());
+      std::string out = b;
+      if (wide)
+	{
+	  std::snprintf (b, sizeof (b), "  %*s", unresW, unres.c_str ());
+	  out += b;
+	}
+      return out;
+    };
+    const std::string head = columns ("alloc", "resv", "unresv");
+    /* The file size stands beside the column names, or below when a path leaves no room. */
+    bool sizeOnTop = true;
+    for (const VolumeStat &st : stats)
+      {
+	sizeOnTop = sizeOnTop && frame.fits (volumeLabel (st) + ": " + realPath (st.vol->path ()), {mb (st.sizeBytes ()) + " MB", head});
+      }
+    const auto rightOf = [&] (const VolumeStat &st)
+    {
+      return sizeOnTop ? std::vector<std::string> {mb (st.sizeBytes ()) + " MB", head} : std::vector<std::string> {head};
+    };
+    std::fprintf (fp, "%s1 cell = %s in every volume, figures in MB%s\n", dim,
 		  cellSize (stats, perPages).c_str (), reset);
     std::fprintf (fp, "%s\n", opts_.color ? MapText::legendLine (false, inner + 4).c_str ()
 		  : "[⠿⠾⠶⠴⠤] 100..20% allocated  [⠂] empty  [#] metadata  [?] unknown");
@@ -617,7 +652,7 @@ namespace cub_volmap
     for (const VolumeStat &st : stats)
       {
 	Volume &vol = *st.vol;
-	frame.top (volumeLabel (st) + ": " + realPath (vol.path ()), head);
+	frame.top (volumeLabel (st) + ": " + realPath (vol.path ()), rightOf (st));
 	for (const std::string &n : volumeNotes (st, sameFmt))
 	  {
 	    frame.row (dim + n + reset, static_cast<int> (n.size ()));
@@ -681,7 +716,7 @@ namespace cub_volmap
 		    meta = cell.state == '#';
 		    res[Meta] = meta ? p1 - p0 : res[Meta];
 		    res[Unknown] = cell.state == '?' ? p1 - p0 : 0;
-		    res[Unreserved] = cell.state == '.' ? 1 : 0;
+		    res[Unreserved] = cell.state == '.' ? p1 - p0 : 0;
 		  }
 		else
 		  {
@@ -692,7 +727,7 @@ namespace cub_volmap
 			const int o = r.owner[sid];
 			if (st.trusted && !r.stab[sid])
 			  {
-			    res[Unreserved]++;
+			    res[Unreserved] += kSectNPages;
 			  }
 			else if (o >= 0 && o < files_.count ())
 			  {
@@ -772,14 +807,14 @@ namespace cub_volmap
 		const bool rest = l == Unreserved && k == tail;
 		const std::string range = rest ? mbRange (k * static_cast<long> (width) * perPages, total) : "";
 		const int n = rest ? static_cast<int> (range.size ()) : lineCells[k];
-		char name[16], side[64];
+		char name[16];
 		std::snprintf (name, sizeof (name), "%-11s", k == 0 ? names[l] : "");
-		const bool figure = k == 0 && l != Unreserved;
-		std::snprintf (side, sizeof (side), " %*s  %*s ", numW, figure ? kindMb (sumUse[l]).c_str () : "",
-			       numW, figure ? kindMb (sumRes[l]).c_str () : "");
+		const std::string side = k > 0 ? columns ("", "", "")
+					 : l == Unreserved ? columns ("", "", kindMb (sumRes[l]))
+					 : columns (kindMb (sumUse[l]), kindMb (sumRes[l]), "");
 		frame.row (std::string (opts_.color && kind ? tones[l][0] : dim) + name + reset + edge + "│" + reset
 			   + (rest ? dim + range + reset : lines[l][k])
-			   + std::string (static_cast<size_t> (std::max (0, inner - gutter - sideW - n)), ' ') + edge + "│" + reset + side,
+			   + std::string (static_cast<size_t> (std::max (0, inner - gutter - sideW - n)), ' ') + edge + "│" + reset + " " + side + " ",
 			   inner);
 		if (rest)
 		  {
@@ -787,7 +822,15 @@ namespace cub_volmap
 		  }
 	      }
 	  }
-	frame.bottom (figures.text (st));
+	/* Reserved is what the sector table says, as in the table below. */
+	const int64_t unreserved = st.unreserved * st.sectorBytes ();
+	std::vector<std::string> sums {columns (mb (st.allocBytes ()), st.trusted ? mb (st.sizeBytes () - unreserved) : "?",
+						st.trusted ? mb (unreserved) : "?")};
+	if (!sizeOnTop)
+	  {
+	    sums.insert (sums.begin (), "total " + mb (st.sizeBytes ()) + " MB");
+	  }
+	frame.bottom (sums);
       }
     return inner + 4;
   }
