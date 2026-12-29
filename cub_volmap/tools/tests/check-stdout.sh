@@ -93,7 +93,7 @@ sums = {}
 for l in lanes(plain):                      # the figures of the lines add up to the table
     c = l.split("\u2502")
     if len(c) == 5 and c[1].strip() != "unreserved":
-        n = [float(v.replace("-", "0")) for v in c[3].split()]
+        n = [float(v.lstrip("<").replace("-", "0")) for v in c[3].split()]
         sums["all"] = [a + b for a, b in zip(sums.get("all", [0, 0]), n)]
 rows = table(plain)
 tot = next(i for i, r in enumerate(rows) if r[0] == "total")
