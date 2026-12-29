@@ -353,4 +353,25 @@ else:
     check("volume file", dbdir, tmp + "/lnkdb", db)
 PY
 
+# --- Case 9: vol 1 already names the directory of the copy, vol 0 still names the original's ---
+D9="$TMP/m"
+mkdir "$D9"
+cp --sparse=always "$DB_DIR/$DB_NAME" "$DB_DIR/${DB_NAME}_x001" "$D9/"
+python3 - "$BIN" "$D9" "$DB_NAME" <<'PY'
+import json, re, subprocess, sys
+BIN, d, db = sys.argv[1:4]
+new = f"{d}/{db}_x001".encode()
+with open(new, "r+b") as f:
+    b = f.read(4096)
+    m = re.search(rb"/[^\0]*/" + re.escape(db.encode()) + rb"_x001\0", b)
+    if not m or len(new) >= m.end() - m.start():
+        print("  SKIP  9: the copy's path does not fit in the header"); sys.exit(0)
+    f.seek(m.start()); f.write(new + b"\0")
+j = json.loads(subprocess.run([BIN, "--format=json", new.decode()], capture_output=True, text=True).stdout)
+out = [v["path"] for v in j["volumes"] if not v["path"].startswith(d + "/")]
+assert not out, f"volumes of the original opened: {out}"
+assert any(n.startswith("volume relocated: ") for n in j["chain_notes"]), j["chain_notes"]
+print("  ok  9: vol 1 names the copy's directory, vol 0 the original's -> own volumes only")
+PY
+
 echo "-> PASS"

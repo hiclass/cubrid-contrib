@@ -444,6 +444,9 @@ namespace cub_volmap
 		  {
 		    startPath = cand0;
 		    startHdr = std::move (cand0Hdr);
+		    /* The volumes of a database can come from several directories: vol 0 decides as well. */
+		    std::string dir0;
+		    relocated_ = DatabaseConfig::isRelocated (cand0, startHdr.volFullname, dir0) || relocated_;
 		    tracedVol0 = true;
 		  }
 	      }
