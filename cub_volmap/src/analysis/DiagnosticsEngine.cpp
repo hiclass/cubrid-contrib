@@ -400,7 +400,13 @@ namespace cub_volmap
     /* 3. Global discovery anomalies (skipped on out-of-range volume versions). */
     if (!vols.hasUnsupportedVersion ())
       {
-	if (dupSectorClaims > 0)
+	/* A claim can come from any volume, so one unknown storage format makes the count unreliable. */
+	bool unknownFormat = false;
+	for (int vi = 0; vi < vols.count (); vi++)
+	  {
+	    unknownFormat = unknownFormat || vols.at (vi).isUnsupportedStorageFormat ();
+	  }
+	if (dupSectorClaims > 0 && !unknownFormat)
 	  {
 	    std::string j = formatDynamic (
 		"{\"finding\": \"duplicate_sector_owner\", \"count\": %ld, \"first_volid\": %d, \"first_sectid\": %ld}",
@@ -485,7 +491,9 @@ namespace cub_volmap
 	for (int fi = 0; fi < files.count (); fi++)
 	  {
 	    const FileEntry &f = files[fi];
-	    if (f.sectorsSeen == 0 && f.nSectorTotal > 0 && opts.volFilter.isSelected (f.vfid.volid))
+	    const Volume *hv = vols.findByVolId (f.vfid.volid);
+	    if (f.sectorsSeen == 0 && f.nSectorTotal > 0 && opts.volFilter.isSelected (f.vfid.volid)
+		&& (hv == nullptr || !hv->isUnsupportedStorageFormat ()))
 	      {
 		std::string j = formatDynamic ("{\"finding\": \"stale_file_entry\", \"vfid\": \"%d|%d\"}",
 					       static_cast<int> (f.vfid.volid), static_cast<int> (f.vfid.fileid));

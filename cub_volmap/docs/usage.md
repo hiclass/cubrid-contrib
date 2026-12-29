@@ -53,7 +53,8 @@ cub_volmap [옵션] <database-name | vinf-path | volume-file>
 
 ```
   -V, --volume=N[,N]   지정 볼륨만 출력. 볼륨별 소견(findings, `file_sector_not_reserved` 포함)과 --check/--warn-idle 종료코드, 범위 밖 버전·미지원 저장 형식 경고(`WARNING`/`warning:`/`notes[]`/`-i` 배너)·종료코드 3 도 지정 볼륨 기준
-                       (전역 탐색 소견인 duplicate_sector_owner · file_limit_exceeded 및 stale_file_entry 검사는 DB 전체에 범위 밖 볼륨이 있으면 계속 건너뜀).
+                       (전역 탐색 소견인 duplicate_sector_owner · file_limit_exceeded 및 stale_file_entry 검사는 DB 전체에 범위 밖 볼륨이 있으면 계속 건너뜀.
+                       미지원 저장 형식 볼륨이 하나라도 있으면 duplicate_sector_owner 를, 파일 헤더가 그 볼륨에 있으면 stale_file_entry 를 건너뜀).
                        숫자가 아니거나 존재하지 않는 volid 를 주면 오류 메시지와 함께 종료코드 1
   -f, --full           1칸=1페이지(16KB), 줄 수 무제한
       --simple         상자 안을 종류별로 나누지 않고 한 지도로 그린다. 기본은 종류별로 줄을 나누며(`meta`, `cat/sys`, `dat`, `oos/ovf`,
