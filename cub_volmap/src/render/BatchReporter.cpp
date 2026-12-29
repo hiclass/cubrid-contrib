@@ -834,6 +834,10 @@ namespace cub_volmap
 	    sumRes[Data] += sumRes[Ovf];
 	    sumUse[Data] += sumUse[Ovf];
 	  }
+	if (wide && st.trusted && sumRes[Unreserved] > 0 && last[Unreserved] < 0)
+	  {
+	    last[Unreserved] = 0;	/* every such sector shares its cell: no mark, but the figure */
+	  }
 	int tail = *std::max_element (last, last + Unreserved) + 1;
 	if (opts_.residency || bufmap_.hasPath () || last[Unreserved] - tail < 1)
 	  {
