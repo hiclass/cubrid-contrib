@@ -287,7 +287,7 @@ namespace
     std::printf ("PASS duplicate_sector_owner and stale_file_entry only on a known storage format\n");
   }
 
-  /* The child is a copy of this program until it execs; "1000" is the database name and what sleep needs. */
+  /* The child is a copy of this program until it execs itself under the server's name. */
   void caseExec (const std::string &dir)
   {
     const std::string held = dir + "/held";
@@ -301,18 +301,18 @@ namespace
       {
 	char c;
 	(void) !::read (go[0], &c, 1);
-	::execl ("/bin/sleep", "cub_server", "1000", static_cast<char *> (nullptr));
+	::execl ("/proc/self/exe", "cub_server", "execdb", static_cast<char *> (nullptr));
 	::_exit (9);
       }
     const std::vector<FileId> vf = {FileId{st.st_dev, st.st_ino}};
     ProcessMonitor m;
-    m.scan ("1000", "11.5.0", "", vf);
+    m.scan ("execdb", "11.5.0", "", vf);
     CHECK (m.snapshot ().serverPid == 0);
     CHECK (::write (go[1], "x", 1) == 1);
     for (int i = 0; i < 100 && m.snapshot ().serverPid != p; i++)
       {
 	::usleep (20000);
-	m.scan ("1000", "11.5.0", "", vf);
+	m.scan ("execdb", "11.5.0", "", vf);
       }
     const bool seen = (m.snapshot ().serverPid == p);
     ::kill (p, SIGKILL);
@@ -323,8 +323,13 @@ namespace
   }
 } // namespace
 
-int main ()
+int main (int, char **argv)
 {
+  if (std::strcmp (argv[0], "cub_server") == 0)
+    {
+      ::sleep (30);
+      return 0;
+    }
   char tmpl[] = "/tmp/repro-dmg.XXXXXX";
   char *d = ::mkdtemp (tmpl);
   CHECK (d != nullptr);
