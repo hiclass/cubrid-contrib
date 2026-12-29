@@ -42,7 +42,7 @@ cub_volmap [옵션] <database-name | vinf-path | volume-file>
 ```
 
 ```
-  -w, --width=N        그리드 가로 칸 (배치 출력용; 기본 자동, 최대 240, 8칸 단위 스냅)
+  -w, --width=N        그리드 가로 칸 (배치 출력용; 기본은 터미널 폭, 최대 240. 직접 준 값도 터미널 폭도 8의 배수로 내린다)
   -r, --rows=N         볼륨당 줄 수 (배치 출력용; 기본 20, 범위 1..64)
       --wide           136칸 고정 (140을 8칸 스냅한 값; 파이프·파일 출력용, -w 미지정 시 적용)
 ```
@@ -56,8 +56,8 @@ cub_volmap [옵션] <database-name | vinf-path | volume-file>
                        (전역 탐색 소견인 duplicate_sector_owner · file_limit_exceeded 및 stale_file_entry 검사는 DB 전체에 범위 밖 볼륨이 있으면 계속 건너뜀).
                        숫자가 아니거나 존재하지 않는 volid 를 주면 오류 메시지와 함께 종료코드 1
   -f, --full           1칸=1페이지(16KB), 줄 수 무제한
-      --simple         상자 안을 종류별로 나누지 않고 한 지도로 그린다. 기본은 종류별 한 줄씩(meta, cat/sys, data, oos/ovf, index,
-                       temp, unknown, unreserved)이며, 한 칸에 여러 종류가 섞여 있으면 각 줄에 모두 표시한다. 배치 출력용이며 `-i`·`--format=json` 에는 영향이 없다
+      --simple         상자 안을 종류별로 나누지 않고 한 지도로 그린다. 기본은 종류별로 줄을 나누며(`meta`, `cat/sys`, `dat`, `oos/ovf`,
+                       `idx`, `temp`, `unknown`, `unresv`), 한 칸에 여러 종류가 섞여 있으면 각 줄에 모두 표시한다(터미널에서 한 줄을 쓰는 `dat/oos/ovf` 는 많은 쪽 색). 배치 출력용이며 `-i`·`--format=json` 에는 영향이 없다
   -m, --residency      배경색 = OS 페이지캐시 상주 (mmap+mincore). 볼륨 파일의 소유자·쓰기 권한자·root 가 아니면
                        커널이 mincore 에 가짜 값(전부 상주)을 주므로 "resident unknown" 으로 표시한다 (`--format=json` 에서는 지원되지 않아 stderr 로 스킵 안내)
   -B, --bufmap=FILE    (선택) 배경색 = cub_server 버퍼풀 상주(청록)/미반영(자주: dirty 또는 flushing) — `cub_top --bcb-dump FILE` 스냅샷 필요(`cub_top` 은 PR #7 미병합 상태, 없어도 나머지 기능은 모두 독립 동작).
@@ -142,13 +142,13 @@ JSON(`server`·`maintenance`·`disk`)에 적히고, 인터랙티브에서는 2�
 
 **배치 출력의 머리글** (터미널·리다이렉션·파이프 공통):
 
-- 제목 줄에는 이 도구의 버전과 실행 시각(실행 환경의 시간대, `+0900` 처럼 UTC 와의 차이를 붙임), `instance:` 에는 DB 이름·엔진 릴리스(활성 로그 헤더에서 읽음)·볼륨 수·파일 수·전체 크기·저장 형식과 페이지 합계를 적는다.
+- 제목 줄에는 이 도구의 버전과 실행 시각(실행 환경의 시간대, `+0900` 처럼 UTC 와의 차이를 붙임), `instance:` 에는 DB 이름·엔진 릴리스(활성 로그 헤더에서 읽음)·볼륨 수·파일 수·저장 형식을 적는다. 크기와 용량 합계는 지도 아래 표의 `total` 행에 있다.
 - `process:` 줄에 로그의 종료 상태를 함께 적는다. 서버가 없고 로그가 정상 종료면 `log shut down cleanly`, 정상 종료가 아니면 `restart recovery has not run` 이 붙는다. 뒤의 경우 로그에만 있는 변경이 볼륨에 없을 수 있고, 재시작 때 이중 쓰기 버퍼로 교체될 찢어진 페이지가 남아 있을 수 있다. 서버가 실행 중일 때도 볼륨이 로그보다 뒤처져 있을 수 있다.
 - `log:` 줄은 활성 로그를 읽지 못했거나 종료 상태를 판정하지 못했을 때만 나온다.
-- `storage format N` 은 볼륨 헤더의 저장 형식 번호다(3절 표). 모든 볼륨이 같으면 요약 줄에 한 번만, 섞여 있거나 미지원 형식이 있으면 볼륨마다 적는다.
+- `storage format N` 은 볼륨 헤더의 저장 형식 번호다(3절 표). 모든 볼륨이 같으면 `instance:` 줄에 한 번만(0 이면 생략), 섞여 있거나 미지원 형식이 있으면 볼륨마다 적는다.
 - 볼륨마다 볼륨 번호(`perm N` / `temp N`) 옆에 실제로 읽은 파일의 절대 경로를 적는다(심볼릭 링크는 풀어서).
 - `files:` 줄은 트래커를 읽지 못했거나, `--no-tracker` 이거나, 트래커에 없는 파일을 찾았을 때만 나온다.
-- 작은 DB 에서 `idle` 비율이 높은 것은 정상이다. 파일마다 1MB 섹터 단위로 예약한다.
+- 작은 DB 에서 reserved 에 비해 allocated 가 작은 것은 정상이다. 파일마다 1MB 섹터 단위로 예약한다.
 - 색은 표준 출력이 터미널일 때만 쓴다. 파이프·파일에서는 색과 제어 코드 없이 같은 점 문자를 쓴다. `--simple` 은 색 대신 지도 각 행 아래에 종류 줄을 붙인다(기본 출력은 줄 자체가 종류라서 붙이지 않는다): `d` 데이터, `i` 인덱스, `c` 카탈로그, `s` 시스템, `o` OOS/OVF, `t` 임시, `_` 예약만 됨, 빈칸 = 예약 안 됨·메타데이터·소유자 미상. 대소문자가 바뀌는 곳이 파일 경계다. 적을 것이 없는 행에는 붙이지 않는다. `-m`·`-B` 의 셀별 배경색은 터미널에서만 보이고 볼륨별 합계는 항상 나온다.
 
 볼륨마다 상자 하나를 그린다. 위 테두리에 볼륨 번호와 경로를 적는다. `--simple` 은 아래 테두리에 그 볼륨의 allocated·reserved·unreserved·total(MB)을 적는다. 기본 출력은 위 테두리 오른쪽에 파일 용량, 아래 테두리에 `alloc`·`resv`·`unresv` 열의 합을 적고(`unresv` 열은 지도에 64칸을 남길 수 있는 폭에서만 나온다. 경로가 길어 자리가 없으면 파일 용량은 아래 테두리에 `total` 로 적는다), 상자 안을 종류별로 나누어 내용이 있는 종류의 줄만 그린다. 줄 이름은 지도 폭을 위해 줄여 쓴다(`dat`=data, `idx`=index, `unresv`=unreserved). 터미널에서는 data 와 oos/ovf 를 `dat/oos/ovf` 한 줄에 색을 달리해 그리고 숫자는 둘의 합이다(따로 나눈 값은 아래 표에 있다. 한 칸에 둘이 섞이면 많은 쪽을 그린다). 색이 없는 파이프·파일 출력에서는 두 줄로 나눈다. 이름 줄의 오른쪽 숫자는 그 볼륨의 종류별 allocated·reserved(MB)이고 아래 표와 같은 값이다. 볼륨이 한 줄 폭보다 크면 종류마다 이름 없는 줄로 이어지며, 모든 종류에서 n 번째 줄은 볼륨의 같은 구간이다(그 구간에 없으면 빈 줄, 마지막 표시 뒤의 줄은 그리지 않는다). 볼륨 끝에 예약된 것이 없는 줄이 둘 이상 이어지면 `192..512 MB` 처럼 범위로 줄인다(`-m`·`-B` 에서는 배경색을 보여야 하므로 줄이지 않는다).
@@ -159,9 +159,9 @@ JSON(`server`·`maintenance`·`disk`)에 적히고, 인터랙티브에서는 2�
 - `allocated` 행: 바로 윗줄 가운데 실제로 할당된 용량과 비율. 할당이 없는 볼륨에는 나오지 않는다.
 - `files` 행: 종류별 파일 수. 한 파일이 여러 볼륨에 걸칠 수 있어 볼륨별로 나누지 않는다.
 
-범례는 배치 출력과 대화형 화면이 같은 용어와 순서를 쓴다(`MapText`). 대화형은 폭이 모자라면 대괄호를 빼고, 그래도 모자라면 짧은 말로 바꾼다.
+터미널에서는 배치 출력과 대화형 화면이 같은 범례 줄을 쓴다(`MapText::legendLine`). 폭이 모자라면 대괄호를 빼고, 그래도 모자라면 짧은 말로 바꾸고, 끝에서부터 항목을 뺀다. 파이프·파일에서는 색으로만 구분되는 항목이 없는 범례를 쓴다. 기본 출력은 `[⠿⠾⠶⠴⠤] 100..20% allocated  [⠂] empty  [#] metadata  [?] unknown` 한 줄, `--simple` 은 종류 글자 설명을 더한 세 줄이다.
 
-화면: 1행 범례 / 2행 `[vol ID] (n/N)` 볼륨 헤더 / 3행 공백 / 4행~ **라운드 프레임 지도** — 상단 테두리 우측에 할당 통계(pages/idle/owner switches), 하단 테두리 우측에 볼륨 파일 경로가 inset으로 / 하단 인스펙션 2줄 + 키 목록 /
+화면: 1행 범례 / 2행 `[vol ID] (n/N)` 볼륨 헤더 / 3행 공백 / 4행~ **라운드 프레임 지도** — 상단 테두리에 DB 이름과 할당 통계(pages/idle/owner switches/unknown), 하단 테두리에 시각과 볼륨 파일 경로가 inset으로 / 하단 인스펙션 2줄 + 키 목록 /
 하단 상태바 3줄. 한 볼륨 = 한 화면.
 
 점진 스캔 순서: **보고 있는 볼륨 → 나머지는 양끝 교차**(첫 볼륨, 마지막 볼륨, 둘째, 뒤에서 둘째, …).
@@ -239,7 +239,7 @@ FINDINGS
 | idle_over_threshold | `--warn-idle=PCT` 지정 시: 영구 볼륨의 idle 공간이 임계(1..100%) 이상 — 회수 후보(temp 볼륨 제외). `--check` 없이 주면 이 소견만 종료코드 2 를 유발하고, `--check` 와 함께 주면 모든 소견이 종료코드 2 를 유발한다 |
 | fragmentation | 예약 섹터 1,000개 이상인 영구 볼륨에서 소유자 교대(owner switches)가 예약 섹터의 2% 를 넘음(임시 목적 볼륨 제외) — 파일이 섞여 있다. 매체(회전/비회전) 병기 |
 | fragmented_object | 위 영구 볼륨에서 가장 끼어 있는 객체 2개: 섹터 수·익스텐트 수·끼어든 상대 객체·경계 수 |
-| bufmap_snapshot_mismatch | `--bufmap` 스냅샷의 버퍼 페이지가 64장 이상이고 그중 90% 를 넘는 수가 이 영구 볼륨에 미할당 — 오래됐거나 다른 DB 의 스냅샷(임시 목적 볼륨과 `sweep_skipped` 로 미프로브된 미상 섹터가 남은 볼륨은 제외). 그 미만의 미할당분은 정상(해제 페이지가 BCB 에 남음)이라 볼륨 헤더 `freed N` 으로만 표기 |
+| bufmap_snapshot_mismatch | `--bufmap` 스냅샷의 버퍼 페이지가 64장 이상이고 그중 90% 를 넘는 수가 이 영구 볼륨에 미할당 — 오래됐거나 다른 DB 의 스냅샷(임시 목적 볼륨과 `sweep_skipped` 로 미프로브된 미상 섹터가 남은 볼륨은 제외). 그 미만의 미할당분은 정상(해제 페이지가 BCB 에 남음)이라 배치 볼륨 상자의 `freed on disk N`(MB)·`-i` 상단 테두리의 `freed N`(페이지)으로만 표기 |
 
 소견과 별도로 **note** 가 있다(텍스트 `note:` 줄, JSON `notes[]`). `tde_encrypted_pages`·`sweep_skipped`·`findings_while_server_running`·`deep_page_id_mismatch`·`deep_sector_read_failed` 는 안내라 종료 코드에 들어가지 않으며, `unsupported_volume_version` 과 `storage_format_unsupported` 는 지원 범위 밖의 볼륨을 가까운 스펙으로 표시한 것이라 종료 코드 `3` 을 낸다.
 
@@ -251,8 +251,8 @@ FINDINGS
 | storage_format_unsupported | 저장 형식이 `VOLMAP_MAX_STORAGE_FORMAT` 보다 큰 볼륨을 가장 가까운 형식으로 표시함(`storage_format`·`read_as` 기록, 종료코드 `3`) |
 | storage_format_mixed | 선택된 볼륨들의 `storage_format` 값이 서로 다름 (종료 코드 비반영) |
 | findings_while_server_running | 서버가 실행 중이거나 실행 여부를 확인하지 못한 상태(`server.state` 가 `not_running` 이 아님)에서 `unknown_owner_sectors`·`file_sector_not_reserved`·`stale_file_entry`·`duplicate_sector_owner` 가 나왔을 때의 안내(`server_state`·`findings`). 시차로도 생길 수 있으니 서버를 멈춘 뒤 다시 확인한다. 소견과 종료 코드는 바꾸지 않는다 |
-| deep_page_id_mismatch | `--deep` 이 헤더의 (volid, pageid) 가 위치와 다른 할당 페이지를 건너뛴 수(`volid`·`pages`). deep 요약줄 `skipped: id mismatch N pages` 와 같은 값. 실행 중 DB 에서는 아직 디스크에 쓰이지 않은 새 페이지가 이렇게 보일 수 있어 소견이 아니라 note (종료 코드 비반영) |
-| deep_sector_read_failed | `--deep` 이 읽기 실패(짧은 read)로 건너뛴 섹터 수(`volid`·`sectors`). deep 요약줄 `read failed N sectors` 와 같은 값 (종료 코드 비반영) |
+| deep_page_id_mismatch | `--deep` 이 헤더의 (volid, pageid) 가 위치와 다른 할당 페이지를 건너뛴 수(`volid`·`pages`). 배치 볼륨 상자의 `skipped, page id mismatch N MB` 와 같은 내용(note 는 페이지 수). 실행 중 DB 에서는 아직 디스크에 쓰이지 않은 새 페이지가 이렇게 보일 수 있어 소견이 아니라 note (종료 코드 비반영) |
+| deep_sector_read_failed | `--deep` 이 읽기 실패(짧은 read)로 건너뛴 섹터 수(`volid`·`sectors`). 배치 볼륨 상자의 `skipped, read failed N MB` 와 같은 내용(note 는 섹터 수) (종료 코드 비반영) |
 
 열지 못한 볼륨은 소견과 별도로 지도 아래 `SKIPPED VOLUMES` 에 이유와 함께 나열한다(`--check` 와 무관; vinf 없이 열 때 발생한 체인 끊김 `chain broken` 과 볼륨 0 누락 `single volume` 도 같은 목록에 기록한다).
 헤더 손상은 소견(`volume_header_damaged`, `--check` 지정 시 종료코드 2 · 미지정 시 `skipped_volumes` 로 종료코드 3)이고, 파일을 열 수 없는 경우(권한, 파일 없음, 체인 끊김)는 보고가
@@ -293,7 +293,7 @@ JSON 최상위에는 정수 필드 `"schema_version": 1` 이 포함된다.
 | `schema_version` | int | JSON 출력 스키마 버전 (`1`) |
 | `tool` | string | `"volmap"` |
 | `db` | string | DB 이름 (`_vinf` 제거) |
-| `timestamp` | string | 스냅샷 생성 시각 (`YYYY-MM-DD HH:MM:SS`) |
+| `timestamp` | string | 스냅샷 생성 시각 (`YYYY-MM-DD HH:MM:SS`, 실행 환경의 시간대. 배치 제목 줄과 달리 UTC 와의 차이는 붙지 않음) |
 | `release` | string | 활성 로그 헤더에서 읽은 CUBRID 릴리스 문자열 (없으면 `""`) |
 | `shutdown_state` | string | `"clean"` / `"not_clean"` / `"unknown"` |
 | `discovery` | object | `{tracker: "read"\|"off"\|"unreadable", tracker_files, probed_sectors, reason}` |
