@@ -153,8 +153,18 @@ namespace cub_volmap
 	  }
 	const size_t colon = label.find (": ");
 	const std::string head = colon == std::string::npos ? "" : label.substr (0, colon + 2);
-	const size_t tail = static_cast<size_t> (std::max (1, room - 2 - static_cast<int> (head.size ())));
-	return head + ".." + label.substr (label.size () - std::min (tail, label.size ()));
+	const int tail = std::max (1, room - 2 - static_cast<int> (head.size ()));
+	/* Whole characters only: a path can hold any UTF-8 text. */
+	size_t from = head.size ();
+	while (from < label.size () && DisplayWidth::measure (label.c_str () + from) > tail)
+	  {
+	    from++;
+	    while (from < label.size () && (static_cast<unsigned char> (label[from]) & 0xC0) == 0x80)
+	      {
+		from++;
+	      }
+	  }
+	return head + ".." + label.substr (from);
       }
   };
 

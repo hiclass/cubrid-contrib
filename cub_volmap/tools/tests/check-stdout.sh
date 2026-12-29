@@ -154,6 +154,26 @@ for name, args in (("--version", ["--version"]), ("--help", ["--help"]), ("(none
         want = 0 if what == "/dev/null" else 1
         bad += rc != want
         print(f"  {'ok  ' if rc == want else 'FAIL'} {name:14s} {fd} {what:9s} exit {rc} (want {want})")
+# a long path is cut at a character, and the column names stay
+import json, shutil, unicodedata
+vol = next(v["path"] for v in json.loads(to_pipe(["--format=json"]))["volumes"] if v["volid"] == 0)
+with tempfile.TemporaryDirectory() as t:
+    for pad in ("", "a", "ab"):
+        d = os.path.join(t, pad + "\ud55c\uae00\ub514\ub809\ud130\ub9ac" * 8)
+        os.mkdir(d)
+        link = os.path.join(d, "v")
+        try:
+            os.link(vol, link)
+        except OSError:
+            shutil.copyfile(vol, link)
+        raw = subprocess.run([BIN, link], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout
+        os.unlink(link)
+        text = raw.decode("utf-8", "replace")
+        frame = [l for l in text.split("\n") if l[:1] in "\u256d\u2570" and l]
+        width = {sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in l) for l in frame}
+        ok = "\ufffd" not in text and "alloc" in frame[0] and len(width) == 1
+        bad += not ok
+        print(f"  {'ok  ' if ok else 'FAIL'} long path +{len(pad)}: {frame[0]}")
 sys.exit(1 if bad else 0)
 PY
 echo "-> PASS"
