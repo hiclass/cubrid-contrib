@@ -68,7 +68,7 @@ cub_volmap [옵션] <database-name | vinf-path | volume-file>
                        예약 공간 전체를 읽으므로 운영 중 I/O 에 영향을 줄 수 있다 — 조사할 볼륨만 -V 로 좁힐 수 있다.
                        `256MB` 창 `mmap` 과 **섹터 읽기 직전마다** `[섹터+readahead]` 범위의 `mincore` 를 재스냅샷해
                        원래 캐시에 없던 OS 페이지만 바로 `FADV_DONTNEED` 로 반납한다(장시간 스캔 중 서버가 올린 페이지 보호).
-                       실행 중 500ms 마다 서버 I/O 를 재샘플해 busy 시 읽기 상한을 `max(5, limit/4)` 로 낮추며,
+                       실행 중 500ms 마다 서버 I/O 를 재샘플해 busy 시 읽기 상한을 `min(limit, max(5, limit/4))` 로 낮추며,
                        배치 `--deep` 은 `SIGINT`/`SIGTERM` 수신 시 즉시 중단하고 종료코드 `130`/`143` 으로 끝난다.
                        mincore 를 믿을 수 없는 계정(소유자·쓰기 권한자·root 가 아님)에서는 반납 대상을 가릴 수 없어
                        거부한다(종료코드 1) — DB 소유 계정으로 실행
@@ -161,7 +161,7 @@ JSON(`server`·`maintenance`·`disk`)에 적히고, 인터랙티브에서는 2�
 - `allocated` 행: 바로 윗줄 가운데 실제로 할당된 용량과 비율. 할당이 없는 볼륨에는 나오지 않는다.
 - `files` 행: 종류별 파일 수. 한 파일이 여러 볼륨에 걸칠 수 있어 볼륨별로 나누지 않는다.
 
-터미널에서는 배치 출력과 대화형 화면이 같은 범례 줄을 쓴다(`MapText::legendLine`). 폭이 모자라면 대괄호를 빼고, 그래도 모자라면 짧은 말로 바꾸고, 끝에서부터 항목을 뺀다. 파이프·파일에서는 색으로만 구분되는 항목이 없는 범례를 쓴다. 기본 출력은 `[⠿⠾⠶⠴⠤] 100..20% allocated  [⠂] empty  [#] metadata  [?] unknown` 한 줄, `--simple` 은 종류 글자 설명을 더한 세 줄이다.
+터미널에서는 배치 출력과 대화형 화면이 같은 범례 줄을 쓴다(`MapText::legendLine`). 폭이 모자라면 대괄호를 빼고, 그래도 모자라면 짧은 말로 바꾸고, 끝에서부터 항목을 뺀다. 파이프·파일에서는 색으로만 구분되는 항목이 없는 범례를 쓴다. 기본 출력은 `[⠿⠾⠶⠴⠤] 100..20% allocated  [⠂] empty  [#] metadata  [?] unknown` 한 줄, `--simple` 은 종류 글자 설명을 더한 두 줄이다.
 
 화면: 1행 범례 / 2행 `[vol ID] (n/N)` 볼륨 헤더 / 3행 공백 / 4행~ **라운드 프레임 지도** — 상단 테두리에 DB 이름과 할당 통계(pages/idle/owner switches/unknown), 하단 테두리에 시각과 볼륨 파일 경로가 inset으로 / 하단 인스펙션 2줄 + 키 목록 /
 하단 상태바 3줄. 한 볼륨 = 한 화면.
@@ -461,7 +461,7 @@ git add third_party/cubrid_headers && git commit
    잡지 못하는 경우: 정의는 그대로인데 엔진이 쓰는 방식만 바뀐 경우(예비 필드에 새 의미를 준 경우 등), 조건부 컴파일이나 목록에 없는 다른 곳의 타입 정의가 바뀌어 크기가 달라지는 경우.
 
    엔진 정의를 새로 베껴 오면 `tools/mirrored-defs.txt` 에 추가한다. `src/ondisk/storage_ondisk_layout.hpp` 와 내장 헤더의 누락은 `tools/check-mirrored-defs.sh` 가 찾아 실패한다. 그 밖의 소스에 둔 사본은 `[mirror: 엔진 이름]` 주석을 달아야 검사되며, 주석이 없는 사본은 찾지 못한다.
-2. `tools/update-headers.sh --update --build` 로 기준 헤더를 갱신하고 컴파일 확인한 뒤, 1 에서 확인한 정의 변경을 `src/ondisk/storage_ondisk_layout.hpp` 의 온디스크 구조체(`DISK_VOLUME_HEADER`·`FILE_HEADER`·`FILEIO_PAGE_RESERVED`·`SPAGE_HEADER`)에 반영.
+2. `tools/update-headers.sh --update --build` 로 기준 헤더를 갱신하고 컴파일 확인한 뒤, 1 에서 확인한 정의 변경을 `src/ondisk/storage_ondisk_layout.hpp` 의 온디스크 구조체(`DISK_VOLUME_HEADER`·`FILE_HEADER`·`SPAGE_HEADER` 등; `FILEIO_PAGE_RESERVED` 는 기준 헤더 `file_io.h` 에 있어 함께 갱신됨)에 반영.
 3. 변경이 반영된 `src/storage/VolumeLayout.cpp` 의 `kSupportedVersions[]` 에 새 버전 스펙 추가(스펙 선택·경고 문구·`--version` 지원 범위가 함께 따라감). 필요 시 아래 소스 위치의 레이아웃 해석 로직 보완.
 4. `README.md` 와 `docs/usage.md` 의 지원 버전 문구를 새 범위에 맞게 수정하고 `tools/smoke-test.sh` 통과 확인 후 커밋.
 

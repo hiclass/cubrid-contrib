@@ -17,7 +17,7 @@ root (`cub_volmap/`). Everything compiles against `src/` and the vendored
 | `check-running-note.sh <db-dir>` | stopped DB | Findings a running server can cause by timing keep exit 2 and carry a note |
 | `check-refresh-fs.sh <db_vinf>` | offline DB, root (mounts a ramfs in a private namespace) | Refresh short-circuit is used only on verified local filesystems |
 | `check-update-headers.sh [cubrid-clone]` | a CUBRID clone with the baseline commit for the exit-code cases; it is only read | Missing-copy guard, `update-headers.sh --check` exit codes 0/2/3/4 |
-| `check-bufmap-flags.sh` | none | `--bufmap` snapshot bit decoding (buffered / unflushed / flushing) |
+| `check-bufmap-flags.sh [db]` | registered DB (`demodb` default) | `--bufmap` snapshot bit decoding (buffered / unflushed / flushing) |
 
 Reproducers run by `check-repros.sh` (all synthetic volumes written to a temp dir):
 
