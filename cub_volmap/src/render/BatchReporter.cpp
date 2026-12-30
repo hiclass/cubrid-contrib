@@ -1025,8 +1025,11 @@ namespace cub_volmap
 		 [v] (const Column &c) { return c.allocated[v]; });
       }
     const size_t totalRow = rows.size ();
-    addPair ("total", valueShare (reserved, allSize), allSize, true, [] (const Column &c) { return c.sum; },
-	     [] (const Column &c) { return c.used; });
+    if (allSize > 0)	/* no usable sector table at all: nothing was added up */
+      {
+	addPair ("total", valueShare (reserved, allSize), allSize, true, [] (const Column &c) { return c.sum; },
+		 [] (const Column &c) { return c.used; });
+      }
 
     /* Line up the figures and the shares separately, so "(8%)" and "(100%)" do not shift the figure. */
     for (size_t i = 1; i < rows[0].size (); i++)

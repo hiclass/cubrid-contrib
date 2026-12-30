@@ -540,6 +540,12 @@ namespace
     const int total = lineWith (out, {" total "}, static_cast<size_t> (row));
     CHECK (total > 0 && out[static_cast<size_t> (total)].find ("(50%)") != std::string::npos);
     CHECK (out[static_cast<size_t> (total)].find (" 8.0") != std::string::npos);
+    /* On its own there is nothing to add up, so no row of zeros. */
+    opts.volFilter.enable ();
+    opts.volFilter.select (1);
+    const std::vector<std::string> alone = batchLines (opts);
+    const int only = lineWith (alone, {" unknown 1 ", "?", " 8.0"});
+    CHECK (only > 0 && lineWith (alone, {" total "}, static_cast<size_t> (only)) < 0);
     std::printf ("PASS a volume without a usable sector table is left out of the totals\n");
   }
 
