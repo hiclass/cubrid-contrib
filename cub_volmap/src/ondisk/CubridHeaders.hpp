@@ -69,9 +69,15 @@ namespace cub_volmap
   static_assert (PAGE_VACUUM_DATA == 13, "PAGE_VACUUM_DATA enum value changed");
   static_assert (PAGE_OOS == 14, "PAGE_OOS enum value changed");
 
+  /* A format outside 0 .. max (newer, or damaged) is read as the newest known one. */
+  inline bool isKnownStorageFormat (int storageFormat) noexcept
+  {
+    return storageFormat >= 0 && storageFormat <= kMaxSupportedStorageFormat;
+  }
+
   inline int effectiveStorageFormat (int storageFormat) noexcept
   {
-    return (storageFormat > kMaxSupportedStorageFormat) ? kMaxSupportedStorageFormat : storageFormat;
+    return isKnownStorageFormat (storageFormat) ? storageFormat : kMaxSupportedStorageFormat;
   }
 
   inline int fileTypeLimitForFormat (int storageFormat) noexcept

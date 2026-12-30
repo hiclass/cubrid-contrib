@@ -52,9 +52,10 @@ cub_volmap [옵션] <database-name | vinf-path | volume-file>
 > `--format=json`·`--check`·`--warn-idle` 을 `-i` 와 함께 주면 오류를 출력하고 종료코드 1 로 종료한다(`-i --deep` 은 L0 del/dead 집계를 위해 허용).
 
 ```
-  -V, --volume=N[,N]   지정 볼륨만 출력. 볼륨별 소견(findings, `file_sector_not_reserved` 포함 — 미지원 버전·저장 형식 볼륨에 놓인 섹터와 그런 볼륨에 헤더가 있는 파일은 건너뜀)과 --check/--warn-idle 종료코드, 범위 밖 버전·미지원 저장 형식 경고(`WARNING`/`warning:`/`notes[]`/`-i` 배너)·종료코드 3 도 지정 볼륨 기준
-                       (전역 탐색 소견인 duplicate_sector_owner · file_limit_exceeded 및 stale_file_entry 검사는 DB 전체에 범위 밖 볼륨이 있으면 계속 건너뜀.
-                       미지원 저장 형식 볼륨이 하나라도 있으면 duplicate_sector_owner 를, 파일 헤더가 그 볼륨에 있으면 stale_file_entry 를 건너뜀).
+  -V, --volume=N[,N]   지정 볼륨만 출력. 볼륨별 소견(findings, `file_sector_not_reserved` 포함)과 --check/--warn-idle 종료코드, 범위 밖 버전·미지원 저장 형식 경고(`WARNING`/`warning:`/`notes[]`/`-i` 배너)·종료코드 3 도 지정 볼륨 기준
+                       (전역 탐색 소견인 file_limit_exceeded 는 DB 전체에 범위 밖 버전 볼륨이 있으면 -V 와 무관하게 건너뜀.
+                       미지원 버전·저장 형식 볼륨이 하나라도 있으면 -V 와 무관하게 소유자 소견 4종 — unknown_owner_sectors · file_sector_not_reserved ·
+                       stale_file_entry · duplicate_sector_owner — 을 모든 볼륨에서 건너뜀).
                        숫자가 아니거나 존재하지 않는 volid 를 주면 오류 메시지와 함께 종료코드 1
   -f, --full           1칸=1페이지(16KB), 줄 수 무제한
       --simple         상자 안을 종류별로 나누지 않고 한 지도로 그린다. 기본은 종류별로 줄을 나누며(`meta`, `cat/sys`, `dat`, `oos/ovf`,
@@ -233,7 +234,7 @@ FINDINGS
 | volume_header_damaged | 열려는 볼륨(`vinf`·헤더 체인·임시 볼륨 등)의 헤더가 볼륨 헤더가 아님(bad magic, 자기검증 실패, 한 페이지보다 짧음, `nsect_total` 파일 크기 초과, 섹터 테이블 읽기 실패, `vinf`/체인 volid 불일치 또는 중복 volid) — 로그가 10.1 이상 릴리스를 가리킬 때. 그 볼륨은 지도에 없다 |
 | volume_header_unrecognized | magic 은 CUBRID 볼륨인데 자기검증 실패, 로그에서 릴리스를 못 읽음 — 10.1 미만 구포맷인지 손상인지 가릴 수 없다. 그 볼륨은 지도에 없다 |
 | unknown_owner_sectors | 예약·사용 중인데 소유 파일 미발견(볼륨 메타 영역 제외 — 지도·요약·JSON 모두 동일 정의) — 트래커/페이지 불일치 의심(`>256` 미상 섹터로 pass-1 스윕을 생략한 경우에는 이 소견 대신 아래 `sweep_skipped` note 로 보고하며 종료코드 2 를 내지 않음) |
-| file_sector_not_reserved | 파일 헤더(`FTAB`)가 소유한다고 기록한 섹터의 예약 비트가 섹터 테이블에 0 — 섹터가 하나도 남지 않아 `stale_file_entry` 대상인 파일과 섹터 테이블이 신뢰 불가/미지원인 볼륨, 파일 헤더가 놓인 볼륨이 미지원 버전·저장 형식인 파일은 제외. 실행 중 DB 에서는 두 기록의 시차로도 나온다 |
+| file_sector_not_reserved | 파일 헤더(`FTAB`)가 소유한다고 기록한 섹터의 예약 비트가 섹터 테이블에 0 — 섹터가 하나도 남지 않아 `stale_file_entry` 대상인 파일과 섹터 테이블이 신뢰 불가인 볼륨은 제외. 실행 중 DB 에서는 두 기록의 시차로도 나온다 |
 | stale_file_entry | 헤더는 있으나 섹터 대응 실패 — 스캔 중 drop/재사용된 파일 |
 | duplicate_sector_owner | 서로 다른 파일의 `FTAB` 이 같은 섹터를 소유한다고 주장 — 먼저 등록된 소유권을 유지하고 중복 주장은 스킵해 카운트·최초 충돌 위치(`vol|sect`)를 보고 |
 | corrupt_slotted_page | `--deep` 정밀 스캔 중 슬롯 페이지(`PAGE_HEAP`/`PAGE_BTREE`/`PAGE_CATALOG`/`PAGE_OOS` 등)의 `SPAGE_HEADER` 자기검증 실패 페이지 검출 |
@@ -250,7 +251,7 @@ FINDINGS
 | tde_encrypted_pages | TDE 암호 페이지 존재(표본 수) — 키 없이 내용 해석 불가 |
 | sweep_skipped | 소유자 미상 섹터가 256개를 넘어 pass-1 스윕을 생략함 — `--full-sweep` 재실행 안내 (종료 코드 비반영) |
 | unsupported_volume_version | `-V` 로 선택된 볼륨 중 지원 범위 밖 버전을 근접 스펙으로 연 경우(`detected_version`·`applied_spec`·`message` 기록, 종료코드 `3`) |
-| storage_format_unsupported | 저장 형식이 `VOLMAP_MAX_STORAGE_FORMAT` 보다 큰 볼륨을 가장 가까운 형식으로 표시함(`storage_format`·`read_as` 기록, 종료코드 `3`) |
+| storage_format_unsupported | 저장 형식이 `0`~`VOLMAP_MAX_STORAGE_FORMAT` 밖(더 새 형식이거나 음수로 손상)인 볼륨을 지원하는 최신 형식으로 표시함(`storage_format`·`read_as` 기록, 종료코드 `3`). `-V` 로 가린 볼륨이면 소유자 소견을 건너뛴 이유로 note 만 내고 종료코드는 바꾸지 않음 |
 | storage_format_mixed | 선택된 볼륨들의 `storage_format` 값이 서로 다름 (종료 코드 비반영) |
 | findings_while_server_running | 서버가 실행 중이거나 실행 여부를 확인하지 못한 상태(`server.state` 가 `not_running` 이 아님)에서 `unknown_owner_sectors`·`file_sector_not_reserved`·`stale_file_entry`·`duplicate_sector_owner` 가 나왔을 때의 안내(`server_state`·`findings`). 시차로도 생길 수 있으니 서버를 멈춘 뒤 다시 확인한다. 소견과 종료 코드는 바꾸지 않는다 |
 | deep_page_id_mismatch | `--deep` 이 헤더의 (volid, pageid) 가 위치와 다른 할당 페이지를 건너뛴 수(`volid`·`pages`). 배치 볼륨 상자의 `skipped, page id mismatch N MB` 와 같은 내용(note 는 페이지 수). 실행 중 DB 에서는 아직 디스크에 쓰이지 않은 새 페이지가 이렇게 보일 수 있어 소견이 아니라 note (종료 코드 비반영) |
@@ -275,7 +276,7 @@ FINDINGS
 | `2` | `11.5` (CBRD-27761) | 지원(실DB `fmt2db`) | `HEAP_BSMAP` bestspace map 페이지, OOS 헤더 V1 |
 | `3` | `11.5` (CBRD-26780/26929) | 지원(실DB `fmt3db`) | `FILE_INTERNAL_LOB`(14), `OOS_RECORD_HEADER`(40B, `INT64 total_data_length`) |
 | `4` | `11.5` (CBRD-26890, develop `2c4acd1ba214`) | 지원(실DB `fmt4db`, `fmt4c`) | 내부 LOB LZ4 unit 헤더(8B, big-endian) |
-| `>= 5` | 미지원 신규 형식 | best-effort(종료코드 `3`) | 가장 가까운 형식(`4`)으로 표시, `notes[]` 에 `storage_format_unsupported`, 해당 볼륨의 `--check` 소견 생략 |
+| `>= 5`, `< 0` | 미지원 신규 형식, 또는 손상된 값 | best-effort(종료코드 `3`) | 지원하는 최신 형식(`4`)으로 표시, `notes[]` 에 `storage_format_unsupported`, 해당 볼륨의 `--check` 소견과 DB 전체의 소유자 소견 4종 생략 |
 - 어느 경우든 stderr·배치 머리(`warning:`)·`-i` 고정 상단 헤더·드릴다운 info 박스·JSON `notes[]` (`unsupported_volume_version`)에 `unsupported volume version <판별버전> - shown using <스펙> layout, values may be wrong` 문구를 항상 표시한다(`CORRUPT` 손상 표기와 구분, `findings[]` 비포함, 선택된 볼륨에 해당할 때 종료코드 `3`). 헤더의 섹터/테이블 값이 파일 크기를 벗어나면 해당 값을 쓰지 않고 지도·미리보기는 `?` 로, 배치·TUI 요약의 예약·유휴·미상 통계는 `unknown` / `unknown n/a`(JSON 은 `"stab_trusted": false` 와 함께 `sectors_reserved`/`unknown_sectors`/`idle_pages`/`idle_pct`/`fragmentation_pct` 를 `null`)으로 표시하며 계속 동작한다. 버전을 전혀 알 수 없는 경우만 `unknown`/`unrecognized` 로 둔다.
 
 ## 4. --format json (스키마 버전 1)
@@ -323,7 +324,7 @@ JSON 최상위에는 정수 필드 `"schema_version": 1` 이 포함된다.
 | `"unknown"` | `/proc` 을 읽을 수 없음 / 같은 이름의 `cub_server` 가 있으나 권한이 없어 어떤 파일을 열었는지 확인하지 못함(`hidepid` 포함) / `_lgat` 이 잠겨 있으나 보유 프로세스가 이 PID 네임스페이스에서 보이지 않음(`log_lock_pid` 는 `-1`) | `"/proc not readable"` / `"/proc hidepid or permission restricted"` / `"the active log is locked by a process that is not visible from here"` |
 
 - **stdout 은 JSON 문서만 담는다.** 볼륨 열기 실패·레이아웃 판별 경고·`-B` 로드 실패·`--deep` 스킵 안내 같은 진단 메시지는 stderr 로만 나간다. 라이브 서버에서 spill 볼륨이 스캔 도중 사라져도 문서는 깨지지 않는다.
-- **`-V` 는 `volumes[]`, `compaction_priority[]`, `skipped_volumes[]`, 볼륨별·파일별 `findings[]`(`file_sector_not_reserved` 는 섹터가 놓인 볼륨 기준이며, 그 볼륨이나 파일 헤더가 놓인 볼륨이 미지원 버전·저장 형식이면 `-V` 와 무관하게 건너뜀), `unsupported_volume_version`·`storage_format_unsupported` (`notes[]`/경고/종료코드 3) 를 함께 거른다**(`files[]`, `by_kind`, 그리고 DB 전체 범위 밖 여부에 따른 전역 탐색 소견 `duplicate_sector_owner`·`file_limit_exceeded`·`stale_file_entry` 건너뜀 여부는 DB 전체 기준). 지정한 volid 가 DB 에 존재하지 않으면 오류를 출력하고 종료코드 1 로 종료한다.
+- **`-V` 는 `volumes[]`, `compaction_priority[]`, `skipped_volumes[]`, 볼륨별·파일별 `findings[]`(`file_sector_not_reserved` 는 섹터가 놓인 볼륨 기준), `unsupported_volume_version`·`storage_format_unsupported` (`notes[]`/경고/종료코드 3) 를 함께 거른다**(`files[]`, `by_kind`, 그리고 DB 전체 범위 밖 여부에 따른 전역 탐색 소견 `duplicate_sector_owner`·`file_limit_exceeded`·`stale_file_entry` 건너뜀 여부는 DB 전체 기준). 지정한 volid 가 DB 에 존재하지 않으면 오류를 출력하고 종료코드 1 로 종료한다.
 - 클래스·인덱스 이름 등은 JSON 문자열로 이스케이프된다(따옴표·백슬래시·제어문자·`0x7F` 및 비유효 UTF-8 바이트는 `\u00XX` 로 변환, 유효 UTF-8 은 유지). 텍스트 리포트는 원래 이름 그대로다.
 
 ## 5. 활용 예

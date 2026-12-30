@@ -190,7 +190,8 @@ namespace cub_volmap
       return sc;
     }
 
-    void reportUnknownOwners (DiagnosticReport &report, const Volume &vol, const SectorCounts &sc, long sweepLeft)
+    void reportUnknownOwners (DiagnosticReport &report, const Volume &vol, const SectorCounts &sc, long sweepLeft,
+			      bool ownersKnown)
     {
       if (sc.unknown > 0)
 	{
@@ -205,7 +206,7 @@ namespace cub_volmap
 		  static_cast<int> (vol.volId ()), sc.unknown, sc.firstUnknown);
 	      report.notes.push_back (DiagnosticItem{"sweep_skipped", std::move (j), std::move (h)});
 	    }
-	  else
+	  else if (ownersKnown)
 	    {
 	      std::string j = formatDynamic (
 		  "{\"finding\": \"unknown_owner_sectors\", \"volid\": %d, \"count\": %ld, \"first_sectid\": %ld}",
@@ -359,16 +360,9 @@ namespace cub_volmap
 	}
     }
 
-    void reportDuplicateOwners (DiagnosticReport &report, VolumeRepository &vols, long dupSectorClaims, int firstDupVol,
-				long firstDupSect)
+    void reportDuplicateOwners (DiagnosticReport &report, long dupSectorClaims, int firstDupVol, long firstDupSect)
     {
-      /* A claim can come from any volume, so one unknown storage format makes the count unreliable. */
-      bool unknownFormat = false;
-      for (int vi = 0; vi < vols.count (); vi++)
-	{
-	  unknownFormat = unknownFormat || vols.at (vi).isUnsupportedStorageFormat ();
-	}
-      if (dupSectorClaims > 0 && !unknownFormat)
+      if (dupSectorClaims > 0)
 	{
 	  std::string j = formatDynamic (
 	      "{\"finding\": \"duplicate_sector_owner\", \"count\": %ld, \"first_volid\": %d, \"first_sectid\": %ld}",
@@ -399,18 +393,8 @@ namespace cub_volmap
 	  return false;
 	}
       const Volume *sv = vols.findByVolId (u.volid);
-      if (sv == nullptr || sv->stabOutOfRange () || sv->isUnsupportedVersion ()
-	  || sv->isUnsupportedStorageFormat ())
-	{
-	  return false;
-	}
-      /* The claim itself comes from the file header, so its volume must be readable too. */
-      const Volume *hv = vols.findByVolId (fe.vfid.volid);
-      if (hv == nullptr || hv->isUnsupportedVersion () || hv->isUnsupportedStorageFormat ())
-	{
-	  return false;
-	}
-      return true;
+      /* The claim itself comes from the file header, so its volume must be there too. */
+      return sv != nullptr && !sv->stabOutOfRange () && vols.findByVolId (fe.vfid.volid) != nullptr;
     }
 
     void reportUnreservedSectors (DiagnosticReport &report, const Options &opts, VolumeRepository &vols, FileRegistry &files,
@@ -469,14 +453,12 @@ namespace cub_volmap
 	}
     }
 
-    void reportStaleFiles (DiagnosticReport &report, const Options &opts, VolumeRepository &vols, FileRegistry &files)
+    void reportStaleFiles (DiagnosticReport &report, const Options &opts, FileRegistry &files)
     {
       for (int fi = 0; fi < files.count (); fi++)
 	{
 	  const FileEntry &f = files[fi];
-	  const Volume *hv = vols.findByVolId (f.vfid.volid);
-	  if (f.sectorsSeen == 0 && f.nSectorTotal > 0 && opts.volFilter.isSelected (f.vfid.volid)
-	      && (hv == nullptr || !hv->isUnsupportedStorageFormat ()))
+	  if (f.sectorsSeen == 0 && f.nSectorTotal > 0 && opts.volFilter.isSelected (f.vfid.volid))
 	    {
 	      std::string j = formatDynamic ("{\"finding\": \"stale_file_entry\", \"vfid\": \"%d|%d\"}",
 					     static_cast<int> (f.vfid.volid), static_cast<int> (f.vfid.fileid));
@@ -546,11 +528,19 @@ namespace cub_volmap
     reportSkippedVolumes (report, opts, vols);
     noteMixedFormats (report, opts, vols);
 
+    /* A file on any volume can own sectors of any other, so one volume that cannot be read reliably
+     * makes every finding about owners unreliable. */
+    const bool ownersKnown = !vols.hasUnsupportedVersion () && !vols.hasUnsupportedStorageFormatSelected (VolIdFilter ());
+
     for (int vi = 0; vi < vols.count (); vi++)
       {
 	Volume &vol = vols.at (vi);
 	if (!opts.volFilter.isSelected (vol.volId ()))
 	  {
+	    if (vol.isUnsupportedStorageFormat ())
+	      {
+		noteUnsupportedFormat (report, vol);	/* why the owner findings are left out */
+	      }
 	    continue;
 	  }
 	/* Skip integrity findings on out-of-range volume versions (notes[] only, exit 3). */
@@ -566,7 +556,7 @@ namespace cub_volmap
 	    continue;
 	  }
 	const SectorCounts sc = countSectors (vol);
-	reportUnknownOwners (report, vol, sc, sweepLeft);
+	reportUnknownOwners (report, vol, sc, sweepLeft, ownersKnown);
 	reportIdleSpace (report, opts, vol, sc);
 	noteTdePages (report, vol);
 	noteDeepScan (report, vol);
@@ -575,13 +565,15 @@ namespace cub_volmap
 	reportCorruptPages (report, vol);
       }
 
-    /* Global discovery anomalies (skipped on out-of-range volume versions). */
+    if (ownersKnown)
+      {
+	reportDuplicateOwners (report, dupSectorClaims, firstDupVol, firstDupSect);
+	reportUnreservedSectors (report, opts, vols, files, unreservedSects);
+	reportStaleFiles (report, opts, files);
+      }
     if (!vols.hasUnsupportedVersion ())
       {
-	reportDuplicateOwners (report, vols, dupSectorClaims, firstDupVol, firstDupSect);
-	reportUnreservedSectors (report, opts, vols, files, unreservedSects);
 	reportFileLimit (report, files);
-	reportStaleFiles (report, opts, vols, files);
       }
 
     return report;

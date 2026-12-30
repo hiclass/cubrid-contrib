@@ -1308,7 +1308,7 @@ namespace cub_volmap
 	sameFmt = sameFmt && st.vol->storageFormat () == stats[0].vol->storageFormat ();
       }
     std::string fmtInfo;
-    if (sameFmt && !stats.empty () && stats[0].vol->storageFormat () > 0)
+    if (sameFmt && !stats.empty () && stats[0].vol->storageFormat () != 0)
       {
 	fmtInfo = ", storage format " + std::to_string (static_cast<int> (stats[0].vol->storageFormat ()));
       }
