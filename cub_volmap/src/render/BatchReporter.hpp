@@ -100,6 +100,12 @@ namespace cub_volmap
       std::string cellSize (const std::vector<VolumeStat> &stats, long perPages) const;
       void printShadeLegend (FILE *fp) const;
       int printMaps (FILE *fp, const std::vector<VolumeStat> &stats, bool sameFmt);
+      struct LaneLayout;
+      struct VolumeLanes;
+      LaneLayout laneLayout (const std::vector<VolumeStat> &stats) const;
+      VolumeLanes buildLanes (const VolumeStat &st, const LaneLayout &lay);
+      std::string laneName (int l, bool first, const LaneLayout &lay) const;
+      std::vector<std::string> laneRows (const VolumeStat &st, const LaneLayout &lay, const VolumeLanes &v) const;
       int printLanes (FILE *fp, const std::vector<VolumeStat> &stats, bool sameFmt);
       void printKindTable (FILE *fp, const std::vector<VolumeStat> &stats, int tableWidth) const;
       void printFindings (FILE *fp, const DiagnosticReport &report) const;

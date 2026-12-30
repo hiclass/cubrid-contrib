@@ -209,7 +209,129 @@ namespace cub_volmap
       return std::string (st.vol->isPurposeUnknown () ? "unknown " : st.vol->isTempPurpose () ? "temp " : "perm ") + std::to_string (static_cast<int> (st.vol->volId ()));
     }
 
+    /* Lines of the default map, in the column order of the kind table. */
+    enum Lane { Meta, CatSys, Data, Ovf, Index, Temp, Unknown, Unreserved, LaneCount };
+    const char *const kLaneNames[LaneCount] = {"meta", "cat/sys", "dat", "oos/ovf", "idx", "temp", "unknown", "unresv"};
+    const char *const kLaneTones[LaneCount][2] = {{"\033[38;5;238m", "\033[38;5;238m"}, {"\033[31m", "\033[91m"},
+      {"\033[34m", "\033[36m"}, {"\033[38;5;215m", "\033[38;5;172m"}, {"\033[32m", "\033[35m"},
+      {"\033[33m", "\033[93m"}, {"\033[1m", "\033[1m"}, {"\033[38;5;242m", "\033[38;5;242m"}};
 
+    int laneOf (FILE_TYPE t)
+    {
+      static const int byKind[4] = {Data, Index, CatSys, CatSys};
+      const int ki = FileTypeInfo::kindIndex (t);
+      return FileTypeInfo::objectRole (t) == 2 ? static_cast<int> (Ovf) : ki >= 0 && ki < 4 ? byKind[ki] : static_cast<int> (Temp);
+    }
+
+    /* Pages of one cell by lane, and the first file seen in each. */
+    struct LaneCell
+    {
+      long res[LaneCount] = {0};
+      long use[LaneCount] = {0};
+      int file[LaneCount];
+      bool meta = false;
+
+      LaneCell ()
+      {
+	std::fill (file, file + LaneCount, -1);
+      }
+    };
+
+    /* A cell smaller than a sector has one owner. */
+    LaneCell tallyPages (const FileRegistry &files, const MapCell &cell, long pages)
+    {
+      LaneCell c;
+      if (cell.maj >= 0 && cell.maj < files.count ())
+	{
+	  const int l = laneOf (files[cell.maj].ftype);
+	  c.res[l] = cell.npagesCell;
+	  c.use[l] = cell.nalloc;
+	  c.file[l] = cell.maj;
+	}
+      else if (cell.state == '_')
+	{
+	  c.res[Meta] = cell.npagesCell;	/* rest of the volume header's sector */
+	}
+      c.meta = cell.state == '#';
+      c.res[Meta] = c.meta ? pages : c.res[Meta];
+      c.res[Unknown] = cell.state == '?' ? pages : 0;
+      c.res[Unreserved] = cell.state == '.' ? pages : 0;
+      return c;
+    }
+
+    /* Every kind in the cell gets its mark, not only the largest. */
+    LaneCell tallySectors (const FileRegistry &files, const VolumeStat &st, long p0, long p1)
+    {
+      LaneCell c;
+      const auto &r = st.vol->read ();
+      for (long s = p0 / kSectNPages; s * kSectNPages < p1; s++)
+	{
+	  const size_t sid = static_cast<size_t> (s);
+	  const int o = r.owner[sid];
+	  if (st.trusted && !r.stab[sid])
+	    {
+	      c.res[Unreserved] += kSectNPages;
+	    }
+	  else if (o >= 0 && o < files.count ())
+	    {
+	      const int l = laneOf (files[o].ftype);
+	      c.res[l] += kSectNPages;
+	      c.use[l] += r.alloc[sid];
+	      c.file[l] = c.file[l] < 0 ? o : c.file[l];
+	    }
+	  else if (st.trusted && st.vol->isSystemSector (static_cast<DKNSECTS> (s)))
+	    {
+	      c.meta = true;
+	      c.res[Meta] += kSectNPages;
+	    }
+	  else
+	    {
+	      c.res[Unknown] += kSectNPages;
+	    }
+	}
+      return c;
+    }
+
+    /* Mark of lane L in the cell, or nullptr; TAKEN when a lane before it has one. */
+    const char *laneGlyph (const LaneCell &c, int l, bool taken)
+    {
+      if (l == Meta && c.meta)
+	{
+	  return "#";
+	}
+      if (l == Unreserved)
+	{
+	  return c.res[l] > 0 && !taken ? "⠂" : nullptr;
+	}
+      if (l == Unknown)
+	{
+	  return c.res[l] > 0 ? "?" : nullptr;
+	}
+      if (c.res[l] <= 0)
+	{
+	  return nullptr;
+	}
+      const double f = static_cast<double> (c.use[l]) / static_cast<double> (c.res[l]);
+      return c.use[l] == 0 ? "⠂" : FileTypeInfo::brailleRamp (f >= 0.9 ? 0 : f >= 0.7 ? 1 : f >= 0.5 ? 2 : f >= 0.3 ? 3 : 4);
+    }
+
+    const char *cellBackground (const MapCell &cell)
+    {
+      return cell.bufBg == 2 ? "\033[48;5;53m" : cell.bufBg == 1 ? "\033[48;5;23m"
+	     : cell.resBg == 1 ? "\033[48;5;240m" : cell.resBg == 0 ? "\033[48;5;237m" : "";
+    }
+
+    std::string mbRange (const Volume &vol, long from, long to)
+    {
+      const auto one = [&vol] (long page)
+      {
+	const double v = static_cast<double> (page) * vol.ioPageSize () / kMB;
+	char buf[32];
+	std::snprintf (buf, sizeof (buf), v == std::floor (v) ? "%.0f" : "%.2f", v);
+	return std::string (buf);
+      };
+      return one (from) + ".." + one (to) + " MB";
+    }
   } // namespace
 
   BatchReporter::BatchReporter (const Options &opts, VolumeRepository &vols, FileRegistry &files,
@@ -592,52 +714,22 @@ namespace cub_volmap
     return width + 4;
   }
 
-  /* Every volume with one line per kind, in the column order of the kind table; returns the width of the table. */
-  int BatchReporter::printLanes (FILE *fp, const std::vector<VolumeStat> &stats, bool sameFmt)
+  /* Widths of the lane map, the same for every volume. */
+  struct BatchReporter::LaneLayout
   {
-    const char *const dim = opts_.color ? ansi::kDim : "";
-    const char *const reset = opts_.color ? ansi::kReset : "";
-    enum { Meta, CatSys, Data, Ovf, Index, Temp, Unknown, Unreserved, LaneCount };
-    static const char *const names[LaneCount] = {"meta", "cat/sys", "dat", "oos/ovf", "idx", "temp", "unknown", "unresv"};
-    static const char *const tones[LaneCount][2] = {{"\033[38;5;238m", "\033[38;5;238m"}, {"\033[31m", "\033[91m"},
-      {"\033[34m", "\033[36m"}, {"\033[38;5;215m", "\033[38;5;172m"}, {"\033[32m", "\033[35m"},
-      {"\033[33m", "\033[93m"}, {"\033[1m", "\033[1m"}, {"\033[38;5;242m", "\033[38;5;242m"}};
-    const auto laneOf = [this] (int file)
-    {
-      const FILE_TYPE t = files_[file].ftype;
-      static const int byKind[4] = {Data, Index, CatSys, CatSys};
-      const int ki = FileTypeInfo::kindIndex (t);
-      return FileTypeInfo::objectRole (t) == 2 ? static_cast<int> (Ovf) : ki >= 0 && ki < 4 ? byKind[ki] : static_cast<int> (Temp);
-    };
+    bool merged = false;	/* data and OOS/OVF share a line where colour tells them apart */
+    int nameW = 7;		/* "cat/sys", or "dat/oos/ovf" when merged */
+    int gutter = 9;
+    int numW = 5;
+    int unresW = 6;
+    bool wide = false;		/* room for the unresv column */
+    int sideW = 0;
+    int width = 0;		/* cells on a line */
+    int inner = 0;
+    long perPages = 0;
 
-    /* Data and OOS/OVF share a line where colour tells them apart. */
-    bool merged = false;
-    for (const KindStat &k : kindStats (stats))
-      {
-	merged = merged || (opts_.color && k.letter == 'o');
-      }
-    const int nameW = merged ? 11 : 7;		/* "dat/oos/ovf", "cat/sys" */
-    const int gutter = nameW + 2;
-    /* MB of a kind, right of the map: "│ alloc   resv  unresv "; the last column only where the map keeps 64 cells. */
-    const int64_t pageSize = stats.empty () ? 0 : stats[0].vol->ioPageSize ();
-    const int numW = static_cast<int> (std::max<size_t> (5, mb (static_cast<int64_t> (maxTotalPages (stats)) * pageSize).size ()));
-    const int unresW = std::max (6, numW);
-    const auto cellsWith = [&] (int side)
-    {
-      return opts_.autoWidth ? std::max (16, opts_.width - gutter - 4 - side) : opts_.width;
-    };
-    const int narrowW = 2 * numW + 5;
-    const bool wide = cellsWith (narrowW + unresW + 2) >= 64;
-    const int sideW = narrowW + (wide ? unresW + 2 : 0);
-    int width = cellsWith (sideW);
-    const long perPages = cellPages (stats, kSectNPages, width);
-    width = static_cast<int> (std::min<long> (width, std::max (16L, (maxTotalPages (stats) + perPages - 1) / perPages)));
-    const int inner = std::max (gutter + width + sideW, opts_.autoWidth ? std::min (76, opts_.width - 4) : 76);
-    const Frame frame (fp, inner, opts_.color);
-    const HighlightState noHl;
-    const char *const edge = opts_.color ? "\033[38;5;240m" : "";
-
-    const auto columns = [&] (const std::string &alloc, const std::string &resv, const std::string &unres)
+    /* MB of a kind, right of the map: "│ alloc   resv  unresv ". */
+    std::string columns (const std::string &alloc, const std::string &resv, const std::string &unres) const
     {
       char b[96];
       std::snprintf (b, sizeof (b), "%*s  %*s", numW, alloc.c_str (), numW, resv.c_str ());
@@ -648,241 +740,237 @@ namespace cub_volmap
 	  out += b;
 	}
       return out;
+    }
+  };
+
+  /* One volume by lane. Each kind is a map of the whole volume: LINES of every lane, and the last one with a mark. */
+  struct BatchReporter::VolumeLanes
+  {
+    std::vector<std::string> lines[LaneCount];
+    std::vector<int> lineCells;
+    int last[LaneCount];
+    long sumRes[LaneCount] = {0};
+    long sumUse[LaneCount] = {0};
+
+    VolumeLanes ()
+    {
+      std::fill (last, last + LaneCount, -1);
+    }
+  };
+
+  BatchReporter::LaneLayout BatchReporter::laneLayout (const std::vector<VolumeStat> &stats) const
+  {
+    LaneLayout lay;
+    for (const KindStat &k : kindStats (stats))
+      {
+	lay.merged = lay.merged || (opts_.color && k.letter == 'o');
+      }
+    lay.nameW = lay.merged ? 11 : 7;
+    lay.gutter = lay.nameW + 2;
+    const int64_t pageSize = stats.empty () ? 0 : stats[0].vol->ioPageSize ();
+    lay.numW = static_cast<int> (std::max<size_t> (5, mb (static_cast<int64_t> (maxTotalPages (stats)) * pageSize).size ()));
+    lay.unresW = std::max (6, lay.numW);
+    const auto cellsWith = [&] (int side)
+    {
+      return opts_.autoWidth ? std::max (16, opts_.width - lay.gutter - 4 - side) : opts_.width;
     };
-    const std::string head = columns ("alloc", "resv", "unresv");
+    /* The unresv column only where the map keeps 64 cells. */
+    const int narrowW = 2 * lay.numW + 5;
+    lay.wide = cellsWith (narrowW + lay.unresW + 2) >= 64;
+    lay.sideW = narrowW + (lay.wide ? lay.unresW + 2 : 0);
+    lay.width = cellsWith (lay.sideW);
+    lay.perPages = cellPages (stats, kSectNPages, lay.width);
+    lay.width = static_cast<int> (std::min<long> (lay.width,
+						  std::max (16L, (maxTotalPages (stats) + lay.perPages - 1) / lay.perPages)));
+    lay.inner = std::max (lay.gutter + lay.width + lay.sideW, opts_.autoWidth ? std::min (76, opts_.width - 4) : 76);
+    return lay;
+  }
+
+  /* The lines of one volume, cell by cell; the tone of a lane changes where its file does. */
+  BatchReporter::VolumeLanes BatchReporter::buildLanes (const VolumeStat &st, const LaneLayout &lay)
+  {
+    Volume &vol = *st.vol;
+    const HighlightState noHl;
+    const long total = vol.totalPages ();
+    const long cells = (total + lay.perPages - 1) / lay.perPages;
+    int prevMaj = -1, tone = 0;
+    int laneFile[LaneCount], laneTone[LaneCount] = {0};
+    std::fill (laneFile, laneFile + LaneCount, -1);
+    VolumeLanes out;
+    vol.updateHwm ();
+    for (long c0 = 0; c0 < cells; c0 += lay.width)
+      {
+	const int n = static_cast<int> (std::min<long> (lay.width, cells - c0));
+	std::string lane[LaneCount];
+	for (int i = 0; i < n; i++)
+	  {
+	    const long p0 = (c0 + i) * lay.perPages;
+	    const MapCell cell = CellRenderer::classify (vol, files_, opts_.residency, bufmap_, false, noHl, p0, lay.perPages,
+							 total, prevMaj, tone, true);
+	    LaneCell lc = lay.perPages < kSectNPages ? tallyPages (files_, cell, std::min (p0 + lay.perPages, total) - p0)
+			  : tallySectors (files_, st, p0, std::min (p0 + lay.perPages, total));
+	    for (int l = 0; l < LaneCount; l++)
+	      {
+		out.sumRes[l] += lc.res[l];
+		out.sumUse[l] += lc.use[l];
+		if (lc.file[l] >= 0 && lc.file[l] != laneFile[l])
+		  {
+		    laneTone[l] = laneFile[l] < 0 ? 0 : 1 - laneTone[l];
+		    laneFile[l] = lc.file[l];
+		  }
+	      }
+	    if (lay.merged)
+	      {
+		/* The larger of the two is drawn. */
+		(lc.res[Ovf] > lc.res[Data] ? lc.res[Data] : lc.res[Ovf]) = 0;
+	      }
+	    bool taken = false;
+	    for (int l = 0; l < LaneCount; l++)
+	      {
+		const char *const g = laneGlyph (lc, l, taken);
+		if (g == nullptr)
+		  {
+		    lane[l] += ' ';
+		    continue;
+		  }
+		taken = true;
+		const std::string mark = opts_.color ? std::string (cellBackground (cell)) + kLaneTones[l][laneTone[l]] + g + ansi::kReset
+					 : std::string (g);
+		const int row = static_cast<int> (out.lineCells.size ());
+		if (lay.merged && l == Ovf)
+		  {
+		    lane[Data].pop_back ();		/* the blank of this cell */
+		    lane[Data] += mark;
+		    out.last[Data] = row;
+		    lane[l] += ' ';
+		    continue;
+		  }
+		out.last[l] = row;
+		lane[l] += mark;
+	      }
+	  }
+	for (int l = 0; l < LaneCount; l++)
+	  {
+	    out.lines[l].push_back (lane[l]);
+	  }
+	out.lineCells.push_back (n);
+      }
+    if (lay.merged)
+      {
+	out.sumRes[Data] += out.sumRes[Ovf];
+	out.sumUse[Data] += out.sumUse[Ovf];
+      }
+    if (lay.wide && st.trusted && out.sumRes[Unreserved] > 0 && out.last[Unreserved] < 0)
+      {
+	out.last[Unreserved] = 0;	/* every such sector shares its cell: no mark, but the figure */
+      }
+    return out;
+  }
+
+  /* The name of lane L with the blanks up to the map; only the first line of a lane has one. */
+  std::string BatchReporter::laneName (int l, bool first, const LaneLayout &lay) const
+  {
+    const char *const dim = opts_.color ? ansi::kDim : "";
+    const char *const reset = opts_.color ? ansi::kReset : "";
+    const bool kind = l != Meta && l < Unknown;
+    const bool both = lay.merged && l == Data;
+    const std::string plain = !first ? "" : both ? "dat/oos/ovf" : kLaneNames[l];
+    std::string name = std::string (opts_.color && kind ? kLaneTones[l][0] : dim) + plain + reset;
+    if (both && first)
+      {
+	name = std::string (kLaneTones[Data][0]) + "dat" + reset + "/" + kLaneTones[Ovf][0] + "oos/ovf" + reset;
+      }
+    return name + std::string (static_cast<size_t> (lay.nameW + 1) - plain.size (), ' ');
+  }
+
+  /* The rows of one volume's frame, each LAY.inner columns wide. */
+  std::vector<std::string> BatchReporter::laneRows (const VolumeStat &st, const LaneLayout &lay, const VolumeLanes &v) const
+  {
+    std::vector<std::string> out;
+    const char *const dim = opts_.color ? ansi::kDim : "";
+    const char *const reset = opts_.color ? ansi::kReset : "";
+    const char *const edge = opts_.color ? "\033[38;5;240m" : "";
+    const Volume &vol = *st.vol;
+    const auto kindMb = [&vol] (long pages)
+    {
+      return mb (static_cast<int64_t> (pages) * vol.ioPageSize ());
+    };
+    /* Unreserved lines at the end of the volume are told as a range; -m and -B shade them, so not then. */
+    int tail = *std::max_element (v.last, v.last + Unreserved) + 1;
+    if (opts_.residency || (bufmap_.isEnabled () && bufmap_.isLoaded ()) || v.last[Unreserved] - tail < 1)
+      {
+	tail = v.last[Unreserved] + 1;
+      }
+    for (int l = 0; l < LaneCount; l++)
+      {
+	for (int k = 0; k <= v.last[l]; k++)
+	  {
+	    const bool rest = l == Unreserved && k == tail;
+	    const std::string range = rest ? mbRange (vol, k * static_cast<long> (lay.width) * lay.perPages, vol.totalPages ()) : "";
+	    const int n = rest ? static_cast<int> (range.size ()) : v.lineCells[k];
+	    const std::string side = k > 0 ? lay.columns ("", "", "")
+				     : l == Unreserved ? lay.columns ("", "", kindMb (v.sumRes[l]))
+				     : lay.columns (kindMb (v.sumUse[l]), st.trusted ? kindMb (v.sumRes[l]) : "?", "");
+	    out.push_back (laneName (l, k == 0, lay) + edge + "│" + reset
+			   + (rest ? dim + range + reset : v.lines[l][k])
+			   + std::string (static_cast<size_t> (std::max (0, lay.inner - lay.gutter - lay.sideW - n)), ' ') + edge
+			   + "│" + reset + " " + side + " ");
+	    if (rest)
+	      {
+		break;
+	      }
+	  }
+      }
+    return out;
+  }
+
+  /* Every volume with one line per kind, in the column order of the kind table; returns the width of the table. */
+  int BatchReporter::printLanes (FILE *fp, const std::vector<VolumeStat> &stats, bool sameFmt)
+  {
+    const char *const dim = opts_.color ? ansi::kDim : "";
+    const char *const reset = opts_.color ? ansi::kReset : "";
+    const LaneLayout lay = laneLayout (stats);
+    const Frame frame (fp, lay.inner, opts_.color);
+
+    const std::string head = lay.columns ("alloc", "resv", "unresv");
     /* The file size stands beside the column names, or below when a path leaves no room. */
     bool sizeOnTop = true;
     for (const VolumeStat &st : stats)
       {
 	sizeOnTop = sizeOnTop && frame.fits (volumeLabel (st) + ": " + realPath (st.vol->path ()), {mb (st.sizeBytes ()) + " MB", head});
       }
-    const auto rightOf = [&] (const VolumeStat &st)
-    {
-      return sizeOnTop ? std::vector<std::string> {mb (st.sizeBytes ()) + " MB", head} : std::vector<std::string> {head};
-    };
     std::fprintf (fp, "%s1 cell = %s in every volume, figures in MB%s\n", dim,
-		  cellSize (stats, perPages).c_str (), reset);
-    std::fprintf (fp, "%s\n", opts_.color ? MapText::legendLine (false, inner + 4, true).c_str ()
+		  cellSize (stats, lay.perPages).c_str (), reset);
+    std::fprintf (fp, "%s\n", opts_.color ? MapText::legendLine (false, lay.inner + 4, true).c_str ()
 		  : "[⠿⠾⠶⠴⠤] 100..20% allocated  [⠂] empty  [#] metadata  [?] unknown");
     printShadeLegend (fp);
     std::fprintf (fp, "\n");
 
     for (const VolumeStat &st : stats)
       {
-	Volume &vol = *st.vol;
+	const std::string size = mb (st.sizeBytes ()) + " MB";
 	std::fprintf (fp, "%s", &st == &stats.front () ? "" : "\n");
-	frame.top (volumeLabel (st) + ": " + realPath (vol.path ()), rightOf (st));
+	frame.top (volumeLabel (st) + ": " + realPath (st.vol->path ()),
+		   sizeOnTop ? std::vector<std::string> {size, head} : std::vector<std::string> {head});
 	for (const std::string &n : volumeNotes (st, sameFmt))
 	  {
 	    frame.row (dim + n + reset, static_cast<int> (n.size ()));
 	  }
-	const auto mbRange = [&vol, total = vol.totalPages ()] (long from, long to)
-	{
-	  const auto one = [&vol] (long page)
+	for (const std::string &row : laneRows (st, lay, buildLanes (st, lay)))
 	  {
-	    const double v = static_cast<double> (page) * vol.ioPageSize () / static_cast<double> (kMB);
-	    char buf[32];
-	    std::snprintf (buf, sizeof (buf), v == std::floor (v) ? "%.0f" : "%.2f", v);
-	    return std::string (buf);
-	  };
-	  return one (from) + ".." + one (std::min (to, total)) + " MB";
-	};
-	const auto kindMb = [&vol] (long pages)
-	{
-	  return mb (static_cast<int64_t> (pages) * vol.ioPageSize ());
-	};
-	const auto &r = vol.read ();
-	const long total = vol.totalPages ();
-	const long cells = (total + perPages - 1) / perPages;
-	int prevMaj = -1, tone = 0;
-	int laneFile[LaneCount], laneTone[LaneCount] = {0};
-	std::fill (laneFile, laneFile + LaneCount, -1);
-	/* Each kind is a map of the whole volume: LINES of every lane, and the last one with a mark. */
-	std::vector<std::string> lines[LaneCount];
-	std::vector<int> lineCells;
-	int last[LaneCount];
-	std::fill (last, last + LaneCount, -1);
-	long sumRes[LaneCount] = {0}, sumUse[LaneCount] = {0};
-	vol.updateHwm ();
-	for (long c0 = 0; c0 < cells; c0 += width)
-	  {
-	    const int n = static_cast<int> (std::min<long> (width, cells - c0));
-	    std::string lane[LaneCount];
-	    for (int i = 0; i < n; i++)
-	      {
-		const long p0 = (c0 + i) * perPages;
-		const long p1 = std::min (p0 + perPages, total);
-		const MapCell cell = CellRenderer::classify (vol, files_, opts_.residency, bufmap_, false, noHl, p0, perPages, total,
-							     prevMaj, tone, true);
-		/* Pages of the cell by lane, and the first file seen in each. */
-		long res[LaneCount] = {0}, use[LaneCount] = {0};
-		int file[LaneCount];
-		std::fill (file, file + LaneCount, -1);
-		bool meta = false;
-		if (perPages < kSectNPages)
-		  {
-		    if (cell.maj >= 0 && cell.maj < files_.count ())
-		      {
-			const int l = laneOf (cell.maj);
-			res[l] = cell.npagesCell;
-			use[l] = cell.nalloc;
-			file[l] = cell.maj;
-		      }
-		    else if (cell.state == '_')
-		      {
-			res[Meta] = cell.npagesCell;	/* rest of the volume header's sector */
-		      }
-		    meta = cell.state == '#';
-		    res[Meta] = meta ? p1 - p0 : res[Meta];
-		    res[Unknown] = cell.state == '?' ? p1 - p0 : 0;
-		    res[Unreserved] = cell.state == '.' ? p1 - p0 : 0;
-		  }
-		else
-		  {
-		    /* Every kind in the cell gets its mark, not only the largest. */
-		    for (long s = p0 / kSectNPages; s * kSectNPages < p1; s++)
-		      {
-			const size_t sid = static_cast<size_t> (s);
-			const int o = r.owner[sid];
-			if (st.trusted && !r.stab[sid])
-			  {
-			    res[Unreserved] += kSectNPages;
-			  }
-			else if (o >= 0 && o < files_.count ())
-			  {
-			    const int l = laneOf (o);
-			    res[l] += kSectNPages;
-			    use[l] += r.alloc[sid];
-			    file[l] = file[l] < 0 ? o : file[l];
-			  }
-			else if (st.trusted && vol.isSystemSector (static_cast<DKNSECTS> (s)))
-			  {
-			    meta = true;
-			    res[Meta] += kSectNPages;
-			  }
-			else
-			  {
-			    res[Unknown] += kSectNPages;
-			  }
-		      }
-		  }
-		const char *const bg = cell.bufBg == 2 ? "\033[48;5;53m" : cell.bufBg == 1 ? "\033[48;5;23m"
-				       : cell.resBg == 1 ? "\033[48;5;240m" : cell.resBg == 0 ? "\033[48;5;237m" : "";
-		bool taken = false;
-		for (int l = 0; l < LaneCount; l++)
-		  {
-		    sumRes[l] += res[l];
-		    sumUse[l] += use[l];
-		    if (file[l] >= 0 && file[l] != laneFile[l])
-		      {
-			laneTone[l] = laneFile[l] < 0 ? 0 : 1 - laneTone[l];
-			laneFile[l] = file[l];
-		      }
-		  }
-		if (merged)
-		  {
-		    /* The larger of the two is drawn. */
-		    (res[Ovf] > res[Data] ? res[Data] : res[Ovf]) = 0;
-		  }
-		for (int l = 0; l < LaneCount; l++)
-		  {
-		    const char *g = nullptr;
-		    if (l == Meta && meta)
-		      {
-			g = "#";
-		      }
-		    else if (l == Unreserved)
-		      {
-			g = res[l] > 0 && !taken ? "⠂" : nullptr;
-		      }
-		    else if (l == Unknown)
-		      {
-			g = res[l] > 0 ? "?" : nullptr;
-		      }
-		    else if (res[l] > 0)
-		      {
-			const double f = static_cast<double> (use[l]) / static_cast<double> (res[l]);
-			g = use[l] == 0 ? "⠂" : FileTypeInfo::brailleRamp (f >= 0.9 ? 0 : f >= 0.7 ? 1 : f >= 0.5 ? 2 : f >= 0.3 ? 3 : 4);
-		      }
-		    if (g == nullptr)
-		      {
-			lane[l] += ' ';
-			continue;
-		      }
-		    taken = true;
-		    const std::string mark = opts_.color ? std::string (bg) + tones[l][laneTone[l]] + g + ansi::kReset : std::string (g);
-		    if (merged && l == Ovf)
-		      {
-			lane[Data].pop_back ();		/* the blank of this cell */
-			lane[Data] += mark;
-			last[Data] = static_cast<int> (lineCells.size ());
-			lane[l] += ' ';
-			continue;
-		      }
-		    last[l] = static_cast<int> (lineCells.size ());
-		    lane[l] += mark;
-		  }
-	      }
-	    for (int l = 0; l < LaneCount; l++)
-	      {
-		lines[l].push_back (lane[l]);
-	      }
-	    lineCells.push_back (n);
-	  }
-	/* Unreserved lines at the end of the volume are told as a range; -m and -B shade them, so not then. */
-	if (merged)
-	  {
-	    sumRes[Data] += sumRes[Ovf];
-	    sumUse[Data] += sumUse[Ovf];
-	  }
-	if (wide && st.trusted && sumRes[Unreserved] > 0 && last[Unreserved] < 0)
-	  {
-	    last[Unreserved] = 0;	/* every such sector shares its cell: no mark, but the figure */
-	  }
-	int tail = *std::max_element (last, last + Unreserved) + 1;
-	if (opts_.residency || (bufmap_.isEnabled () && bufmap_.isLoaded ()) || last[Unreserved] - tail < 1)
-	  {
-	    tail = last[Unreserved] + 1;
-	  }
-	for (int l = 0; l < LaneCount; l++)
-	  {
-	    const bool kind = l != Meta && l < Unknown;
-	    for (int k = 0; k <= last[l]; k++)
-	      {
-		const bool rest = l == Unreserved && k == tail;
-		const std::string range = rest ? mbRange (k * static_cast<long> (width) * perPages, total) : "";
-		const int n = rest ? static_cast<int> (range.size ()) : lineCells[k];
-		const std::string side = k > 0 ? columns ("", "", "")
-					 : l == Unreserved ? columns ("", "", kindMb (sumRes[l]))
-					 : columns (kindMb (sumUse[l]), st.trusted ? kindMb (sumRes[l]) : "?", "");
-		const std::string plain = k > 0 ? "" : merged && l == Data ? "dat/oos/ovf" : names[l];
-		std::string name = std::string (opts_.color && kind ? tones[l][0] : dim) + plain + reset;
-		if (merged && l == Data && k == 0)
-		  {
-		    name = std::string (tones[Data][0]) + "dat" + reset + "/" + tones[Ovf][0] + "oos/ovf" + reset;
-		  }
-		name += std::string (static_cast<size_t> (nameW + 1) - plain.size (), ' ');
-		frame.row (name + edge + "│" + reset
-			   + (rest ? dim + range + reset : lines[l][k])
-			   + std::string (static_cast<size_t> (std::max (0, inner - gutter - sideW - n)), ' ') + edge + "│" + reset + " " + side + " ",
-			   inner);
-		if (rest)
-		  {
-		    break;
-		  }
-	      }
+	    frame.row (row, lay.inner);
 	  }
 	/* Reserved is what the sector table says, as in the table below. */
 	const int64_t unreserved = st.unreserved * st.sectorBytes ();
-	std::vector<std::string> sums {columns (mb (st.allocBytes ()), st.trusted ? mb (st.sizeBytes () - unreserved) : "?",
-						st.trusted ? mb (unreserved) : "?")};
+	std::vector<std::string> sums {lay.columns (mb (st.allocBytes ()), st.trusted ? mb (st.sizeBytes () - unreserved) : "?",
+						    st.trusted ? mb (unreserved) : "?")};
 	if (!sizeOnTop)
 	  {
-	    sums.insert (sums.begin (), "total " + mb (st.sizeBytes ()) + " MB");
+	    sums.insert (sums.begin (), "total " + size);
 	  }
 	frame.bottom (sums);
       }
-    return inner + 4;
+    return lay.inner + 4;
   }
 
   /* Reserved and allocated space of every volume by kind, under either map. */
