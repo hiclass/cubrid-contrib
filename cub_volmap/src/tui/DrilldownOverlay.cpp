@@ -592,16 +592,10 @@ namespace cub_volmap
     for (int r2 = 0; r2 < infRows; r2++, y++)
       {
 	const char *nl = std::strchr (p2, '\n');
-	size_t seg = (nl != nullptr) ? static_cast<size_t> (nl - p2) : std::strlen (p2);
-	char line[200];
-	if (seg >= sizeof (line) - 4)
-	  {
-	    seg = sizeof (line) - 4;
-	  }
-	std::memcpy (line, p2, seg);
-	line[seg] = '\0';
-	int take = DisplayWidth::clip (line, w - 4);
-	line[take] = '\0';
+	const size_t seg = (nl != nullptr) ? static_cast<size_t> (nl - p2) : std::strlen (p2);
+	std::string line (p2, seg);
+	int take = DisplayWidth::clip (line.c_str (), w - 4);
+	line.resize (static_cast<size_t> (take));
 	const char *nextP = p2 + take;
 	if (nl != nullptr && nextP == nl)
 	  {
@@ -609,17 +603,11 @@ namespace cub_volmap
 	  }
 	if (r2 == infRows - 1 && *nextP != '\0' && w >= 6)
 	  {
-	    take = DisplayWidth::clip (line, w - 6);
-	    line[take] = '\0';
-	    if (take < static_cast<int> (sizeof (line)) - 3)
-	      {
-		line[take++] = ' ';
-		line[take++] = '+';
-		line[take] = '\0';
-	      }
+	    line.resize (static_cast<size_t> (DisplayWidth::clip (line.c_str (), w - 6)));
+	    line += " +";
 	  }
 	p2 = nextP;
-	BoxChrome::drawRow (x0, y, w, line, asciiFrame);
+	BoxChrome::drawRow (x0, y, w, line.c_str (), asciiFrame);
       }
     BoxChrome::drawBoxBottom (x0, y, w, asciiFrame);
     return y + 1;

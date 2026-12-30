@@ -294,7 +294,7 @@ namespace cub_volmap
 		 glyph (asciiFrame, "\xe2\x94\x9c", "]"));
 
     int used = 1 + 4 + tl;
-    const int rl = (rtitle != nullptr && rtitle[0] != '\0') ? static_cast<int> (std::strlen (rtitle)) : 0;
+    const int rl = (rtitle != nullptr && rtitle[0] != '\0') ? DisplayWidth::measure (rtitle) : 0;
     if (rl > 0 && used + rl + 4 <= w - 1)
       {
 	for (int dash = w - 1 - used - (rl + 4); dash > 0; dash--, used++)

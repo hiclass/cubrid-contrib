@@ -298,6 +298,16 @@ namespace cub_volmap
       }
   }
 
+  /* Before the fill, so that the bytes on screen and the labels start at the same cell after a resize. */
+  void
+  InteractiveViewer::clampPageGrid (const Volume &vol)
+  {
+    const int bpc = (pagePanel_.bytesPerCell > 0) ? pagePanel_.bytesPerCell : kPageCellBytes;
+    pageGrid_.w = std::max (1, pagePanel_.width ());
+    pageGrid_.rows = std::max (1, pagePanel_.rows () - 2);
+    pageGrid_.clamp (std::max (1, (vol.userSize () + bpc - 1) / bpc), -1);
+  }
+
   void
   InteractiveViewer::updateDrilldownPanels (Volume &vol, WorkerPool &workers, long &ovPgOut, long &ovSdelOut,
                                             long &ovSdeadOut)
@@ -466,6 +476,7 @@ namespace cub_volmap
 	  {
 	    ovPageBuf_.resize (static_cast<size_t> (vol.ioPageSize ()));
 	    ovPageBufValid_ = vol.readIoPage (static_cast<PAGEID> (ovPgOut), ovPageBuf_.data ());
+	    clampPageGrid (vol);
 	    pagePanel_.fillPageBytes (vol, files_, inspector_, opts_.residency, ovPgOut, -1, pageGrid_.base, pselTone,
 	                              panelGen, ovPageBufValid_ ? ovPageBuf_.data () : nullptr);
 	    if (pageChanged && pagePanel_.isOvfPage && pagePanel_.ovfChunkIndex >= 0)
@@ -2211,28 +2222,25 @@ namespace cub_volmap
       {
 	return true;
       }
-    const DKNSECTS psect = static_cast<DKNSECTS> (p0 / kSectNPages);
-    const uint64_t bm = ctx.vol.read ().pagebm[static_cast<size_t> (psect)];
-    const int step = (ctx.ch == ']') ? 1 : (kSectNPages - 1);
-    ovSectOff_ = 0;
-    if (psect != l0PselSect_)
+    /* Allocated pages of the sector on screen, only those inside the cell (a cell can start or end mid-sector). */
+    const long p1 = std::min (p0 + perPages_, ctx.vol.totalPages ());
+    const long cur = (ctx.ovPg >= p0 && ctx.ovPg < p1) ? ctx.ovPg : p0;
+    const long sectP0 = cur / kSectNPages * kSectNPages;
+    const long lo = std::max (p0, sectP0);
+    const long hi = std::min (p1, sectP0 + kSectNPages);
+    const long step = (ctx.ch == ']') ? 1 : -1;
+    long pg = cur;
+    for (long k = lo; k < hi; k++)
       {
-	l0Psel_ = (bm != 0) ? __builtin_ctzll (bm) : 0;
-	l0PselSect_ = psect;
-      }
-    else if (bm != 0)
-      {
-	for (int k = 0; k < kSectNPages; k++)
+	pg = (pg + step >= hi) ? lo : (pg + step < lo) ? hi - 1 : pg + step;
+	if (ctx.vol.isPageAllocated (pg))
 	  {
-	    l0Psel_ = (l0Psel_ + step) % kSectNPages;
-	    if ((bm >> l0Psel_) & 1)
-	      {
-		break;
-	      }
+	    l0Psel_ = static_cast<int> (pg - sectP0);
+	    break;
 	  }
       }
     char sb[64];
-    std::snprintf (sb, sizeof (sb), "panel page: %ld", static_cast<long> (psect) * kSectNPages + l0Psel_);
+    std::snprintf (sb, sizeof (sb), "panel page: %ld", sectP0 + l0Psel_);
     status2_ = sb;
     return true;
   }

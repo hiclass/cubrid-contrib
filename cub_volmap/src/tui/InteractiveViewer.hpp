@@ -100,6 +100,7 @@ namespace cub_volmap
 
       void computeFrameGeometry (Volume &vol, WorkerPool &workers, int scrCols, int scrRows, bool &fullOut);
       void syncFileView (Volume &vol);
+      void clampPageGrid (const Volume &vol);
       void updateDrilldownPanels (Volume &vol, WorkerPool &workers, long &ovPgOut, long &ovSdelOut, long &ovSdeadOut);
       void drawFrameBorder (int mapw, bool bottom, const char *lins, const char *lcol, const char *rins) const;
       void drawTopBar (Volume &vol, int scrCols, long res, int64_t alloc, long switches, long unknown) const;

@@ -28,6 +28,18 @@ namespace cub_volmap
 {
   namespace
   {
+    /* Rest of a key sequence: a signal in the middle must not cut it. */
+    bool readKeyByte (unsigned char &c)
+    {
+      ssize_t n;
+      do
+	{
+	  n = read (0, &c, 1);
+	}
+      while (n < 0 && errno == EINTR);
+      return n == 1;
+    }
+
     const char *const kGeneralHelp[] = {
       "\x1b[1m volmap \xed\x99\x94\xeb\xa9\xb4 \xed\x95\xb4\xec\x84\x9d \xea\xb0\x80\xec\x9d\xb4\xeb\x93\x9c\x1b[0m",
       "",
@@ -265,7 +277,7 @@ namespace cub_volmap
 	    tdrain.c_cc[VMIN] = 0;
 	    tdrain.c_cc[VTIME] = 1;
 	    tcsetattr (0, TCSANOW, &tdrain);
-	    if (read (0, &b1, 1) != 1)
+	    if (!readKeyByte (b1))
 	      {
 		tcsetattr (0, TCSANOW, &tcur);
 		break;
@@ -277,7 +289,7 @@ namespace cub_volmap
 		while (sl + 1 < static_cast<int> (sizeof (seq)))
 		  {
 		    unsigned char sb = 0;
-		    if (read (0, &sb, 1) != 1)
+		    if (!readKeyByte (sb))
 		      {
 			break;
 		      }
@@ -328,7 +340,7 @@ namespace cub_volmap
 	      }
 	    else
 	      {
-		(void) read (0, &b2, 1);
+		(void) readKeyByte (b2);
 	      }
 	    tcsetattr (0, TCSANOW, &tcur);
 	  }
@@ -341,7 +353,7 @@ namespace cub_volmap
 		tdrain.c_cc[VMIN] = 0;
 		tdrain.c_cc[VTIME] = 1;
 		tcsetattr (0, TCSANOW, &tdrain);
-		if (read (0, &k2, 1) == 1 && read (0, &k3, 1) == 1)
+		if (readKeyByte (k2) && readKeyByte (k3))
 		  {
 		    const unsigned int cp = ((static_cast<unsigned int> (ch & 0x0F)) << 12)
 					    | ((static_cast<unsigned int> (k2 & 0x3F)) << 6) | (k3 & 0x3F);
@@ -363,7 +375,7 @@ namespace cub_volmap
 		tcsetattr (0, TCSANOW, &tdrain);
 		for (int ri = 0; ri < rem; ri++)
 		  {
-		    if (read (0, &dr, 1) != 1)
+		    if (!readKeyByte (dr))
 		      {
 			break;
 		      }
