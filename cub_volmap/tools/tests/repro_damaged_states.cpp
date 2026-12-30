@@ -728,6 +728,49 @@ namespace
     std::printf ("PASS catalog records: 64-bit and 32-bit object counts, 80 byte attribute\n");
   }
 
+  /* Overflow files of a user table, a system table and the heap of class definitions (no class OID). */
+  void caseSystemOverflow (const std::string &dir)
+  {
+    const std::string v0 = dir + "/so0", vinf = dir + "/so_vinf";
+    Options opts;
+    setUp (v0, vinf, opts);
+    opts.width = 64;
+    setStab (v0, 0x7F);
+    const OID owner[3] = {{66, 1, 0}, {66, 2, 0}, {NULL_PAGEID, NULL_SLOTID, NULL_VOLID}};
+    std::vector<std::string> recs;
+    for (int i = 0; i < 2; i++)
+      {
+	/* class record: 8 byte header, 18 offsets of 4 bytes, flags at 80 + 64 */
+	std::string cls (240, '\0');
+	put32 (&cls[8], 192);
+	put32 (&cls[144], i == 0 ? 2 : 3);
+	recs.push_back (cls);
+      }
+    slottedPage (v0, 66, PAGE_HEAP, recs);
+    for (int i = 0; i < 3; i++)
+      {
+	const PAGEID hdr = 256 + 64 * i;
+	writeFileHeader (v0, 0, hdr, FILE_MULTIPAGE_OBJECT_HEAP, 110 + i, {{0, 4 + i, 1ULL}}, 20 + i);
+	const int fd = ::open (v0.c_str (), O_RDWR);
+	CHECK (::pwrite (fd, &owner[i], sizeof (OID),
+			 static_cast<off_t> (hdr) * kPgSz + userAreaOffset () + offsetof (FILE_HEADER, descriptor)
+			     + offsetof (FILE_OVF_HEAP_DES, class_oid)) == static_cast<ssize_t> (sizeof (OID)));
+	::close (fd);
+      }
+    for (int simple = 0; simple <= 1; simple++)
+      {
+	opts.simple = simple != 0;
+	const std::vector<std::string> out = batchLines (opts);
+	const int head = lineWith (out, {" MB ", "cat/sys", "size"});
+	CHECK (head >= 0);
+	int catsys = -1, data = -1, ovf = -1;
+	/* tracker + two system overflow files, one heap, one user overflow file */
+	CHECK (std::sscanf (out[static_cast<size_t> (head) + 1].c_str (), " files %d %d %d", &catsys, &data, &ovf) == 3);
+	CHECK (catsys == 3 && data == 1 && ovf == 1);
+      }
+    std::printf ("PASS overflow files of system tables are counted as cat/sys\n");
+  }
+
   /* A file loses its only sector and a new file takes its place in the list during one refresh. */
   void caseReusedEntry (const std::string &dir)
   {
@@ -928,6 +971,7 @@ int main (int argc, char **argv)
       {"untrusted-table", caseUntrustedTable},
       {"exec", caseExec},
       {"catalog", caseCatalogRecords},
+      {"system-overflow", caseSystemOverflow},
       {"reused-entry", caseReusedEntry},
       {"mixed-format", caseMixedFormat},
       {"negative-format", caseNegativeFormat},

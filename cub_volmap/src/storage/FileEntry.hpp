@@ -89,6 +89,7 @@ namespace cub_volmap
     unsigned indexNameGen = 0; // UI thread only
     AtomicGen descGen;
 
+    bool systemOvf = false; // overflow or OOS file of a system table (RecordInspector::markSystemOverflows)
     signed char tracked = 0; // 1 = in tracker, 2 = marked deleted, 0 = probed only
     unsigned trkSeen = 0;
     unsigned refreshedGen = 0; // write-side guard against double-processing newly reused slots

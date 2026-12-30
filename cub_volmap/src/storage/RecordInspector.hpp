@@ -113,6 +113,8 @@ namespace cub_volmap
 
       const std::string &resolveClassName (FileEntry &f);
       const std::string &resolveIndexName (FileEntry &f);
+      /* Set FileEntry::systemOvf of every overflow, OOS and LOB file from the class record of its table. */
+      void markSystemOverflows ();
       int findOverflowOwnerFile (int ovfIdx, unsigned refreshGen);
 
       std::string fileLabel (int fileIdx);

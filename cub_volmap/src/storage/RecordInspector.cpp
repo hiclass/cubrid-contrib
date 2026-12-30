@@ -751,6 +751,9 @@ namespace cub_volmap
     }
     constexpr int kOrcClassVarAttCount = 17;	/* [mirror: ORC_LAST_INDEX], identical 10.1 .. 11.5 */
     constexpr int kOrcRepDirOffset = 8;		/* [mirror: ORC_REP_DIR_OFFSET] */
+    /* Fixed part of a class record, transform_cl.c put_class_attributes (): 16 ints before the flags, 10.1 .. 11.5. */
+    constexpr int kOrcClassFlagsOffset = 64;
+    constexpr int kSmClassFlagSystem = 1;	/* [mirror: SM_CLASSFLAG_SYSTEM] */
     constexpr int kCatalogReprItemSize = 16;	/* [mirror: CATALOG_REPR_ITEM_SIZE] */
     /* Fields of a directory item, read as page VPID / repr id / slot id:
      * [mirror: CATALOG_REPR_ITEM_PAGEID_PAGEID_OFF] [mirror: CATALOG_REPR_ITEM_PAGEID_VOLID_OFF]
@@ -825,6 +828,46 @@ namespace cub_volmap
     return out;
   }
 
+  namespace
+  {
+    /* Offset of the fixed attributes in a class record of at least 8 bytes. */
+    int classFixedOffset (const char *rec) noexcept
+    {
+      const unsigned int repidAndFlags = static_cast<unsigned int> (beInt (rec));
+      const unsigned int mvccFlags = (repidAndFlags >> OR_MVCC_FLAG_SHIFT_BITS) & OR_MVCC_FLAG_MASK;
+      int hdrSize = 8;
+      hdrSize += (mvccFlags & OR_MVCC_FLAG_VALID_INSID) ? 8 : 0;
+      hdrSize += (mvccFlags & OR_MVCC_FLAG_VALID_DELID) ? 8 : 0;
+      hdrSize += (mvccFlags & OR_MVCC_FLAG_VALID_PREV_VERSION) ? 8 : 0;
+      const unsigned int offFlag = repidAndFlags & OR_OFFSET_SIZE_FLAG;
+      const int offsetSize = (offFlag == OR_OFFSET_SIZE_1BYTE) ? 1 : (offFlag == OR_OFFSET_SIZE_2BYTE) ? 2 : 4;
+      return hdrSize + (((offsetSize * (kOrcClassVarAttCount + 1)) + 3) & ~3); /* [mirror: OR_VAR_TABLE_SIZE_INTERNAL] */
+    }
+  } // namespace
+
+  void RecordInspector::markSystemOverflows ()
+  {
+    char rec[256];		/* the fixed part ends well before */
+    for (int i = 0; i < files_.count (); i++)
+      {
+	FileEntry &f = files_[i];
+	f.systemOvf = false;
+	if (f.isTombstone () || FileTypeInfo::objectRole (f.ftype) != 2)
+	  {
+	    continue;
+	  }
+	if (OID_ISNULL (&f.classOid))
+	  {
+	    /* boot_sr.c creates the only heaps without a class: class definitions, boot parameters, TDE keys */
+	    f.systemOvf = f.ftype != FILE_BTREE_OVERFLOW_KEY;
+	    continue;
+	  }
+	const int len = fetchClassRecord (f.classOid, rec, static_cast<int> (sizeof (rec)));
+	const int at = (len >= 8) ? classFixedOffset (rec) + kOrcClassFlagsOffset : len;
+	f.systemOvf = at + 4 <= len && (beInt (rec + at) & kSmClassFlagSystem) != 0;
+      }
+  }
+
   /* rep_dir OID from the class record, then the directory items -> catalogMap_. */
   void RecordInspector::addClassToCatalogMap (OID classOid, const std::string &name, char *rec, int recbufsz,
 					       std::vector<char> &iopage)
@@ -835,16 +878,7 @@ namespace cub_volmap
       {
 	return;
       }
-    const unsigned int repidAndFlags = static_cast<unsigned int> (beInt (rec));
-    const unsigned int mvccFlags = (repidAndFlags >> OR_MVCC_FLAG_SHIFT_BITS) & OR_MVCC_FLAG_MASK;
-    int hdrSize = 8;
-    hdrSize += (mvccFlags & OR_MVCC_FLAG_VALID_INSID) ? 8 : 0;
-    hdrSize += (mvccFlags & OR_MVCC_FLAG_VALID_DELID) ? 8 : 0;
-    hdrSize += (mvccFlags & OR_MVCC_FLAG_VALID_PREV_VERSION) ? 8 : 0;
-    const unsigned int offFlag = repidAndFlags & OR_OFFSET_SIZE_FLAG;
-    const int offsetSize = (offFlag == OR_OFFSET_SIZE_1BYTE) ? 1 : (offFlag == OR_OFFSET_SIZE_2BYTE) ? 2 : 4;
-    const int varTable = ((offsetSize * (kOrcClassVarAttCount + 1)) + 3) & ~3; /* [mirror: OR_VAR_TABLE_SIZE_INTERNAL] */
-    const int fixedOff = hdrSize + varTable;
+    const int fixedOff = classFixedOffset (rec);
     if (fixedOff + kOrcRepDirOffset + 8 > reclen)
       {
 	return;

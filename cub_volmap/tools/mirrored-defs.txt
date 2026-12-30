@@ -63,6 +63,7 @@ CATALOG_REPR_ITEM_SLOTID_OFF    src/storage/system_catalog.c      addClassToCata
 FILEIO_PAGE_FLAG_ENCRYPTED_MASK src/storage/file_io.h             resolveClassName                src/storage/RecordInspector.cpp
 ORC_LAST_INDEX                  src/base/object_representation.h  kOrcClassVarAttCount            src/storage/RecordInspector.cpp
 ORC_REP_DIR_OFFSET              src/base/object_representation.h  kOrcRepDirOffset                src/storage/RecordInspector.cpp
+SM_CLASSFLAG_SYSTEM             src/storage/catalog_class.c       kSmClassFlagSystem              src/storage/RecordInspector.cpp
 OR_VAR_TABLE_SIZE_INTERNAL      src/base/object_representation.h  parseClassName                  src/storage/RecordInspector.cpp
 OR_VAR_FLAG_MASK                src/base/object_representation.h  OR_VAR_FLAG_MASK                src/ondisk/CubridHeaders.hpp
 CUBRID_MAGIC_LOG_ACTIVE         src/storage/storage_common.h      kLogActiveMagic                 src/core/DatabaseConfig.cpp

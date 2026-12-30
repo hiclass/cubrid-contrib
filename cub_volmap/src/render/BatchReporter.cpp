@@ -216,8 +216,13 @@ namespace cub_volmap
       {"\033[34m", "\033[36m"}, {"\033[38;5;215m", "\033[38;5;172m"}, {"\033[32m", "\033[35m"},
       {"\033[33m", "\033[93m"}, {"\033[1m", "\033[1m"}, {"\033[38;5;242m", "\033[38;5;242m"}};
 
-    int laneOf (FILE_TYPE t)
+    int laneOf (const FileEntry &f)
     {
+      const FILE_TYPE t = f.ftype;
+      if (f.systemOvf)
+	{
+	  return CatSys;
+	}
       static const int byKind[4] = {Data, Index, CatSys, CatSys};
       const int ki = FileTypeInfo::kindIndex (t);
       return FileTypeInfo::objectRole (t) == 2 ? static_cast<int> (Ovf) : ki >= 0 && ki < 4 ? byKind[ki] : static_cast<int> (Temp);
@@ -243,7 +248,7 @@ namespace cub_volmap
       LaneCell c;
       if (cell.maj >= 0 && cell.maj < files.count ())
 	{
-	  const int l = laneOf (files[cell.maj].ftype);
+	  const int l = laneOf (files[cell.maj]);
 	  c.res[l] = cell.npagesCell;
 	  c.use[l] = cell.nalloc;
 	  c.file[l] = cell.maj;
@@ -274,7 +279,7 @@ namespace cub_volmap
 	    }
 	  else if (o >= 0 && o < files.count ())
 	    {
-	      const int l = laneOf (files[o].ftype);
+	      const int l = laneOf (files[o]);
 	      c.res[l] += kSectNPages;
 	      c.use[l] += r.alloc[sid];
 	      c.file[l] = c.file[l] < 0 ? o : c.file[l];
@@ -739,7 +744,7 @@ namespace cub_volmap
 	      }
 	    const FILE_TYPE ftype = files_[o].ftype;
 	    const int ki = FileTypeInfo::kindIndex (ftype);
-	    KindStat &e = k[static_cast<size_t> (FileTypeInfo::objectRole (ftype) == 2 ? 4 : (ki >= 0 && ki < 4) ? ki : 5)];
+	    KindStat &e = k[static_cast<size_t> (files_[o].systemOvf ? 3 : FileTypeInfo::objectRole (ftype) == 2 ? 4 : (ki >= 0 && ki < 4) ? ki : 5)];
 	    e.reserved += st.sectorBytes ();
 	    e.used += static_cast<int64_t> (r.alloc[sid]) * st.vol->ioPageSize ();
 	    e.files += seen[static_cast<size_t> (o)] == 0 ? 1 : 0;
@@ -1260,6 +1265,7 @@ namespace cub_volmap
 	std::strftime (ts, sizeof (ts), "%Y-%m-%d %H:%M:%S %z", &tmv);
       }
 
+    inspector_.markSystemOverflows ();
     std::vector<VolumeStat> stats;
     for (int vi = 0; vi < vols_.count (); vi++)
       {
