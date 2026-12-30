@@ -230,6 +230,46 @@ namespace cub_volmap
       FD_SET (0, &rf);
       return select (1, &rf, nullptr, nullptr, &tv) > 0;
     }
+
+    /* The const accessor does not mark entries dirty. */
+    int countTracked (const FileRegistry &files)
+    {
+      int n = 0;
+      for (int i = 0; i < files.writeCount (); i++)
+	{
+	  const FileEntry &fe = files.writeAt (i);
+	  n += (!fe.isTombstone () && fe.tracked != 0) ? 1 : 0;
+	}
+      return n;
+    }
+
+    void releaseSector (SectorBuffers &w, size_t sid)
+    {
+      w.owner[sid] = -1;
+      w.alloc[sid] = 0;
+      w.pagebm[sid] = 0;
+      if (sid < w.ownerUnverified.size ())
+	{
+	  w.ownerUnverified[sid] = 0;
+	}
+    }
+
+    /* The page still is the header of the file with this VFID, but of another file than f. */
+    bool hasNewIdentity (const FILE_HEADER &header, const FileEntry &f)
+    {
+      const FILE_HEADER *const fhead = &header;
+      const OID newClassOid = FileEntry::extractClassOid (*fhead);
+      const INT32 rawType = readRawFileType (*fhead);
+      const BTID &ovfOwner = fhead->descriptor.btree_key_overflow.btid;
+      const bool ovfOwnerChanged = f.ftype == FILE_BTREE_OVERFLOW_KEY
+				   && (ovfOwner.vfid.volid != f.indexBtid.vfid.volid
+				       || ovfOwner.vfid.fileid != f.indexBtid.vfid.fileid
+				       || ovfOwner.root_pageid != f.indexBtid.root_pageid);
+      return (rawType != static_cast<INT32> (f.ftype)) || ovfOwnerChanged
+	     || (fhead->time_creation != f.timeCreation)
+	     || (fhead->vpid_sticky_first.pageid != f.rootPage)
+	     || !OID_EQ (&newClassOid, &f.classOid);
+    }
   } // namespace
 
   FileDiscovery::FileDiscovery (VolumeRepository &vols, FileRegistry &files, bool noTracker, bool fullSweep)
@@ -917,16 +957,7 @@ namespace cub_volmap
 	trackerState_.store (-1, std::memory_order_release);
 	return;
       }
-    int trackedCount = 0;
-    for (int i = 0; i < files_.writeCount (); i++)
-      {
-	const FileEntry &fe = files_.writeAt (i);
-	if (!fe.isTombstone () && fe.tracked != 0)
-	  {
-	    trackedCount++;
-	  }
-      }
-    filesTracked_.store (trackedCount, std::memory_order_relaxed);
+    filesTracked_.store (countTracked (files_), std::memory_order_relaxed);
     trackerState_.store (1, std::memory_order_release);
   }
 
@@ -1688,6 +1719,513 @@ namespace cub_volmap
     return endSweep (sl);
   }
 
+  /* What one refresh has found so far. */
+  struct FileDiscovery::RefreshPass
+  {
+    int okCount = 0;			/* volumes whose sector table is usable or left as it was */
+    bool anyIoErr = false;
+    bool anySkipped = false;
+    INT16 ioFailVol = -1;
+    int ioFailErrno = 0;
+    std::vector<char> iopage;
+    int existingCount = 0;		/* files known before the tracker was read again */
+    bool trackerFailed = false;
+    /* Files that lost their sectors, by index: the skipped volumes are swept once for all of them
+     * before the delta probe (O(D + S_skip) instead of O(D * S_skip)). */
+    std::vector<uint8_t> clearedOwners;
+    bool anyCleared = false;
+    std::vector<int> skippedHdrFiles;	/* live files whose header volume was skipped */
+  };
+
+  /* Sector tables of all volumes. false when stopped or out of memory. */
+  bool FileDiscovery::refreshVolumeTables (RefreshPass &rp)
+  {
+    for (int vi = 0; vi < vols_.count (); vi++)
+      {
+	if (isStopped ())
+	  {
+	    return false;
+	  }
+	Volume &vol = vols_.at (vi);
+	vol.setRefreshSkipped (false);
+	bool oom = false;
+	(void) vol.refreshHeaderForWrite (&oom);
+	if (oom)
+	  {
+	    return false;
+	  }
+	if (vol.stabOutOfRange ())
+	  {
+	    vol.preserveReadIntoWrite ();
+	    vol.setRefreshSkipped (true);
+	    rp.anySkipped = true;
+	    rp.okCount++;
+	    continue;
+	  }
+	errno = 0;
+	if (!vol.readSectorTable ())
+	  {
+	    const int savedErr = errno ? errno : EIO;
+	    if (rp.ioFailVol < 0)
+	      {
+		rp.ioFailVol = vol.volId ();
+		rp.ioFailErrno = savedErr;
+	      }
+	    vol.preserveReadIntoWrite ();
+	    vol.setRefreshSkipped (true);
+	    rp.anySkipped = true;
+	    rp.anyIoErr = true;
+	    continue;
+	  }
+	rp.okCount++;
+      }
+    return true;
+  }
+
+  /* Sector owners start over on volumes that were read; the others only lose files that are gone. */
+  void FileDiscovery::resetOwners (const RefreshPass &rp)
+  {
+    for (int vi = 0; vi < vols_.count (); vi++)
+      {
+	Volume &vol = vols_.at (vi);
+	if (!vol.refreshSkipped ())
+	  {
+	    vol.write ().resetForRefresh ();
+	  }
+      }
+    if (rp.anySkipped)
+      {
+	const int curFiles = files_.writeCount ();
+	for (int vi = 0; vi < vols_.count (); vi++)
+	  {
+	    Volume &sv = vols_.at (vi);
+	    if (!sv.refreshSkipped ())
+	      {
+		continue;
+	      }
+	    auto &w = sv.write ();
+	    const DKNSECTS ns = sv.writeNSectTotal ();
+	    for (DKNSECTS s = 0; s < ns; s++)
+	      {
+		const int ow = w.owner[static_cast<size_t> (s)];
+		if (ow >= 0 && (ow >= curFiles || files_.writeAt (ow).isTombstone ()))
+		  {
+		    releaseSector (w, static_cast<size_t> (s));
+		  }
+	      }
+	  }
+      }
+  }
+
+  /* false when stopped. */
+  bool FileDiscovery::refreshTracker (RefreshPass &rp)
+  {
+    if (trackerState () == 1)
+      {
+	std::string why;
+	const int reg = walkTracker (trackerFirst_, why);
+	if (reg < 0 && isStopped ())
+	  {
+	    return false;
+	  }
+	rp.trackerFailed = (reg < 0);
+	if (reg > 0)
+	  {
+	    rfWalked_ += reg;
+	  }
+      }
+    else if (!noTracker_ && trackerState () == -1)
+      {
+	VPID retryFirst{-1, -1};
+	std::string why;
+	int reg = 0;
+	if (locateTracker (retryFirst, why) && (reg = walkTracker (retryFirst, why)) >= 0)
+	  {
+	    if (reg > 0)
+	      {
+		rfWalked_ += reg;
+	      }
+	    trackerFirst_ = retryFirst;
+	    trackerWhy_.clear ();
+	    filesTracked_.store (countTracked (files_), std::memory_order_relaxed);
+	    trackerState_.store (1, std::memory_order_release);
+	  }
+      }
+    return true;
+  }
+
+  void FileDiscovery::clearSkippedOwners (RefreshPass &rp, int fi)
+  {
+    if (!rp.anySkipped || fi < 0 || fi >= rp.existingCount)
+      {
+	return;
+      }
+    if (rp.clearedOwners.empty ())
+      {
+	rp.clearedOwners.assign (static_cast<size_t> (rp.existingCount), 0);
+      }
+    rp.clearedOwners[static_cast<size_t> (fi)] = 1;
+    rp.anyCleared = true;
+  }
+
+  void FileDiscovery::invalidateFile (RefreshPass &rp, int fi)
+  {
+    clearSkippedOwners (rp, fi);
+    files_.writeInvalidate (fi);
+  }
+
+  /* Same rule as a fresh open: a file is listed when the tracker has it or it owns a sector. */
+  bool FileDiscovery::isGone (const FileEntry &f) const noexcept
+  {
+    return f.sectorsSeen == 0 && f.nSectorTotal > 0 && !(trackerState () == 1 && f.tracked != 0);
+  }
+
+  void FileDiscovery::reapplySects (RefreshPass &rp, FileEntry &f, int fi, bool invalidateIfEmpty, bool onlySkippedVols)
+  {
+    f.allocPages = 0;
+    f.sectorsSeen = 0;
+    bool staleSect = false;
+    for (const auto &sr : f.sects)
+      {
+	Volume *sv = vols_.findByVolId (sr.volid);
+	if (sv == nullptr || sr.sectid < 0 || sr.sectid >= sv->writeNSectTotal ())
+	  {
+	    staleSect = true;
+	    continue;
+	  }
+	auto &w = sv->write ();
+	const size_t sid = static_cast<size_t> (sr.sectid);
+	if (sv->refreshSkipped ())
+	  {
+	    if (w.owner[sid] == fi)
+	      {
+		f.sectorsSeen++;
+		f.allocPages += w.alloc[sid];
+	      }
+	    continue;
+	  }
+	if (onlySkippedVols)
+	  {
+	    continue;
+	  }
+	if (!w.stab[sid] || (w.owner[sid] >= 0 && w.owner[sid] != fi))
+	  {
+	    if (!w.stab[sid])
+	      {
+		recordUnreservedSector (*sv, sr.sectid, fi);
+	      }
+	    else if (w.owner[sid] >= 0 && w.owner[sid] != fi)
+	      {
+		recordDupSector (sv->volId (), sr.sectid);
+	      }
+	    staleSect = true;
+	    continue;
+	  }
+	const int np = __builtin_popcountll (sr.bitmap);
+	if (w.owner[sid] != fi)
+	  {
+	    w.owner[sid] = fi;
+	    w.pagebm[sid] = sr.bitmap;
+	    w.alloc[sid] = np;
+	    f.sectorsSeen++;
+	    f.allocPages += np;
+	  }
+	else
+	  {
+	    const int prevAlloc = w.alloc[sid];
+	    w.pagebm[sid] |= sr.bitmap;
+	    const int nextAlloc = __builtin_popcountll (w.pagebm[sid]);
+	    w.alloc[sid] = nextAlloc;
+	    f.allocPages += (nextAlloc - prevAlloc);
+	  }
+      }
+    if (staleSect)
+      {
+	f.hdrLsa = 0;
+      }
+    if (invalidateIfEmpty && isGone (f))
+      {
+	invalidateFile (rp, fi);
+      }
+  }
+
+  /* The sector of the header page is free, or belongs to a file the tracker has. */
+  bool FileDiscovery::headerSectorLost (const Volume &vol, const FileEntry &f, int fi, bool byTracker) const
+  {
+    const DKNSECTS hdrSect = f.vfid.fileid / kSectNPages;
+    if (hdrSect < 0 || hdrSect >= vol.writeNSectTotal ())
+      {
+	return false;
+      }
+    if (!vol.write ().stab[static_cast<size_t> (hdrSect)] && !(trackerState () == 1 && f.tracked != 0))
+      {
+	return true;
+      }
+    const int ow = vol.write ().owner[static_cast<size_t> (hdrSect)];
+    return byTracker && f.tracked == 0 && ow >= 0 && ow != fi;
+  }
+
+  /* Neither the header page nor any page of the sector tables was written since they were read. */
+  bool FileDiscovery::headerUnchanged (Volume &vol, const FileEntry &f)
+  {
+    FILEIO_PAGE_RESERVED pr;
+    if (f.sects.empty () || f.hdrLsa == 0
+	|| vol.readRaw (&pr, sizeof (pr), static_cast<off_t> (f.vfid.fileid) * vol.ioPageSize ())
+	     != static_cast<ssize_t> (sizeof (pr))
+	|| pr.pageid != f.vfid.fileid || pr.volid != f.vfid.volid)
+      {
+	return false;
+      }
+    uint64_t lsaNow = 0;
+    std::memcpy (&lsaNow, &pr.lsa, sizeof (lsaNow));
+    return lsaNow == f.hdrLsa && tablePagesUnchanged (f);
+  }
+
+  /* The header page holds another file now. false when that file is not valid. */
+  bool FileDiscovery::takeNewIdentity (RefreshPass &rp, const Volume &vol, const FILE_HEADER &header, FileEntry &f, int fi)
+  {
+    const FILE_HEADER *const fhead = &header;
+    const INT32 rawType = readRawFileType (*fhead);
+    const int ftLimit = fileTypeLimitForFormat (vol.storageFormat ());
+    if (rawType < static_cast<INT32> (FILE_TRACKER) || rawType >= static_cast<INT32> (ftLimit)
+	|| fhead->n_sector_total <= 0 || fhead->n_page_total < 0)
+      {
+	invalidateFile (rp, fi);
+	return false;
+      }
+    clearSkippedOwners (rp, fi);
+    const bool justTracked
+	= (rfTrackerWalked_ && trackerState () == 1 && f.trkSeen == trkGen_ && f.tracked != 0);
+    const unsigned char savedTracked = f.tracked;
+    const unsigned savedTrkSeen = f.trkSeen;
+    f.fillFromHeader (*fhead, vol.storageFormat ());
+    const bool badDeletedReuse
+	= (justTracked && savedTracked == 2 && f.ftype != FILE_HEAP && f.ftype != FILE_HEAP_REUSE_SLOTS);
+    if (justTracked && !badDeletedReuse)
+      {
+	f.tracked = savedTracked;
+	f.trkSeen = savedTrkSeen;
+      }
+    else
+      {
+	f.tracked = 0;
+	f.trkSeen = 0;
+	if (!rfTrackerWalked_ || badDeletedReuse)
+	  {
+	    invalidateTrackerCache ();
+	  }
+      }
+    return true;
+  }
+
+  /* Reads the header page and walks both sector tables again. */
+  void FileDiscovery::rereadFile (RefreshPass &rp, Volume &vol, FileEntry &f, int fi)
+  {
+    if (!vol.readIoPage (f.vfid.fileid, rp.iopage.data ()))
+      {
+	invalidateFile (rp, fi);
+	return;
+      }
+    const auto *fhead = reinterpret_cast<const FILE_HEADER *> (rp.iopage.data () + userAreaOffset ());
+    if (fhead->self.fileid != f.vfid.fileid || fhead->self.volid != f.vfid.volid)
+      {
+	invalidateFile (rp, fi);
+	return;
+      }
+    const bool identityChanged = hasNewIdentity (*fhead, f);
+    if (identityChanged && !takeNewIdentity (rp, vol, *fhead, f, fi))
+      {
+	return;
+      }
+    f.nPageTotal = fhead->n_page_total;
+    f.nPageUser = fhead->n_page_user;
+    f.nPageFtab = fhead->n_page_ftab;
+    f.nPageFree = fhead->n_page_free;
+    f.nSectorTotal = fhead->n_sector_total;
+    f.allocPages = 0;
+    f.sectorsSeen = 0;
+    f.sects.clear ();
+    f.tablePages.clear ();
+
+    bool complete = true;
+    if (fhead->offset_to_partial_ftab >= 0)
+      {
+	if (!walkExtdata (vol, rp.iopage.data (), fhead->offset_to_partial_ftab, true, fi, identityChanged))
+	  {
+	    complete = false;
+	  }
+      }
+    if (fhead->offset_to_full_ftab >= 0)
+      {
+	if (!walkExtdata (vol, rp.iopage.data (), fhead->offset_to_full_ftab, false, fi, identityChanged))
+	  {
+	    complete = false;
+	  }
+      }
+    /* Only cache the sector list if BOTH tables walked to completion. */
+    f.hdrLsa = complete ? LsaUtil::headerLsaForCache (rp.iopage.data ()) : 0;
+    rfWalked_++;
+    if (!rp.anySkipped && isGone (f))
+      {
+	invalidateFile (rp, fi);
+      }
+  }
+
+  void FileDiscovery::refreshFile (RefreshPass &rp, int fi, bool byTracker)
+  {
+    FileEntry &f = files_.writeAt (fi);
+    if (f.isTombstone () || f.refreshedGen == rfEpoch_)
+      {
+	return;
+      }
+    Volume *vol = vols_.findByVolId (f.vfid.volid);
+    if (vol == nullptr)
+      {
+	invalidateFile (rp, fi);
+	return;
+      }
+    if (vol->refreshSkipped ())
+      {
+	reapplySects (rp, f, fi, false, true);
+	rp.skippedHdrFiles.push_back (fi);
+	rfCached_++;
+	return;
+      }
+    if (headerSectorLost (*vol, f, fi, byTracker))
+      {
+	invalidateFile (rp, fi);
+	return;
+      }
+    if (headerUnchanged (*vol, f))
+      {
+	reapplySects (rp, f, fi, true, false);
+	rfCached_++;
+	return;
+      }
+    rereadFile (rp, *vol, f, fi);
+  }
+
+  /* false when stopped. */
+  bool FileDiscovery::refreshFiles (RefreshPass &rp)
+  {
+    /* Files in the tracker claim their sectors first: a dropped file's header page stays on disk
+     * after its sectors went to another file. */
+    std::vector<int> order (static_cast<size_t> (rp.existingCount));
+    std::iota (order.begin (), order.end (), 0);
+    const bool byTracker = (trackerState () == 1);
+    if (byTracker)
+      {
+	const FileRegistry &files = files_;	/* the const accessor does not mark entries dirty */
+	std::stable_partition (order.begin (), order.end (), [&files] (int i) { return files.writeAt (i).tracked != 0; });
+      }
+    for (size_t oi = 0; oi < order.size (); oi++)
+      {
+	if ((oi & 63) == 0 && isStopped ())
+	  {
+	    return false;
+	  }
+	refreshFile (rp, order[oi], byTracker);
+      }
+    return true;
+  }
+
+  /* false when stopped. */
+  bool FileDiscovery::sweepClearedOwners (const RefreshPass &rp)
+  {
+    if (rp.anyCleared)
+      {
+	for (int vi = 0; vi < vols_.count (); vi++)
+	  {
+	    Volume &sv = vols_.at (vi);
+	    if (!sv.refreshSkipped ())
+	      {
+		continue;
+	      }
+	    auto &w = sv.write ();
+	    const DKNSECTS ns = sv.writeNSectTotal ();
+	    for (DKNSECTS s = 0; s < ns; s++)
+	      {
+		if ((s & 4095) == 0 && isStopped ())
+		  {
+		    return false;
+		  }
+		const int ow = w.owner[static_cast<size_t> (s)];
+		if (ow >= 0 && ow < rp.existingCount && rp.clearedOwners[static_cast<size_t> (ow)] != 0)
+		  {
+		    releaseSector (w, static_cast<size_t> (s));
+		  }
+	      }
+	  }
+      }
+    return true;
+  }
+
+  /* Delta probe: any reserved sector still unowned (new files / new extents). false when stopped. */
+  bool FileDiscovery::probeUnowned (RefreshPass &rp)
+  {
+    for (int vi = 0; vi < vols_.count (); vi++)
+      {
+	Volume &vol = vols_.at (vi);
+	if (vol.refreshSkipped ())
+	  {
+	    continue;
+	  }
+	const auto &w = vol.write ();
+	for (DKNSECTS sct = 0; sct < vol.writeNSectTotal (); sct++)
+	  {
+	    if ((sct & 31) == 0 && isStopped ())
+	      {
+		return false;
+	      }
+	    if (!w.stab[static_cast<size_t> (sct)] || w.owner[static_cast<size_t> (sct)] >= 0)
+	      {
+		continue;
+	      }
+	    probeSector (vol, sct, rp.iopage.data (), 1);
+	  }
+      }
+    return true;
+  }
+
+  /* Low-priority fallback for live files whose header volume was refresh-skipped:
+   * only claim sectors on readable volumes that remain unowned after live walks and
+   * the delta probe, and mark them unverified so UI/JSON distinguish them cleanly. */
+  void FileDiscovery::claimFromSkippedHeaders (const RefreshPass &rp)
+  {
+    for (int fi : rp.skippedHdrFiles)
+      {
+	FileEntry &f = files_.writeAt (fi);
+	if (f.isTombstone ())
+	  {
+	    continue;
+	  }
+	for (const auto &sr : f.sects)
+	  {
+	    Volume *sv = vols_.findByVolId (sr.volid);
+	    if (sv == nullptr || sv->refreshSkipped () || sr.sectid < 0 || sr.sectid >= sv->writeNSectTotal ())
+	      {
+		continue;
+	      }
+	    auto &w = sv->write ();
+	    const size_t sid = static_cast<size_t> (sr.sectid);
+	    if (!w.stab[sid] || w.owner[sid] != -1)
+	      {
+		continue;
+	      }
+	    const int np = __builtin_popcountll (sr.bitmap);
+	    w.owner[sid] = fi;
+	    w.pagebm[sid] = sr.bitmap;
+	    w.alloc[sid] = np;
+	    if (sid < w.ownerUnverified.size ())
+	      {
+		w.ownerUnverified[sid] = 1;
+	      }
+	    f.sectorsSeen++;
+	    f.allocPages += np;
+	  }
+      }
+  }
+
   bool FileDiscovery::refresh (bool *ioErrOut, const std::atomic<bool> *stopFlag)
   {
     if (ioErrOut != nullptr)
@@ -1722,509 +2260,47 @@ namespace cub_volmap
     writeFirstDupVol_ = -1;
     writeFirstDupSect_ = -1;
     resetUnreservedSectors ();
-    INT16 writeIoFailVol = -1;
-    int writeIoFailErrno = 0;
-
-    const int prv = userAreaOffset ();
-    int okCount = 0;
-    bool anyIoErr = false;
-    bool anySkipped = false;
-    for (int vi = 0; vi < vols_.count (); vi++)
+    RefreshPass rp;
+    if (!refreshVolumeTables (rp))
       {
-	if (isStopped ())
-	  {
-	    return false;
-	  }
-	Volume &vol = vols_.at (vi);
-	vol.setRefreshSkipped (false);
-	bool oom = false;
-	(void) vol.refreshHeaderForWrite (&oom);
-	if (oom)
-	  {
-	    return false;
-	  }
-	if (vol.stabOutOfRange ())
-	  {
-	    vol.preserveReadIntoWrite ();
-	    vol.setRefreshSkipped (true);
-	    anySkipped = true;
-	    okCount++;
-	    continue;
-	  }
-	errno = 0;
-	if (!vol.readSectorTable ())
-	  {
-	    const int savedErr = errno ? errno : EIO;
-	    if (writeIoFailVol < 0)
-	      {
-		writeIoFailVol = vol.volId ();
-		writeIoFailErrno = savedErr;
-	      }
-	    vol.preserveReadIntoWrite ();
-	    vol.setRefreshSkipped (true);
-	    anySkipped = true;
-	    anyIoErr = true;
-	    continue;
-	  }
-	okCount++;
+	return false;
       }
-    if (anyIoErr && ioErrOut != nullptr)
+    if (rp.anyIoErr && ioErrOut != nullptr)
       {
 	*ioErrOut = true;
       }
-    if (vols_.count () > 0 && okCount == 0)
+    if (vols_.count () > 0 && rp.okCount == 0)
       {
-	publishIoFail (writeIoFailVol, writeIoFailErrno);
+	publishIoFail (rp.ioFailVol, rp.ioFailErrno);
 	return false;
       }
-    for (int vi = 0; vi < vols_.count (); vi++)
-      {
-	Volume &vol = vols_.at (vi);
-	if (!vol.refreshSkipped ())
-	  {
-	    vol.write ().resetForRefresh ();
-	  }
-      }
-    if (anySkipped)
-      {
-	const int curFiles = files_.writeCount ();
-	for (int vi = 0; vi < vols_.count (); vi++)
-	  {
-	    Volume &sv = vols_.at (vi);
-	    if (!sv.refreshSkipped ())
-	      {
-		continue;
-	      }
-	    auto &w = sv.write ();
-	    const DKNSECTS ns = sv.writeNSectTotal ();
-	    for (DKNSECTS s = 0; s < ns; s++)
-	      {
-		const int ow = w.owner[static_cast<size_t> (s)];
-		if (ow >= 0 && (ow >= curFiles || files_.writeAt (ow).isTombstone ()))
-		  {
-		    const size_t sid = static_cast<size_t> (s);
-		    w.owner[sid] = -1;
-		    w.alloc[sid] = 0;
-		    w.pagebm[sid] = 0;
-		    if (sid < w.ownerUnverified.size ())
-		      {
-			w.ownerUnverified[sid] = 0;
-		      }
-		  }
-	      }
-	  }
-      }
+    resetOwners (rp);
 
     /* Always allocate iopage buffer (64KB) so the delta probe at the end ALWAYS runs
      * even when 100% of known files hit their LSA cache. */
-    std::vector<char> iopage (static_cast<size_t> (std::max (64 * 1024, vols_.maxIoPageSize ())));
+    rp.iopage.resize (static_cast<size_t> (std::max (64 * 1024, vols_.maxIoPageSize ())));
 
     rfEpoch_++;
     rfCached_ = 0;
     rfWalked_ = 0;
     rfTrackerWalked_ = false;
-    const int existingCount = files_.writeCount ();
-    bool trackerFailed = false;
+    rp.existingCount = files_.writeCount ();
+    if (!refreshTracker (rp) || !refreshFiles (rp) || !sweepClearedOwners (rp))
+      {
+	return false;
+      }
     if (trackerState () == 1)
       {
-	std::string why;
-	const int reg = walkTracker (trackerFirst_, why);
-	if (reg < 0 && isStopped ())
-	  {
-	    return false;
-	  }
-	trackerFailed = (reg < 0);
-	if (reg > 0)
-	  {
-	    rfWalked_ += reg;
-	  }
+	filesTracked_.store (countTracked (files_), std::memory_order_relaxed);
       }
-    else if (!noTracker_ && trackerState () == -1)
+    if (!probeUnowned (rp))
       {
-	VPID retryFirst{-1, -1};
-	std::string why;
-	int reg = 0;
-	if (locateTracker (retryFirst, why) && (reg = walkTracker (retryFirst, why)) >= 0)
-	  {
-	    if (reg > 0)
-	      {
-		rfWalked_ += reg;
-	      }
-	    trackerFirst_ = retryFirst;
-	    trackerWhy_.clear ();
-	    int trackedCount = 0;
-	    for (int i = 0; i < files_.writeCount (); i++)
-	      {
-		const FileEntry &fe = files_.writeAt (i);
-		if (!fe.isTombstone () && fe.tracked != 0)
-		  {
-		    trackedCount++;
-		  }
-	      }
-	    filesTracked_.store (trackedCount, std::memory_order_relaxed);
-	    trackerState_.store (1, std::memory_order_release);
-	  }
+	return false;
       }
-
-    /* Mark invalidated / identity-changed file indices during the fi loop and sweep skipped
-     * volumes once before the delta probe (O(D + S_skip) instead of O(D * S_skip)). */
-    std::vector<uint8_t> clearedOwners;
-    std::vector<int> skippedHdrFiles;
-    bool anyCleared = false;
-    auto clearSkippedOwners = [&] (int fi) {
-      if (!anySkipped || fi < 0 || fi >= existingCount)
-	{
-	  return;
-	}
-      if (clearedOwners.empty ())
-	{
-	  clearedOwners.assign (static_cast<size_t> (existingCount), 0);
-	}
-      clearedOwners[static_cast<size_t> (fi)] = 1;
-      anyCleared = true;
-    };
-    auto invalidateFile = [&] (int fi) {
-      clearSkippedOwners (fi);
-      files_.writeInvalidate (fi);
-    };
-
-    /* Same rule as a fresh open: a file is listed when the tracker has it or it owns a sector. */
-    auto isGone = [&] (const FileEntry &f) {
-      return f.sectorsSeen == 0 && f.nSectorTotal > 0 && !(trackerState () == 1 && f.tracked != 0);
-    };
-
-    auto reapplySects = [&] (FileEntry &f, int fi, bool invalidateIfEmpty, bool onlySkippedVols = false) {
-      f.allocPages = 0;
-      f.sectorsSeen = 0;
-      bool staleSect = false;
-      for (const auto &sr : f.sects)
-	{
-	  Volume *sv = vols_.findByVolId (sr.volid);
-	  if (sv == nullptr || sr.sectid < 0 || sr.sectid >= sv->writeNSectTotal ())
-	    {
-	      staleSect = true;
-	      continue;
-	    }
-	  auto &w = sv->write ();
-	  const size_t sid = static_cast<size_t> (sr.sectid);
-	  if (sv->refreshSkipped ())
-	    {
-	      if (w.owner[sid] == fi)
-		{
-		  f.sectorsSeen++;
-		  f.allocPages += w.alloc[sid];
-		}
-	      continue;
-	    }
-	  if (onlySkippedVols)
-	    {
-	      continue;
-	    }
-	  if (!w.stab[sid] || (w.owner[sid] >= 0 && w.owner[sid] != fi))
-	    {
-	      if (!w.stab[sid])
-		{
-		  recordUnreservedSector (*sv, sr.sectid, fi);
-		}
-	      else if (w.owner[sid] >= 0 && w.owner[sid] != fi)
-		{
-		  recordDupSector (sv->volId (), sr.sectid);
-		}
-	      staleSect = true;
-	      continue;
-	    }
-	  const int np = __builtin_popcountll (sr.bitmap);
-	  if (w.owner[sid] != fi)
-	    {
-	      w.owner[sid] = fi;
-	      w.pagebm[sid] = sr.bitmap;
-	      w.alloc[sid] = np;
-	      f.sectorsSeen++;
-	      f.allocPages += np;
-	    }
-	  else
-	    {
-	      const int prevAlloc = w.alloc[sid];
-	      w.pagebm[sid] |= sr.bitmap;
-	      const int nextAlloc = __builtin_popcountll (w.pagebm[sid]);
-	      w.alloc[sid] = nextAlloc;
-	      f.allocPages += (nextAlloc - prevAlloc);
-	    }
-	}
-      if (staleSect)
-	{
-	  f.hdrLsa = 0;
-	}
-      if (invalidateIfEmpty && isGone (f))
-	{
-	  invalidateFile (fi);
-	}
-    };
-
-    /* Files in the tracker claim their sectors first: a dropped file's header page stays on disk
-     * after its sectors went to another file. */
-    std::vector<int> order (static_cast<size_t> (existingCount));
-    std::iota (order.begin (), order.end (), 0);
-    const bool byTracker = (trackerState () == 1);
-    if (byTracker)
-      {
-	const FileRegistry &files = files_;	/* the const accessor does not mark entries dirty */
-	std::stable_partition (order.begin (), order.end (), [&files] (int i) { return files.writeAt (i).tracked != 0; });
-      }
-    for (size_t oi = 0; oi < order.size (); oi++)
-      {
-	if ((oi & 63) == 0 && isStopped ())
-	  {
-	    return false;
-	  }
-	const int fi = order[oi];
-	FileEntry &f = files_.writeAt (fi);
-	if (f.isTombstone () || f.refreshedGen == rfEpoch_)
-	  {
-	    continue;
-	  }
-	Volume *vol = vols_.findByVolId (f.vfid.volid);
-	if (vol == nullptr)
-	  {
-	    invalidateFile (fi);
-	    continue;
-	  }
-	if (vol->refreshSkipped ())
-	  {
-	    reapplySects (f, fi, false, true);
-	    skippedHdrFiles.push_back (fi);
-	    rfCached_++;
-	    continue;
-	  }
-	const DKNSECTS hdrSect = f.vfid.fileid / kSectNPages;
-	if (hdrSect >= 0 && hdrSect < vol->writeNSectTotal () && !vol->write ().stab[static_cast<size_t> (hdrSect)]
-	    && !(trackerState () == 1 && f.tracked != 0))
-	  {
-	    invalidateFile (fi);
-	    continue;
-	  }
-	if (byTracker && f.tracked == 0 && hdrSect >= 0 && hdrSect < vol->writeNSectTotal ())
-	  {
-	    const int ow = vol->write ().owner[static_cast<size_t> (hdrSect)];
-	    if (ow >= 0 && ow != fi)
-	      {
-		invalidateFile (fi);	/* dropped: its header sector belongs to another file now */
-		continue;
-	      }
-	  }
-
-	FILEIO_PAGE_RESERVED pr;
-	if (!f.sects.empty () && f.hdrLsa != 0
-	    && vol->readRaw (&pr, sizeof (pr), static_cast<off_t> (f.vfid.fileid) * vol->ioPageSize ())
-		 == static_cast<ssize_t> (sizeof (pr))
-	    && pr.pageid == f.vfid.fileid && pr.volid == f.vfid.volid)
-	  {
-	    uint64_t lsaNow = 0;
-	    std::memcpy (&lsaNow, &pr.lsa, sizeof (lsaNow));
-	    if (lsaNow == f.hdrLsa && tablePagesUnchanged (f))
-	      {
-		reapplySects (f, fi, true);
-		rfCached_++;
-		continue;
-	      }
-	  }
-
-	if (!vol->readIoPage (f.vfid.fileid, iopage.data ()))
-	  {
-	    invalidateFile (fi);
-	    continue;
-	  }
-	const auto *fhead = reinterpret_cast<const FILE_HEADER *> (iopage.data () + prv);
-	if (fhead->self.fileid != f.vfid.fileid || fhead->self.volid != f.vfid.volid)
-	  {
-	    invalidateFile (fi);
-	    continue;
-	  }
-	const OID newClassOid = FileEntry::extractClassOid (*fhead);
-	const INT32 rawType = readRawFileType (*fhead);
-	const BTID &ovfOwner = fhead->descriptor.btree_key_overflow.btid;
-	const bool ovfOwnerChanged = f.ftype == FILE_BTREE_OVERFLOW_KEY
-				     && (ovfOwner.vfid.volid != f.indexBtid.vfid.volid
-					 || ovfOwner.vfid.fileid != f.indexBtid.vfid.fileid
-					 || ovfOwner.root_pageid != f.indexBtid.root_pageid);
-	const bool identityChanged = (rawType != static_cast<INT32> (f.ftype)) || ovfOwnerChanged
-				     || (fhead->time_creation != f.timeCreation)
-				     || (fhead->vpid_sticky_first.pageid != f.rootPage)
-				     || !OID_EQ (&newClassOid, &f.classOid);
-	if (identityChanged)
-	  {
-	    const int ftLimit = fileTypeLimitForFormat (vol->storageFormat ());
-	    if (rawType < static_cast<INT32> (FILE_TRACKER) || rawType >= static_cast<INT32> (ftLimit)
-		|| fhead->n_sector_total <= 0 || fhead->n_page_total < 0)
-	      {
-		invalidateFile (fi);
-		continue;
-	      }
-	    clearSkippedOwners (fi);
-	    const bool justTracked
-		= (rfTrackerWalked_ && trackerState () == 1 && f.trkSeen == trkGen_ && f.tracked != 0);
-	    const unsigned char savedTracked = f.tracked;
-	    const unsigned savedTrkSeen = f.trkSeen;
-	    f.fillFromHeader (*fhead, vol->storageFormat ());
-	    const bool badDeletedReuse
-		= (justTracked && savedTracked == 2 && f.ftype != FILE_HEAP && f.ftype != FILE_HEAP_REUSE_SLOTS);
-	    if (justTracked && !badDeletedReuse)
-	      {
-		f.tracked = savedTracked;
-		f.trkSeen = savedTrkSeen;
-	      }
-	    else
-	      {
-		f.tracked = 0;
-		f.trkSeen = 0;
-		if (!rfTrackerWalked_ || badDeletedReuse)
-		  {
-		    invalidateTrackerCache ();
-		  }
-	      }
-	  }
-	f.nPageTotal = fhead->n_page_total;
-	f.nPageUser = fhead->n_page_user;
-	f.nPageFtab = fhead->n_page_ftab;
-	f.nPageFree = fhead->n_page_free;
-	f.nSectorTotal = fhead->n_sector_total;
-	f.allocPages = 0;
-	f.sectorsSeen = 0;
-	f.sects.clear ();
-	f.tablePages.clear ();
-
-	bool complete = true;
-	if (fhead->offset_to_partial_ftab >= 0)
-	  {
-	    if (!walkExtdata (*vol, iopage.data (), fhead->offset_to_partial_ftab, true, fi, identityChanged))
-	      {
-		complete = false;
-	      }
-	  }
-	if (fhead->offset_to_full_ftab >= 0)
-	  {
-	    if (!walkExtdata (*vol, iopage.data (), fhead->offset_to_full_ftab, false, fi, identityChanged))
-	      {
-		complete = false;
-	      }
-	  }
-	/* Only cache the sector list if BOTH tables walked to completion. */
-	f.hdrLsa = complete ? LsaUtil::headerLsaForCache (iopage.data ()) : 0;
-	rfWalked_++;
-	if (!anySkipped && isGone (f))
-	  {
-	    invalidateFile (fi);
-	  }
-      }
-
-    if (anyCleared)
-      {
-	for (int vi = 0; vi < vols_.count (); vi++)
-	  {
-	    Volume &sv = vols_.at (vi);
-	    if (!sv.refreshSkipped ())
-	      {
-		continue;
-	      }
-	    auto &w = sv.write ();
-	    const DKNSECTS ns = sv.writeNSectTotal ();
-	    for (DKNSECTS s = 0; s < ns; s++)
-	      {
-		if ((s & 4095) == 0 && isStopped ())
-		  {
-		    return false;
-		  }
-		const int ow = w.owner[static_cast<size_t> (s)];
-		if (ow >= 0 && ow < existingCount && clearedOwners[static_cast<size_t> (ow)] != 0)
-		  {
-		    const size_t sid = static_cast<size_t> (s);
-		    w.owner[sid] = -1;
-		    w.alloc[sid] = 0;
-		    w.pagebm[sid] = 0;
-		    if (sid < w.ownerUnverified.size ())
-		      {
-			w.ownerUnverified[sid] = 0;
-		      }
-		  }
-	      }
-	  }
-      }
-
-    if (trackerState () == 1)
-      {
-	int trackedCount = 0;
-	for (int k = 0; k < files_.writeCount (); k++)
-	  {
-	    const FileEntry &fe = files_.writeAt (k);
-	    if (!fe.isTombstone () && fe.tracked != 0)
-	      {
-		trackedCount++;
-	      }
-	  }
-	filesTracked_.store (trackedCount, std::memory_order_relaxed);
-      }
-
-    /* Delta probe: any reserved sector still unowned (new files / new extents). */
-    for (int vi = 0; vi < vols_.count (); vi++)
-      {
-	Volume &vol = vols_.at (vi);
-	if (vol.refreshSkipped ())
-	  {
-	    continue;
-	  }
-	const auto &w = vol.write ();
-	for (DKNSECTS sct = 0; sct < vol.writeNSectTotal (); sct++)
-	  {
-	    if ((sct & 31) == 0 && isStopped ())
-	      {
-		return false;
-	      }
-	    if (!w.stab[static_cast<size_t> (sct)] || w.owner[static_cast<size_t> (sct)] >= 0)
-	      {
-		continue;
-	      }
-	    probeSector (vol, sct, iopage.data (), 1);
-	  }
-      }
-
-    /* Low-priority fallback for live files whose header volume was refresh-skipped:
-     * only claim sectors on readable volumes that remain unowned after live walks and
-     * the delta probe, and mark them unverified so UI/JSON distinguish them cleanly. */
-    for (int fi : skippedHdrFiles)
-      {
-	FileEntry &f = files_.writeAt (fi);
-	if (f.isTombstone ())
-	  {
-	    continue;
-	  }
-	for (const auto &sr : f.sects)
-	  {
-	    Volume *sv = vols_.findByVolId (sr.volid);
-	    if (sv == nullptr || sv->refreshSkipped () || sr.sectid < 0 || sr.sectid >= sv->writeNSectTotal ())
-	      {
-		continue;
-	      }
-	    auto &w = sv->write ();
-	    const size_t sid = static_cast<size_t> (sr.sectid);
-	    if (!w.stab[sid] || w.owner[sid] != -1)
-	      {
-		continue;
-	      }
-	    const int np = __builtin_popcountll (sr.bitmap);
-	    w.owner[sid] = fi;
-	    w.pagebm[sid] = sr.bitmap;
-	    w.alloc[sid] = np;
-	    if (sid < w.ownerUnverified.size ())
-	      {
-		w.ownerUnverified[sid] = 1;
-	      }
-	    f.sectorsSeen++;
-	    f.allocPages += np;
-	  }
-      }
+    claimFromSkippedHeaders (rp);
     publishDupStats ();
-    publishIoFail (writeIoFailVol, writeIoFailErrno);
-    captureRefreshSnap (anySkipped || anyIoErr || trackerFailed);
+    publishIoFail (rp.ioFailVol, rp.ioFailErrno);
+    captureRefreshSnap (rp.anySkipped || rp.anyIoErr || rp.trackerFailed);
     return true;
   }
 } // namespace cub_volmap

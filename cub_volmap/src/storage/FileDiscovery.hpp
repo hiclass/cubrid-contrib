@@ -177,6 +177,24 @@ namespace cub_volmap
       bool endFirstPass (const Slice &sl);
       bool sweepUnownedSectors (Slice &sl);
       bool endSweep (const Slice &sl);
+      /* Steps of refresh (). */
+      struct RefreshPass;
+      bool refreshVolumeTables (RefreshPass &rp);
+      void resetOwners (const RefreshPass &rp);
+      bool refreshTracker (RefreshPass &rp);
+      bool refreshFiles (RefreshPass &rp);
+      void refreshFile (RefreshPass &rp, int fi, bool byTracker);
+      void rereadFile (RefreshPass &rp, Volume &vol, FileEntry &f, int fi);
+      bool takeNewIdentity (RefreshPass &rp, const Volume &vol, const FILE_HEADER &header, FileEntry &f, int fi);
+      bool headerSectorLost (const Volume &vol, const FileEntry &f, int fi, bool byTracker) const;
+      bool headerUnchanged (Volume &vol, const FileEntry &f);
+      void reapplySects (RefreshPass &rp, FileEntry &f, int fi, bool invalidateIfEmpty, bool onlySkippedVols);
+      bool isGone (const FileEntry &f) const noexcept;
+      void invalidateFile (RefreshPass &rp, int fi);
+      static void clearSkippedOwners (RefreshPass &rp, int fi);
+      bool sweepClearedOwners (const RefreshPass &rp);
+      bool probeUnowned (RefreshPass &rp);
+      void claimFromSkippedHeaders (const RefreshPass &rp);
       int scanOrder (int oi) const noexcept;
       void recordDupSector (INT16 volid, DKNSECTS sect) noexcept;
       void recordUnreservedSector (const Volume &sv, DKNSECTS sect, int fileIdx);
