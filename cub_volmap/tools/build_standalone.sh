@@ -167,7 +167,7 @@ src/app/main.cpp
 
 LOG=$(mktemp "${TMPDIR:-/tmp}/volmap-build.XXXXXX")
 OBJDIR=$(mktemp -d "${TMPDIR:-/tmp}/volmap-obj.XXXXXX")
-trap 'rm -rf "$LOG" "$OBJDIR"' EXIT
+trap 'rm -rf "$LOG" "$LOG.static" "$OBJDIR"' EXIT
 rm -f "$OUT"
 
 cd "$ROOT"
@@ -224,12 +224,12 @@ if [ -n "$EXTRA_LDFLAGS" ]; then
   done
 fi
 
-if (eval "set -- \"\$@\" -static-libstdc++ -static-libgcc -static $LDFLAGS_Q -o \"\$OUT\""; "$CXX" "$@") >>"$LOG" 2>&1; then
-  :
+if (eval "set -- \"\$@\" -static-libstdc++ -static-libgcc -static $LDFLAGS_Q -o \"\$OUT\""; "$CXX" "$@") >"$LOG.static" 2>&1; then
+  cat "$LOG.static" >>"$LOG"
 else
   case "$CXX" in
     *musl*)
-      cat "$LOG" >&2
+      cat "$LOG" "$LOG.static" >&2
       echo "build failed: static link failed under musl toolchain ($CXX)" >&2
       exit 1
       ;;
