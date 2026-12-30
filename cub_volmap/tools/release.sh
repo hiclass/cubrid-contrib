@@ -165,30 +165,48 @@ else
 fi
 
 echo "== 3. package"
-mkdir -p "$STAGE/LICENSES"
 cp "$ROOT/LICENSE" "$ROOT/NOTICE" "$ROOT/README.md" "$STAGE/"
-cp "$ROOT/LICENSES/musl-COPYRIGHT" "$ROOT/LICENSES/llvm-LICENSE.TXT" "$STAGE/LICENSES/"
 cp "$ROOT/docs/usage.md" "$STAGE/docs/"
-cp "$ROOT/third_party/cubrid_headers/HEADER_SOURCE.txt" "$STAGE/HEADER_SOURCE.txt"
+if [ -z "${SRC:-}" ]; then
+  cp "$ROOT/third_party/cubrid_headers/HEADER_SOURCE.txt" "$STAGE/HEADER_SOURCE.txt"
+else
+  # another tree than the vendored one: what the binary itself reports
+  {
+    echo "Built with SRC= against an external CUBRID source tree, not the vendored headers."
+    echo "COMMIT_SHA=$(git -C "$SRC" rev-parse HEAD 2>/dev/null || echo unknown)"
+    echo "$VER_LINE"
+  } > "$STAGE/HEADER_SOURCE.txt"
+fi
 # Cross-check packaged third-party license texts against the cached build sources when available.
 if [ "$GLIBC" -eq 0 ]; then
+  mkdir -p "$STAGE/LICENSES"
+  cp "$ROOT/LICENSES/musl-COPYRIGHT" "$ROOT/LICENSES/llvm-LICENSE.TXT" "$STAGE/LICENSES/"
+  chmod 0644 "$STAGE/LICENSES/"*
+  LIC_SEEN=0
   TC_CACHE="${VOLMAP_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/cub_volmap-toolchain}"
+  TC_PIN=$(sed -n 's/^MUSL_VERSION="\(.*\)"$/musl-\1/p' "$SELF/build_release.sh")-llvm-$(sed -n 's/^LLVM_VERSION="\(.*\)"$/\1/p' "$SELF/build_release.sh")
   for lic_pair in "musl-COPYRIGHT:LICENSES/musl-COPYRIGHT" "llvm-LICENSE.TXT:LICENSES/llvm-LICENSE.TXT"; do
     src_name="${lic_pair%%:*}"
     repo_rel="${lic_pair#*:}"
-    cached_lic=$(find "$TC_CACHE" -maxdepth 3 -path "*/licenses/$src_name" -type f 2>/dev/null | head -n 1 || true)
-    if [ -n "$cached_lic" ]; then
+    # every toolchain of the pinned versions, not whichever is found first
+    for cached_lic in "$TC_CACHE/$TC_PIN"-*/licenses/"$src_name"; do
+      [ -f "$cached_lic" ] || continue
+      LIC_SEEN=1
       if ! cmp -s "$cached_lic" "$ROOT/$repo_rel"; then
         echo "release: $repo_rel does not match cached build source $cached_lic" >&2
         exit 1
       fi
-    fi
+    done
   done
-  echo "  ok  LICENSES/ matches cached toolchain originals"
+  if [ "$LIC_SEEN" -eq 1 ]; then
+    echo "  ok  LICENSES/ matches cached toolchain originals"
+  else
+    echo "  skipped  LICENSES/ comparison (no cached toolchain)"
+  fi
 fi
 chmod 0755 "$BIN"
 chmod 0644 "$STAGE/LICENSE" "$STAGE/NOTICE" "$STAGE/README.md" "$STAGE/docs/usage.md" \
-  "$STAGE/HEADER_SOURCE.txt" "$STAGE/LICENSES/musl-COPYRIGHT" "$STAGE/LICENSES/llvm-LICENSE.TXT"
+  "$STAGE/HEADER_SOURCE.txt"
 # Deterministic archive: fixed owner, sorted names, mtime from the commit when available.
 MTIME="${SOURCE_DATE_EPOCH:-}"
 if [ -z "$MTIME" ] && git -C "$ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
@@ -220,6 +238,15 @@ HDR_ENGINE=$(awk -F= '/^ENGINE_VERSION=/{print $2; exit}' "$ROOT/third_party/cub
 HDR_NOTE="Built against vendored CUBRID develop headers: commit \`$HDR_SHA\` ($HDR_DATE, engine $HDR_ENGINE)"
 # With SRC= the binary was built from another tree: name the headers it reports.
 [ -z "${SRC:-}" ] || HDR_NOTE="Built against CUBRID headers $(printf '%s' "$VER_LINE" | sed -n 's/.*(headers: \([^;]*\);.*/\1/p')"
+if [ "$GLIBC" -eq 1 ]; then
+  BUILD_NOTE="One Linux x86-64 binary built with the host g++ and glibc (--glibc): development build, needs kernel >= 3.2."
+  ASSET_NOTE="host g++, glibc"
+  LIC_NOTE="LICENSE, NOTICE"
+else
+  BUILD_NOTE="One static Linux x86-64 binary (clang + libc++ / libc++abi / libunwind / compiler-rt + musl, zero GNU runtime objects, no \`PT_INTERP\`, no \`NT_GNU_ABI_TAG\` kernel floor). Actual runtime on RHEL/CentOS 6 (kernel 2.6.32) is unverified."
+  ASSET_NOTE="static, clang + LLVM runtimes + musl"
+  LIC_NOTE="LICENSE, NOTICE, LICENSES/"
+fi
 SUPPORTED=$(printf '%s' "$VER_LINE" | sed -n 's/.*supported volumes: \([^)]*\)).*/\1/p')
 cat > "$NOTES" <<EOF
 # cub_volmap $VERSION
@@ -238,7 +265,7 @@ Read-only, zero-lock visualizer and inspector for CUBRID volume files.
 
 ## Install
 
-One static Linux x86-64 binary (clang + libc++ / libc++abi / libunwind / compiler-rt + musl, zero GNU runtime objects, no \`PT_INTERP\`, no \`NT_GNU_ABI_TAG\` kernel floor). Actual runtime on RHEL/CentOS 6 (kernel 2.6.32) is unverified.
+$BUILD_NOTE
 
 \`\`\`sh
 # binary only
@@ -255,8 +282,8 @@ tar xzf $(basename "$TARBALL") && $STAGE_NAME/cub_volmap --version
 
 | File | Contents |
 |---|---|
-| \`cub_volmap\` | the binary alone (static, clang + LLVM runtimes + musl) |
-| \`$(basename "$TARBALL")\` | the same binary with LICENSE, NOTICE, LICENSES/, README.md, docs/usage.md, HEADER_SOURCE.txt |
+| \`cub_volmap\` | the binary alone ($ASSET_NOTE) |
+| \`$(basename "$TARBALL")\` | the same binary with $LIC_NOTE, README.md, docs/usage.md, HEADER_SOURCE.txt |
 | \`cub_volmap.sha256\`, \`$(basename "$TARBALL").sha256\` | SHA-256 checksums (\`sha256sum -c <file>.sha256\`) |
 
 ### SHA-256

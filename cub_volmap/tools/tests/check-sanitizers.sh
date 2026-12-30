@@ -27,7 +27,6 @@ CXX=${CXX:-g++}
 
 SELF=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$SELF/../.." && pwd)
-HDR_DIR="$ROOT/third_party/cubrid_headers"
 
 if [ -n "${SRC:-}" ]; then
   BUILD=${BUILD:-$SRC/build_release}
@@ -35,59 +34,72 @@ if [ -n "${SRC:-}" ]; then
     echo "SKIP/FAIL: set SRC=/path/to/cubrid-src (with built $BUILD)" >&2
     exit 1
   fi
-  INC="-I$ROOT/src -I$SRC/src/executables -I$SRC/src/storage -I$SRC/src/base -I$SRC/src/compat \
- -I$SRC/src/transaction -I$SRC/src/object -I$SRC/src/parser -I$SRC/src/query \
- -I$SRC/src/connection -I$SRC/src/communication -I$SRC/src/thread -I$SRC/src/monitor \
- -I$SRC/src/session -I$SRC/src/xasl -I$SRC/src/api -I$SRC/src/sp -I$SRC/src/method \
- -I$BUILD -I$SRC/include -I$SRC/3rdparty/rapidjson/include"
+  INC="-Iroot/src -Iengine/src/executables -Iengine/src/storage -Iengine/src/base -Iengine/src/compat \
+ -Iengine/src/transaction -Iengine/src/object -Iengine/src/parser -Iengine/src/query \
+ -Iengine/src/connection -Iengine/src/communication -Iengine/src/thread -Iengine/src/monitor \
+ -Iengine/src/session -Iengine/src/xasl -Iengine/src/api -Iengine/src/sp -Iengine/src/method \
+ -Ibuild -Iengine/include -Iengine/3rdparty/rapidjson/include"
 else
-  INC="-I$ROOT/src -I$HDR_DIR/gen -I$HDR_DIR/stub -I$HDR_DIR/include \
- -I$HDR_DIR/src/base -I$HDR_DIR/src/compat -I$HDR_DIR/src/storage \
- -I$HDR_DIR/src/thread -I$HDR_DIR/src/transaction"
+  INC="-Iroot/src -Iroot/third_party/cubrid_headers/gen -Iroot/third_party/cubrid_headers/stub -Iroot/third_party/cubrid_headers/include \
+ -Iroot/third_party/cubrid_headers/src/base -Iroot/third_party/cubrid_headers/src/compat -Iroot/third_party/cubrid_headers/src/storage \
+ -Iroot/third_party/cubrid_headers/src/thread -Iroot/third_party/cubrid_headers/src/transaction"
 fi
 
 LIB_SRCS="
-$ROOT/src/core/Options.cpp
-$ROOT/src/core/FormatUtil.cpp
-$ROOT/src/core/DatabaseConfig.cpp
-$ROOT/src/storage/VolumeLayout.cpp
-$ROOT/src/storage/FdCache.cpp
-$ROOT/src/storage/Volume.cpp
-$ROOT/src/storage/FileEntry.cpp
-$ROOT/src/storage/FileRegistry.cpp
-$ROOT/src/storage/VolumeRepository.cpp
-$ROOT/src/storage/BufferPoolSnapshot.cpp
-$ROOT/src/storage/FileDiscovery.cpp
-$ROOT/src/storage/DeepScanner.cpp
-$ROOT/src/storage/RecordInspector.cpp
-$ROOT/src/monitor/ProcessMonitor.cpp
-$ROOT/src/monitor/DiskIoMonitor.cpp
-$ROOT/src/analysis/FragmentationAnalyzer.cpp
-$ROOT/src/analysis/DiagnosticsEngine.cpp
-$ROOT/src/render/CellModel.cpp
-$ROOT/src/render/BatchReporter.cpp
-$ROOT/src/render/JsonReporter.cpp
-$ROOT/src/tui/TerminalGuard.cpp
-$ROOT/src/tui/GridWindow.cpp
-$ROOT/src/tui/PreviewPanel.cpp
-$ROOT/src/tui/DrilldownOverlay.cpp
-$ROOT/src/tui/FileListOverlay.cpp
-$ROOT/src/tui/HelpPager.cpp
-$ROOT/src/tui/WorkerPool.cpp
-$ROOT/src/tui/InteractiveViewer.cpp
-$ROOT/src/app/VolmapApp.cpp
+root/src/core/Options.cpp
+root/src/core/FormatUtil.cpp
+root/src/core/DatabaseConfig.cpp
+root/src/storage/VolumeLayout.cpp
+root/src/storage/FdCache.cpp
+root/src/storage/Volume.cpp
+root/src/storage/FileEntry.cpp
+root/src/storage/FileRegistry.cpp
+root/src/storage/VolumeRepository.cpp
+root/src/storage/BufferPoolSnapshot.cpp
+root/src/storage/FileDiscovery.cpp
+root/src/storage/DeepScanner.cpp
+root/src/storage/RecordInspector.cpp
+root/src/monitor/ProcessMonitor.cpp
+root/src/monitor/DiskIoMonitor.cpp
+root/src/analysis/FragmentationAnalyzer.cpp
+root/src/analysis/DiagnosticsEngine.cpp
+root/src/render/CellModel.cpp
+root/src/render/BatchReporter.cpp
+root/src/render/JsonReporter.cpp
+root/src/tui/TerminalGuard.cpp
+root/src/tui/GridWindow.cpp
+root/src/tui/PreviewPanel.cpp
+root/src/tui/DrilldownOverlay.cpp
+root/src/tui/FileListOverlay.cpp
+root/src/tui/HelpPager.cpp
+root/src/tui/WorkerPool.cpp
+root/src/tui/InteractiveViewer.cpp
+root/src/app/VolmapApp.cpp
 "
 
 TMPDIR_SAN=$(mktemp -d "${TMPDIR:-/tmp}/volmap-san.XXXXXX")
-trap 'rm -rf "$TMPDIR_SAN"' EXIT
+TMPDIR_SAN=$(cd "$TMPDIR_SAN" && pwd)
+trap 'rm -rf "$TMPDIR_SAN" ${WORK:+"$WORK"}' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-export TMPDIR="$TMPDIR_SAN"    # the harness leaves its directories behind when a check aborts
+ln -s "$ROOT" "$TMPDIR_SAN/root"
+if [ -n "${SRC:-}" ]; then
+  ln -s "$(cd "$SRC" && pwd)" "$TMPDIR_SAN/engine"
+  ln -s "$(cd "$BUILD" && pwd)" "$TMPDIR_SAN/build"
+fi
+# databases.txt and _vinf separate fields by blanks: test databases need a path without them
+case "$TMPDIR_SAN" in
+  *[[:space:]]*) WORK=$(mktemp -d /tmp/volmap-work.XXXXXX) ;;
+  *) WORK="$TMPDIR_SAN/work"; mkdir "$WORK" ;;
+esac
+export TMPDIR="$WORK"    # the harness leaves its directories behind when a check aborts
 
-compile_pair() {
+# Paths are relative to the scratch directory, so blanks in ROOT, SRC or TMPDIR split nothing.
+compile_pair() (
+  cd "$TMPDIR_SAN"
   tag=$1
   san_flags=$2
-  out_dir="$TMPDIR_SAN/$tag"
+  out_dir=$tag
   mkdir -p "$out_dir/obj"
   objs=""
   pids=""
@@ -96,7 +108,7 @@ compile_pair() {
   running=0
   cxx_flags="-std=gnu++17 -O1 -g -fno-omit-frame-pointer -Wall -Wextra -DVOLMAP_STANDALONE -pthread $san_flags"
 
-  for f in $LIB_SRCS "$ROOT/src/app/main.cpp" "$SELF/sanitizer_harness.cpp"; do
+  for f in $LIB_SRCS root/src/app/main.cpp root/tools/tests/sanitizer_harness.cpp; do
     b=$(basename "$f" .cpp)
     obj="$out_dir/obj/$b.o"
     if [ "$b" != "main" ] && [ "$b" != "sanitizer_harness" ]; then
@@ -113,7 +125,7 @@ compile_pair() {
   done
   for p in $pids; do wait "$p" || fail=1; done
 
-  for f in $LIB_SRCS "$ROOT/src/app/main.cpp" "$SELF/sanitizer_harness.cpp"; do
+  for f in $LIB_SRCS root/src/app/main.cpp root/tools/tests/sanitizer_harness.cpp; do
     b=$(basename "$f" .cpp)
     [ -s "$out_dir/obj/$b.o.log" ] && cat "$out_dir/obj/$b.o.log"
   done
@@ -121,7 +133,7 @@ compile_pair() {
 
   "$CXX" $cxx_flags $objs "$out_dir/obj/main.o" -o "$out_dir/cub_volmap"
   "$CXX" $cxx_flags $objs "$out_dir/obj/sanitizer_harness.o" -o "$out_dir/harness"
-}
+)
 
 run_asan() {
   echo "== [1] ASan + UBSan + LSan =="
@@ -152,7 +164,7 @@ run_tsan() {
 #include <bits/c++config.h>
 #undef _GLIBCXX_USE_PTHREAD_COND_CLOCKWAIT
 EOF
-  compile_pair tsan "-fsanitize=thread -include $TMPDIR_SAN/tsan/tsan_cond_fix.hpp"
+  compile_pair tsan "-fsanitize=thread -include tsan/tsan_cond_fix.hpp"
   BIN="$TMPDIR_SAN/tsan/cub_volmap"
   HARNESS="$TMPDIR_SAN/tsan/harness"
 

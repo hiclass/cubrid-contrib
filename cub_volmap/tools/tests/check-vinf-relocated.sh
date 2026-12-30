@@ -42,6 +42,14 @@ trap 'rm -rf "$TMP"' EXIT
 
 echo "== M3 relocated _vinf checks (db=$DB_DIR) =="
 
+# replace_path <file> <from> <to>: literal, any character may be in a path
+replace_path() {
+  python3 -c 'import sys
+p, a, b = sys.argv[1:]
+s = open (p, "rb").read ()
+open (p, "wb").write (s.replace (a.encode (), b.encode ()))' "$1" "$2" "$3"
+}
+
 # Build an isolated "original" DB so we never mutate DB_DIR.
 ORIG="$TMP/orig"
 COPY1="$TMP/copy1"
@@ -50,7 +58,7 @@ COPY3="$TMP/copy3"
 COPY4="$TMP/copy4"
 mkdir -p "$ORIG" "$COPY1" "$COPY2" "$COPY3" "$COPY4"
 cp -a "$DB_DIR/." "$ORIG/"
-sed -i "s|$DB_DIR|$ORIG|g" "$ORIG/${DB_NAME}_vinf"
+replace_path "$ORIG/${DB_NAME}_vinf" "$DB_DIR" "$ORIG"
 
 # --- Case 1: Both original and copy exist ---
 cp -a "$ORIG/." "$COPY1/"
@@ -91,7 +99,7 @@ PY
 
 # --- Case 2: Original directory deleted (offline backup scenario) ---
 cp -a "$ORIG/." "$COPY2/"
-sed -i "s|$ORIG|$TMP/deleted_orig_dir|g" "$COPY2/${DB_NAME}_vinf"
+replace_path "$COPY2/${DB_NAME}_vinf" "$ORIG" "$TMP/deleted_orig_dir"
 set +e
 "$BIN" --check --format=json "$COPY2/${DB_NAME}_vinf" >"$TMP/c2_report.json" 2>"$TMP/c2.err"
 RC2=$?
@@ -112,7 +120,8 @@ XDIR="$TMP/xdir"; ORIG3="$TMP/orig3"
 mkdir -p "$XDIR" "$ORIG3"
 cp -a "$ORIG/." "$ORIG3/"
 mv "$ORIG3/${DB_NAME}_x001" "$XDIR/"
-sed -i "s|$ORIG/${DB_NAME}_x001|$XDIR/${DB_NAME}_x001|; s|$ORIG|$ORIG3|g" "$ORIG3/${DB_NAME}_vinf"
+replace_path "$ORIG3/${DB_NAME}_vinf" "$ORIG/${DB_NAME}_x001" "$XDIR/${DB_NAME}_x001"
+replace_path "$ORIG3/${DB_NAME}_vinf" "$ORIG/" "$ORIG3/"
 cp -a "$ORIG3/." "$COPY3/"
 python3 - "$BIN" "$ORIG3" "$COPY3" "$XDIR" "$DB_NAME" <<'PY'
 import json, subprocess, sys
@@ -253,7 +262,7 @@ COPY5D="$TMP/copy5d"
 mkdir -p "$COPY5D"
 cp -a "$ORIG/." "$COPY5D/"
 rm -f "$COPY5D/${DB_NAME}_lgat"
-sed -i "s|$ORIG|$TMP/gone|g" "$COPY5D/${DB_NAME}_vinf"
+replace_path "$COPY5D/${DB_NAME}_vinf" "$ORIG" "$TMP/gone"
 start_srv "$ORIG/${DB_NAME}_lgat" "$TMP/c5d.ready" "$TMP/c5d.pid" lock
 SRV_PID=$(cat "$TMP/c5d.pid")
 trap 'kill "$SRV_PID" 2>/dev/null || true; rm -rf "$TMP"' EXIT

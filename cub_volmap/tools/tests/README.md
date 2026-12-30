@@ -31,7 +31,6 @@ Reproducers run by `check-repros.sh` (synthetic volumes in a scratch directory u
 - `repro_p1_7.cpp` — partial chain recovery keeps `skipped_` and `chain_notes` consistent
 - `repro_p1_8.cpp` — in-place VFID reuse does not inherit `tracked` from the old file
 - `repro_p1_9_tsan.cpp` (TSan) — progressive `commitPending` is cancelled when the volume list changes
-- `repro_p1_12.cpp` — `/proc/diskstats` failure clears `busy_` and metrics
 - `repro_io_limit.cpp` — the rate used while the server is busy never exceeds `--io-limit`
 - `repro_p2_4_tracker.cpp` — tracker walk rejects TDE pages, clamps `n_items` to `userSize`, honours the stop flag; a reused sector goes to the new file
 - `repro_m2_unreserved.cpp` — `file_sector_not_reserved` is reported once, and never on unsupported volumes

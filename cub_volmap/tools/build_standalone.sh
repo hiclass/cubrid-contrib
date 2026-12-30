@@ -23,7 +23,13 @@ set -e
 SELF=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$SELF/.." && pwd)
 HDR_DIR="$ROOT/third_party/cubrid_headers"
-OUT=${OUT:-$ROOT/cub_volmap}
+# relative paths are the caller's, not this script's
+abs_path() {
+  case "$1" in ""|/*) printf '%s' "$1" ;; *) printf '%s/%s' "$PWD" "$1" ;; esac
+}
+SRC=$(abs_path "${SRC:-}")
+BUILD=$(abs_path "${BUILD:-}")
+OUT=$(abs_path "${OUT:-$ROOT/cub_volmap}")
 CXX=${CXX:-g++}
 EXTRA_CXXFLAGS=${EXTRA_CXXFLAGS:-}
 EXTRA_LDFLAGS=${EXTRA_LDFLAGS:-}
@@ -55,17 +61,17 @@ if [ -n "${SRC:-}" ]; then
   add_inc "$ROOT/src"
   for sub in executables storage base compat transaction object parser query connection \
              communication thread monitor session xasl api sp method; do
-    add_inc "$SRC/src/$sub"
+    add_sysinc "$SRC/src/$sub"
   done
   if [ ! -f "$BUILD/config.h" ]; then
     echo "build_standalone: $BUILD/config.h not found - falling back to vendored gen/ and stub/ headers" >&2
-    add_inc "$HDR_DIR/gen"
-    add_inc "$HDR_DIR/stub"
+    add_sysinc "$HDR_DIR/gen"
+    add_sysinc "$HDR_DIR/stub"
   else
-    add_inc "$BUILD"
+    add_sysinc "$BUILD"
   fi
-  add_inc "$SRC/include"
-  add_inc "$SRC/3rdparty/rapidjson/include"
+  add_sysinc "$SRC/include"
+  add_sysinc "$SRC/3rdparty/rapidjson/include"
 
   HDR_REF="unknown"
   if git -C "$SRC" rev-parse --is-inside-work-tree >/dev/null 2>&1; then

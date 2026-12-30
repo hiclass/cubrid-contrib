@@ -24,7 +24,6 @@ BIN=${BIN:-$ROOT/cub_volmap}
 [ -x "$BIN" ] || { echo "-> FAIL (no binary: $BIN)"; exit 1; }
 [ $# -ge 1 ] || { echo "usage: $0 <vinf> [<vinf> ...]" >&2; exit 2; }
 
-HDR_DIR="$ROOT/third_party/cubrid_headers"
 MAX_FMT=$(awk '/^#define[ \t]+VOLMAP_MAX_STORAGE_FORMAT[ \t]+[0-9]+/ { print $3; exit }' "$ROOT/src/ondisk/CubridHeaders.hpp")
 case "$MAX_FMT" in ''|*[!0-9]*) echo "-> FAIL (cannot parse VOLMAP_MAX_STORAGE_FORMAT)"; exit 1;; esac
 
@@ -197,16 +196,17 @@ int main (int argc, char **argv)
 }
 EOF
 
-SRCS="$ROOT/src/core/Options.cpp $ROOT/src/core/FormatUtil.cpp $ROOT/src/core/DatabaseConfig.cpp \
-$ROOT/src/storage/VolumeLayout.cpp $ROOT/src/storage/FdCache.cpp $ROOT/src/storage/Volume.cpp \
-$ROOT/src/storage/FileEntry.cpp $ROOT/src/storage/FileRegistry.cpp $ROOT/src/storage/VolumeRepository.cpp \
-$ROOT/src/storage/BufferPoolSnapshot.cpp $ROOT/src/storage/FileDiscovery.cpp $ROOT/src/storage/DeepScanner.cpp \
-$ROOT/src/storage/RecordInspector.cpp $ROOT/src/monitor/DiskIoMonitor.cpp"
-INC="-I$ROOT/src -I$HDR_DIR/gen -I$HDR_DIR/stub -I$HDR_DIR/include \
--I$HDR_DIR/src/base -I$HDR_DIR/src/storage -I$HDR_DIR/src/object -I$HDR_DIR/src/transaction \
--I$HDR_DIR/src/query -I$HDR_DIR/src/compat -I$HDR_DIR/src/connection -I$HDR_DIR/src/thread \
--I$HDR_DIR/src/executables -I$HDR_DIR/src/communication -I$HDR_DIR/src/xasl -I$HDR_DIR/src/parser"
-g++ -std=gnu++17 -O1 -DVOLMAP_STANDALONE -D_FILE_OFFSET_BITS=64 $INC "$TMP/probe.cpp" $SRCS -pthread -o "$TMP/probe"
+SRCS="root/src/core/Options.cpp root/src/core/FormatUtil.cpp root/src/core/DatabaseConfig.cpp \
+root/src/storage/VolumeLayout.cpp root/src/storage/FdCache.cpp root/src/storage/Volume.cpp \
+root/src/storage/FileEntry.cpp root/src/storage/FileRegistry.cpp root/src/storage/VolumeRepository.cpp \
+root/src/storage/BufferPoolSnapshot.cpp root/src/storage/FileDiscovery.cpp root/src/storage/DeepScanner.cpp \
+root/src/storage/RecordInspector.cpp root/src/monitor/DiskIoMonitor.cpp"
+INC="-Iroot/src -Iroot/third_party/cubrid_headers/gen -Iroot/third_party/cubrid_headers/stub -Iroot/third_party/cubrid_headers/include \
+-Iroot/third_party/cubrid_headers/src/base -Iroot/third_party/cubrid_headers/src/storage -Iroot/third_party/cubrid_headers/src/object -Iroot/third_party/cubrid_headers/src/transaction \
+-Iroot/third_party/cubrid_headers/src/query -Iroot/third_party/cubrid_headers/src/compat -Iroot/third_party/cubrid_headers/src/connection -Iroot/third_party/cubrid_headers/src/thread \
+-Iroot/third_party/cubrid_headers/src/executables -Iroot/third_party/cubrid_headers/src/communication -Iroot/third_party/cubrid_headers/src/xasl -Iroot/third_party/cubrid_headers/src/parser"
+ln -s "$ROOT" "$TMP/root"
+( cd "$TMP" && g++ -std=gnu++17 -O1 -DVOLMAP_STANDALONE -D_FILE_OFFSET_BITS=64 $INC probe.cpp $SRCS -pthread -o probe )
 "$TMP/probe" unit_hdr
 
 # raw_fmt <volume0>: storage_format stamp of the volume header (page offset 140)

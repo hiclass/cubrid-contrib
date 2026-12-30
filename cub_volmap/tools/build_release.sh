@@ -49,8 +49,14 @@ esac
 SELF=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$SELF/.." && pwd)
 HDR_DIR="$ROOT/third_party/cubrid_headers"
-OUT=${OUT:-$ROOT/cub_volmap}
-MAP_OUT=${MAP_OUT:-}
+# relative paths are the caller's, not this script's
+abs_path() {
+  case "$1" in ""|/*) printf '%s' "$1" ;; *) printf '%s/%s' "$PWD" "$1" ;; esac
+}
+SRC=$(abs_path "${SRC:-}")
+BUILD=$(abs_path "${BUILD:-}")
+OUT=$(abs_path "${OUT:-$ROOT/cub_volmap}")
+MAP_OUT=$(abs_path "${MAP_OUT:-}")
 VOLMAP_VERSION=${VOLMAP_VERSION:-0.7}
 CC_BIN=${CC:-clang}
 CXX_BIN=${CXX:-clang++}
@@ -81,7 +87,7 @@ LLVM_TAR="llvm-project-${LLVM_VERSION}.src.tar.xz"
 LLVM_URL="https://github.com/llvm/llvm-project/releases/download/llvmorg-${LLVM_VERSION}/${LLVM_TAR}"
 LLVM_SHA256="922f1817a0df7b1489272d18134ee0087a8b068828f87ac63b9861b1a9965888"
 
-CACHE_DIR=${VOLMAP_CACHE_DIR:-"${XDG_CACHE_HOME:-$HOME/.cache}/cub_volmap-toolchain"}
+CACHE_DIR=$(abs_path "${VOLMAP_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/cub_volmap-toolchain}")
 DL_DIR="$CACHE_DIR/downloads"
 TARGET_TRIPLE="x86_64-unknown-linux-musl"
 
@@ -101,17 +107,6 @@ SYSROOT="$TC_DIR/sysroot"
 LLVM_INST="$TC_DIR/llvm"
 LIC_DIR="$TC_DIR/licenses"
 STAMP="$TC_DIR/.built-ok"
-
-verify_sha256() {
-  file="$1"
-  want="$2"
-  label="$3"
-  got=$(sha256sum "$file" | awk '{print $1}')
-  if [ "$got" != "$want" ]; then
-    echo "build_release: SHA-256 mismatch for $label (got $got, want $want)" >&2
-    exit 1
-  fi
-}
 
 fetch_pinned() {
   dest="$1"
@@ -162,6 +157,8 @@ build_toolchain() {
 
   TC_WORK=$(mktemp -d "${TMPDIR:-/tmp}/volmap-tc-build.XXXXXX")
   trap 'rm -rf "$TC_WORK"' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
 
   rm -rf "$TC_DIR"
   mkdir -p "$SYSROOT/usr/include" "$SYSROOT/usr/lib" "$LLVM_INST" "$LIC_DIR"
@@ -276,7 +273,7 @@ build_toolchain() {
   printf 'MUSL_VERSION=%s\nMUSL_SHA256=%s\nLLVM_VERSION=%s\nLLVM_SHA256=%s\nCLANG=%s\n' \
     "$MUSL_VERSION" "$MUSL_SHA256" "$LLVM_VERSION" "$LLVM_SHA256" "$CLANG_VER_LINE" > "$STAMP"
   rm -rf "$TC_WORK"
-  trap - EXIT
+  trap - EXIT INT TERM
   echo "  cached toolchain ready: $TC_DIR"
 }
 

@@ -26,7 +26,11 @@ BIN=${BIN:-$ROOT/cub_volmap}
 SRC=${1%/}; DB=$(basename "$SRC")
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/volmap-rnote.XXXXXX"); PID=""
 trap '[ -z "$PID" ] || kill "$PID" 2>/dev/null || true; rm -rf "$TMP"' EXIT
-mkdir "$TMP/db"; cp -a "$SRC/." "$TMP/db/"; sed -i "s|$SRC|$TMP/db|g" "$TMP/db/${DB}_vinf"
+mkdir "$TMP/db"; cp -a "$SRC/." "$TMP/db/"
+python3 -c 'import sys
+p, a, b = sys.argv[1:]
+s = open (p, "rb").read ()
+open (p, "wb").write (s.replace (a.encode (), b.encode ()))' "$TMP/db/${DB}_vinf" "$SRC" "$TMP/db"
 cat > "$TMP/srv.c" <<'C'
 #include <fcntl.h>
 #include <string.h>

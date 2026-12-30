@@ -16,7 +16,7 @@
 
 /*
  * sanitizer_harness.cpp - dedicated ASan/UBSan/LSan/TSan/Valgrind stress harness.
- * Built only by tools/check-sanitizers.sh (not part of the production cub_volmap binary).
+ * Built only by tools/tests/check-sanitizers.sh (not part of the production cub_volmap binary).
  */
 
 #include "scratch_dir.hpp"
@@ -71,7 +71,7 @@ namespace
   std::string makeTmpDir (const char *tag)
   {
     const char *base = std::getenv ("TMPDIR");
-    std::string tmpl = std::string (base != nullptr ? base : "/tmp") + "/volmap-san-" + tag + ".XXXXXX";
+    std::string tmpl = std::string ((base != nullptr && *base != '\0') ? base : "/tmp") + "/volmap-san-" + tag + ".XXXXXX";
     std::vector<char> buf (tmpl.begin (), tmpl.end ());
     buf.push_back ('\0');
     char *res = ::mkdtemp (buf.data ());

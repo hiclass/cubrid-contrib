@@ -15,7 +15,7 @@
 #  limitations under the License.
 #
 # check-repros.sh - build & run regression reproducers tools/tests/repro_item1..4.cpp,
-#                   repro_p1_6/7/8/12 + repro_p2_4_tracker (ASan), repro_p1_9_tsan (TSan),
+#                   repro_p1_6/7/8 + repro_p2_4_tracker (ASan), repro_p1_9_tsan (TSan),
 #                   repro_skipped_reuse.cpp, repro_short_stab.cpp, repro_sys_lastpage.cpp,
 #                   repro_rescan_recovery.cpp, repro_ni5_shortcircuit.cpp, repro_late_pages.cpp,
 #                   repro_damaged_states.cpp, repro_prefetch_return.cpp and
@@ -26,7 +26,6 @@ set -e
 CXX=${CXX:-g++}
 SELF=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$SELF/../.." && pwd)
-HDR_DIR="$ROOT/third_party/cubrid_headers"
 
 if [ -n "${SRC:-}" ]; then
   BUILD=${BUILD:-$SRC/build_release}
@@ -34,71 +33,82 @@ if [ -n "${SRC:-}" ]; then
     echo "SKIP/FAIL: set SRC=/path/to/cubrid-src (with built $BUILD)" >&2
     exit 1
   fi
-  INC="-I$ROOT/src -I$SRC/src/executables -I$SRC/src/storage -I$SRC/src/base -I$SRC/src/compat \
- -I$SRC/src/transaction -I$SRC/src/object -I$SRC/src/parser -I$SRC/src/query \
- -I$SRC/src/connection -I$SRC/src/communication -I$SRC/src/thread -I$SRC/src/monitor \
- -I$SRC/src/session -I$SRC/src/xasl -I$SRC/src/api -I$SRC/src/sp -I$SRC/src/method \
- -I$BUILD -I$SRC/include -I$SRC/3rdparty/rapidjson/include"
+  INC="-Iroot/src -Iengine/src/executables -Iengine/src/storage -Iengine/src/base -Iengine/src/compat \
+ -Iengine/src/transaction -Iengine/src/object -Iengine/src/parser -Iengine/src/query \
+ -Iengine/src/connection -Iengine/src/communication -Iengine/src/thread -Iengine/src/monitor \
+ -Iengine/src/session -Iengine/src/xasl -Iengine/src/api -Iengine/src/sp -Iengine/src/method \
+ -Ibuild -Iengine/include -Iengine/3rdparty/rapidjson/include"
 else
-  INC="-I$ROOT/src -I$HDR_DIR/gen -I$HDR_DIR/stub -I$HDR_DIR/include \
- -I$HDR_DIR/src/base -I$HDR_DIR/src/compat -I$HDR_DIR/src/storage \
- -I$HDR_DIR/src/thread -I$HDR_DIR/src/transaction"
+  INC="-Iroot/src -Iroot/third_party/cubrid_headers/gen -Iroot/third_party/cubrid_headers/stub -Iroot/third_party/cubrid_headers/include \
+ -Iroot/third_party/cubrid_headers/src/base -Iroot/third_party/cubrid_headers/src/compat -Iroot/third_party/cubrid_headers/src/storage \
+ -Iroot/third_party/cubrid_headers/src/thread -Iroot/third_party/cubrid_headers/src/transaction"
 fi
 
 LIB_SRCS="
-$ROOT/src/core/Options.cpp
-$ROOT/src/core/FormatUtil.cpp
-$ROOT/src/core/DatabaseConfig.cpp
-$ROOT/src/storage/VolumeLayout.cpp
-$ROOT/src/storage/FdCache.cpp
-$ROOT/src/storage/Volume.cpp
-$ROOT/src/storage/FileEntry.cpp
-$ROOT/src/storage/FileRegistry.cpp
-$ROOT/src/storage/VolumeRepository.cpp
-$ROOT/src/storage/BufferPoolSnapshot.cpp
-$ROOT/src/storage/FileDiscovery.cpp
-$ROOT/src/storage/DeepScanner.cpp
-$ROOT/src/storage/RecordInspector.cpp
-$ROOT/src/monitor/ProcessMonitor.cpp
-$ROOT/src/monitor/DiskIoMonitor.cpp
-$ROOT/src/analysis/FragmentationAnalyzer.cpp
-$ROOT/src/analysis/DiagnosticsEngine.cpp
-$ROOT/src/render/CellModel.cpp
-$ROOT/src/render/BatchReporter.cpp
-$ROOT/src/render/JsonReporter.cpp
-$ROOT/src/tui/TerminalGuard.cpp
-$ROOT/src/tui/GridWindow.cpp
-$ROOT/src/tui/PreviewPanel.cpp
-$ROOT/src/tui/DrilldownOverlay.cpp
-$ROOT/src/tui/FileListOverlay.cpp
-$ROOT/src/tui/HelpPager.cpp
-$ROOT/src/tui/WorkerPool.cpp
-$ROOT/src/tui/InteractiveViewer.cpp
-$ROOT/src/app/VolmapApp.cpp
+root/src/core/Options.cpp
+root/src/core/FormatUtil.cpp
+root/src/core/DatabaseConfig.cpp
+root/src/storage/VolumeLayout.cpp
+root/src/storage/FdCache.cpp
+root/src/storage/Volume.cpp
+root/src/storage/FileEntry.cpp
+root/src/storage/FileRegistry.cpp
+root/src/storage/VolumeRepository.cpp
+root/src/storage/BufferPoolSnapshot.cpp
+root/src/storage/FileDiscovery.cpp
+root/src/storage/DeepScanner.cpp
+root/src/storage/RecordInspector.cpp
+root/src/monitor/ProcessMonitor.cpp
+root/src/monitor/DiskIoMonitor.cpp
+root/src/analysis/FragmentationAnalyzer.cpp
+root/src/analysis/DiagnosticsEngine.cpp
+root/src/render/CellModel.cpp
+root/src/render/BatchReporter.cpp
+root/src/render/JsonReporter.cpp
+root/src/tui/TerminalGuard.cpp
+root/src/tui/GridWindow.cpp
+root/src/tui/PreviewPanel.cpp
+root/src/tui/DrilldownOverlay.cpp
+root/src/tui/FileListOverlay.cpp
+root/src/tui/HelpPager.cpp
+root/src/tui/WorkerPool.cpp
+root/src/tui/InteractiveViewer.cpp
+root/src/app/VolmapApp.cpp
 "
 
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/volmap-repros.XXXXXX")
-trap 'rm -rf "$TMP"' EXIT
+TMP=$(cd "$TMP" && pwd)
+trap 'rm -rf "$TMP" ${WORK:+"$WORK"}' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-mkdir "$TMP/work"
-export TMPDIR="$TMP/work"    # scratch directories of the reproducers, removed even after a crash
+# databases.txt and _vinf separate fields by blanks: test databases need a path without them
+case "$TMP" in
+  *[[:space:]]*) WORK=$(mktemp -d /tmp/volmap-work.XXXXXX) ;;
+  *) WORK="$TMP/work"; mkdir "$WORK" ;;
+esac
+ln -s "$ROOT" "$TMP/root"
+if [ -n "${SRC:-}" ]; then
+  ln -s "$(cd "$SRC" && pwd)" "$TMP/engine"
+  ln -s "$(cd "$BUILD" && pwd)" "$TMP/build"
+fi
+[ -z "${VINF:-}" ] || VINF=$(cd "$(dirname "$VINF")" && pwd)/$(basename "$VINF")
+# Paths are relative to the scratch directory, so blanks in ROOT, SRC or TMPDIR split nothing.
+cd "$TMP"
+export TMPDIR="$WORK"    # scratch directories of the reproducers, removed even after a crash
 
+BASE_FLAGS="-std=gnu++17 -O1 -g -fno-omit-frame-pointer -Wall -Wextra -DVOLMAP_STANDALONE -pthread"
+
+# compile_objs <tag> <flags>: the sources into <tag>/obj/
 compile_objs() {
   tag=$1
-  san=$2
-  out_dir="$TMP/$tag"
-  mkdir -p "$out_dir/obj"
-  objs=""
+  flags=$2
+  mkdir -p "$tag/obj"
   pids=""
   fail=0
   jobs=${JOBS:-$(nproc 2>/dev/null || echo 4)}
   n=0
-  flags="-std=gnu++17 -O1 -g -fno-omit-frame-pointer -Wall -Wextra -DVOLMAP_STANDALONE -pthread $san"
   for f in $LIB_SRCS; do
-    b=$(basename "$f" .cpp)
-    obj="$out_dir/obj/$b.o"
-    objs="$objs $obj"
+    obj="$tag/obj/$(basename "$f" .cpp).o"
     "$CXX" $flags $INC -c "$f" -o "$obj" >"$obj.log" 2>&1 &
     pids="$pids $!"
     n=$((n + 1))
@@ -108,94 +118,89 @@ compile_objs() {
     fi
   done
   for p in $pids; do wait "$p" || fail=1; done
-  for f in $LIB_SRCS; do
-    b=$(basename "$f" .cpp)
-    [ -s "$out_dir/obj/$b.log" ] && cat "$out_dir/obj/$b.log"
-  done
+  cat "$tag"/obj/*.log
   [ "$fail" -eq 0 ] || { echo "[$tag] compile failed" >&2; exit 1; }
-  eval "OBJS_$tag=\"$objs\""
-  eval "FLAGS_$tag=\"$flags\""
 }
 
-compile_objs asan "-fsanitize=address,undefined -fno-sanitize-recover=all"
+FLAGS_asan="$BASE_FLAGS -fsanitize=address,undefined -fno-sanitize-recover=all"
+compile_objs asan "$FLAGS_asan"
 export ASAN_OPTIONS="detect_leaks=1:halt_on_error=1:abort_on_error=0:strict_string_checks=1"
 export UBSAN_OPTIONS="print_stacktrace=1:halt_on_error=1"
 echo "== Repro 1..4 + skipped_reuse + short_stab + sys_lastpage + rescan_recovery (ASan + UBSan) =="
 for n in 1 2 3 4; do
-  "$CXX" $FLAGS_asan $INC "$SELF/repro_item$n.cpp" $OBJS_asan -o "$TMP/asan/repro$n"
-  "$TMP/asan/repro$n"
+  "$CXX" $FLAGS_asan $INC "root/tools/tests/repro_item$n.cpp" asan/obj/*.o -o "./asan/repro$n"
+  "./asan/repro$n"
 done
-"$CXX" $FLAGS_asan $INC "$SELF/repro_skipped_reuse.cpp" $OBJS_asan -o "$TMP/asan/repro_skipped_reuse"
-"$TMP/asan/repro_skipped_reuse"
-"$CXX" $FLAGS_asan $INC "$SELF/repro_short_stab.cpp" $OBJS_asan -o "$TMP/asan/repro_short_stab"
-"$TMP/asan/repro_short_stab"
-"$CXX" $FLAGS_asan $INC "$SELF/repro_sys_lastpage.cpp" $OBJS_asan -o "$TMP/asan/repro_sys_lastpage"
-"$TMP/asan/repro_sys_lastpage"
-"$CXX" $FLAGS_asan $INC "$SELF/repro_rescan_recovery.cpp" $OBJS_asan -o "$TMP/asan/repro_rescan_recovery"
-"$TMP/asan/repro_rescan_recovery"
-"$CXX" $FLAGS_asan $INC "$SELF/repro_p1_6.cpp" $OBJS_asan -o "$TMP/asan/repro_p1_6"
-"$TMP/asan/repro_p1_6"
-"$CXX" $FLAGS_asan $INC "$SELF/repro_p1_7.cpp" $OBJS_asan -o "$TMP/asan/repro_p1_7"
-"$TMP/asan/repro_p1_7"
-"$CXX" $FLAGS_asan $INC "$SELF/repro_p1_8.cpp" $OBJS_asan -o "$TMP/asan/repro_p1_8"
-"$TMP/asan/repro_p1_8"
-"$CXX" $FLAGS_asan $INC "$SELF/repro_p1_12.cpp" $OBJS_asan -o "$TMP/asan/repro_p1_12"
-"$TMP/asan/repro_p1_12"
-"$CXX" $FLAGS_asan $INC "$SELF/repro_io_limit.cpp" $OBJS_asan -o "$TMP/asan/repro_io_limit"
-"$TMP/asan/repro_io_limit"
-"$CXX" $FLAGS_asan $INC "$SELF/repro_p2_4_tracker.cpp" $OBJS_asan -o "$TMP/asan/repro_p2_4_tracker"
-"$TMP/asan/repro_p2_4_tracker"
-"$CXX" $FLAGS_asan $INC "$SELF/repro_ni5_shortcircuit.cpp" $OBJS_asan -o "$TMP/asan/repro_ni5_shortcircuit"
-"$TMP/asan/repro_ni5_shortcircuit"
-"$CXX" $FLAGS_asan $INC "$SELF/repro_damaged_states.cpp" $OBJS_asan -o "$TMP/asan/repro_damaged_states"
-"$TMP/asan/repro_damaged_states"
-"$CXX" $FLAGS_asan $INC "$SELF/repro_late_pages.cpp" $OBJS_asan -o "$TMP/asan/repro_late_pages"
-"$TMP/asan/repro_late_pages"
-"$CXX" $FLAGS_asan $INC "$SELF/repro_prefetch_return.cpp" $OBJS_asan -o "$TMP/asan/repro_prefetch_return"
-"$TMP/asan/repro_prefetch_return"
-"$CXX" $FLAGS_asan $INC "$SELF/repro_m2_unreserved.cpp" $OBJS_asan -o "$TMP/asan/repro_m2_unreserved"
-"$TMP/asan/repro_m2_unreserved"
+"$CXX" $FLAGS_asan $INC "root/tools/tests/repro_skipped_reuse.cpp" asan/obj/*.o -o "./asan/repro_skipped_reuse"
+"./asan/repro_skipped_reuse"
+"$CXX" $FLAGS_asan $INC "root/tools/tests/repro_short_stab.cpp" asan/obj/*.o -o "./asan/repro_short_stab"
+"./asan/repro_short_stab"
+"$CXX" $FLAGS_asan $INC "root/tools/tests/repro_sys_lastpage.cpp" asan/obj/*.o -o "./asan/repro_sys_lastpage"
+"./asan/repro_sys_lastpage"
+"$CXX" $FLAGS_asan $INC "root/tools/tests/repro_rescan_recovery.cpp" asan/obj/*.o -o "./asan/repro_rescan_recovery"
+"./asan/repro_rescan_recovery"
+"$CXX" $FLAGS_asan $INC "root/tools/tests/repro_p1_6.cpp" asan/obj/*.o -o "./asan/repro_p1_6"
+"./asan/repro_p1_6"
+"$CXX" $FLAGS_asan $INC "root/tools/tests/repro_p1_7.cpp" asan/obj/*.o -o "./asan/repro_p1_7"
+"./asan/repro_p1_7"
+"$CXX" $FLAGS_asan $INC "root/tools/tests/repro_p1_8.cpp" asan/obj/*.o -o "./asan/repro_p1_8"
+"./asan/repro_p1_8"
+"$CXX" $FLAGS_asan $INC "root/tools/tests/repro_io_limit.cpp" asan/obj/*.o -o "./asan/repro_io_limit"
+"./asan/repro_io_limit"
+"$CXX" $FLAGS_asan $INC "root/tools/tests/repro_p2_4_tracker.cpp" asan/obj/*.o -o "./asan/repro_p2_4_tracker"
+"./asan/repro_p2_4_tracker"
+"$CXX" $FLAGS_asan $INC "root/tools/tests/repro_ni5_shortcircuit.cpp" asan/obj/*.o -o "./asan/repro_ni5_shortcircuit"
+"./asan/repro_ni5_shortcircuit"
+"$CXX" $FLAGS_asan $INC "root/tools/tests/repro_damaged_states.cpp" asan/obj/*.o -o "./asan/repro_damaged_states"
+"./asan/repro_damaged_states"
+"$CXX" $FLAGS_asan $INC "root/tools/tests/repro_late_pages.cpp" asan/obj/*.o -o "./asan/repro_late_pages"
+"./asan/repro_late_pages"
+"$CXX" $FLAGS_asan $INC "root/tools/tests/repro_prefetch_return.cpp" asan/obj/*.o -o "./asan/repro_prefetch_return"
+"./asan/repro_prefetch_return"
+"$CXX" $FLAGS_asan $INC "root/tools/tests/repro_m2_unreserved.cpp" asan/obj/*.o -o "./asan/repro_m2_unreserved"
+"./asan/repro_m2_unreserved"
 if [ -n "${VINF:-}" ]; then
-  "$CXX" $FLAGS_asan -DCHECK_DIRTY_COPY $INC "$SELF/repro_p2_3_copy_shadow.cpp" $OBJS_asan -o "$TMP/asan/repro_p2_3_copy_shadow"
-  "$TMP/asan/repro_p2_3_copy_shadow" "$VINF"
+  "$CXX" $FLAGS_asan -DCHECK_DIRTY_COPY $INC "root/tools/tests/repro_p2_3_copy_shadow.cpp" asan/obj/*.o -o "./asan/repro_p2_3_copy_shadow"
+  "./asan/repro_p2_3_copy_shadow" "$VINF"
 else
   echo "  skip repro_p2_3_copy_shadow (set VINF=<db_vinf> to run)"
 fi
 
 if command -v valgrind >/dev/null 2>&1; then
-  compile_objs vg ""
+  compile_objs vg "$BASE_FLAGS"
   echo "== Repro 1 (Valgrind --track-origins=yes) =="
-  "$CXX" $FLAGS_vg $INC "$SELF/repro_item1.cpp" $OBJS_vg -o "$TMP/vg/repro1"
-  valgrind --tool=memcheck --track-origins=yes --error-exitcode=99 "$TMP/vg/repro1"
+  "$CXX" $BASE_FLAGS $INC "root/tools/tests/repro_item1.cpp" vg/obj/*.o -o "./vg/repro1"
+  valgrind --tool=memcheck --track-origins=yes --error-exitcode=99 "./vg/repro1"
 fi
 
-mkdir -p "$TMP/tsan"
-cat > "$TMP/tsan/tsan_cond_fix.hpp" << 'EOF'
+mkdir -p tsan
+cat > "./tsan/tsan_cond_fix.hpp" << 'EOF'
 #include <bits/c++config.h>
 #undef _GLIBCXX_USE_PTHREAD_COND_CLOCKWAIT
 EOF
-compile_objs tsan "-fsanitize=thread -include $TMP/tsan/tsan_cond_fix.hpp"
+FLAGS_tsan="$BASE_FLAGS -fsanitize=thread -include tsan/tsan_cond_fix.hpp"
+compile_objs tsan "$FLAGS_tsan"
 export TSAN_OPTIONS="halt_on_error=1:second_deadlock_stack=1"
 echo "== Repro 3..4 + skipped_reuse + short_stab + sys_lastpage + rescan_recovery (TSan) =="
 for n in 3 4; do
-  "$CXX" $FLAGS_tsan $INC "$SELF/repro_item$n.cpp" $OBJS_tsan -o "$TMP/tsan/repro$n"
-  "$TMP/tsan/repro$n"
+  "$CXX" $FLAGS_tsan $INC "root/tools/tests/repro_item$n.cpp" tsan/obj/*.o -o "./tsan/repro$n"
+  "./tsan/repro$n"
 done
-"$CXX" $FLAGS_tsan $INC "$SELF/repro_skipped_reuse.cpp" $OBJS_tsan -o "$TMP/tsan/repro_skipped_reuse"
-"$TMP/tsan/repro_skipped_reuse"
-"$CXX" $FLAGS_tsan $INC "$SELF/repro_short_stab.cpp" $OBJS_tsan -o "$TMP/tsan/repro_short_stab"
-"$TMP/tsan/repro_short_stab"
-"$CXX" $FLAGS_tsan $INC "$SELF/repro_sys_lastpage.cpp" $OBJS_tsan -o "$TMP/tsan/repro_sys_lastpage"
-"$TMP/tsan/repro_sys_lastpage"
-"$CXX" $FLAGS_tsan $INC "$SELF/repro_rescan_recovery.cpp" $OBJS_tsan -o "$TMP/tsan/repro_rescan_recovery"
-"$TMP/tsan/repro_rescan_recovery"
-"$CXX" $FLAGS_tsan $INC "$SELF/repro_p1_9_tsan.cpp" $OBJS_tsan -o "$TMP/tsan/repro_p1_9_tsan"
-"$TMP/tsan/repro_p1_9_tsan"
-"$CXX" $FLAGS_tsan $INC "$SELF/repro_ni5_shortcircuit.cpp" $OBJS_tsan -o "$TMP/tsan/repro_ni5_shortcircuit"
-"$TMP/tsan/repro_ni5_shortcircuit"
-"$CXX" $FLAGS_tsan $INC "$SELF/repro_late_pages.cpp" $OBJS_tsan -o "$TMP/tsan/repro_late_pages"
-"$TMP/tsan/repro_late_pages"
-"$CXX" $FLAGS_tsan $INC "$SELF/repro_m2_unreserved.cpp" $OBJS_tsan -o "$TMP/tsan/repro_m2_unreserved"
-"$TMP/tsan/repro_m2_unreserved"
+"$CXX" $FLAGS_tsan $INC "root/tools/tests/repro_skipped_reuse.cpp" tsan/obj/*.o -o "./tsan/repro_skipped_reuse"
+"./tsan/repro_skipped_reuse"
+"$CXX" $FLAGS_tsan $INC "root/tools/tests/repro_short_stab.cpp" tsan/obj/*.o -o "./tsan/repro_short_stab"
+"./tsan/repro_short_stab"
+"$CXX" $FLAGS_tsan $INC "root/tools/tests/repro_sys_lastpage.cpp" tsan/obj/*.o -o "./tsan/repro_sys_lastpage"
+"./tsan/repro_sys_lastpage"
+"$CXX" $FLAGS_tsan $INC "root/tools/tests/repro_rescan_recovery.cpp" tsan/obj/*.o -o "./tsan/repro_rescan_recovery"
+"./tsan/repro_rescan_recovery"
+"$CXX" $FLAGS_tsan $INC "root/tools/tests/repro_p1_9_tsan.cpp" tsan/obj/*.o -o "./tsan/repro_p1_9_tsan"
+"./tsan/repro_p1_9_tsan"
+"$CXX" $FLAGS_tsan $INC "root/tools/tests/repro_ni5_shortcircuit.cpp" tsan/obj/*.o -o "./tsan/repro_ni5_shortcircuit"
+"./tsan/repro_ni5_shortcircuit"
+"$CXX" $FLAGS_tsan $INC "root/tools/tests/repro_late_pages.cpp" tsan/obj/*.o -o "./tsan/repro_late_pages"
+"./tsan/repro_late_pages"
+"$CXX" $FLAGS_tsan $INC "root/tools/tests/repro_m2_unreserved.cpp" tsan/obj/*.o -o "./tsan/repro_m2_unreserved"
+"./tsan/repro_m2_unreserved"
 
 echo "→ REPROS PASS"

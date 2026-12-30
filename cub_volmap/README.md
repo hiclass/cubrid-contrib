@@ -137,7 +137,7 @@ sh tools/release.sh 0.7 --publish  # or let the workflow below create the draft 
 
 `tools/build_release.sh` downloads `musl 1.2.6` and `LLVM 22.1.8` official source tarballs into `${XDG_CACHE_HOME:-$HOME/.cache}/cub_volmap-toolchain`, verifies their pinned SHA-256 checksums, builds them with `clang`/`clang++` against kernel UAPI headers only (never host `/usr/local/musl` or glibc), caches the built toolchain, and checks the linker map and `.comment` section for zero GNU/GCC traces. `sh tools/release.sh 0.7 --glibc` builds with the host `g++` instead (static glibc, kernel >= 3.2; not for releases).
 
-`tools/ci/cub_volmap-release.yml` is a GitHub Actions workflow for the monorepo root (`.github/workflows/`): pull requests touching the tool run `tools/update-headers.sh --check` (stops on exit 2 or 3), the pinned `clang-22` static release build, `tools/check-build-warnings.sh`, a run of the binary inside a `centos:6` container, and a CLI smoke check; a pushed `cub_volmap-v*` tag does the same and opens a **draft** release with the assets; `workflow_dispatch` packages a given version without releasing.
+`tools/ci/cub_volmap-release.yml` is a GitHub Actions workflow for the monorepo root (`.github/workflows/`): pull requests touching the tool run `tools/update-headers.sh --check` (stops on exit 2 or 3), the pinned `clang-22` static release build, `tools/check-build-warnings.sh`, a run of the binary inside a `centos:6` container, a CLI smoke check, and the checks that need no database (`tools/tests/check-repros.sh` on synthetic volumes and seven more); a pushed `cub_volmap-v*` tag does the same and opens a **draft** release with the assets; `workflow_dispatch` packages a given version without releasing.
 
 ## Limitations
 

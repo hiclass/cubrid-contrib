@@ -431,7 +431,7 @@ sh tools/release.sh 0.7 --publish    # gh 인증 상태에서 초안(draft) 릴�
 
 `tools/build_release.sh` 는 공식 `musl 1.2.6` 및 `LLVM 22.1.8` 소스를 `${XDG_CACHE_HOME:-$HOME/.cache}/cub_volmap-toolchain` 에 내려받아 스크립트에 고정된 SHA-256 으로 검증하고, `clang`/`clang++` 으로 직접 빌드해 캐시한다(호스트 `/usr/local/musl`·glibc 미사용). `sh tools/release.sh 0.7 --glibc` 는 호스트 `g++` 의 glibc 정적 빌드를 쓰는 개발용 경로다(커널 3.2 이상 필요, 릴리스에는 쓰지 않는다).
 
-`tools/ci/cub_volmap-release.yml` 은 모노레포 루트 `.github/workflows/` 에 복사해 쓰는 GitHub Actions 워크플로다. 도구 디렉터리를 건드리는 PR 은 `tools/update-headers.sh --check`(종료코드 2·3 이면 중단)·고정된 `clang-22` 릴리스 빌드·`tools/check-build-warnings.sh`·`centos:6` 컨테이너 실행·CLI 스모크 검사를 하고, `cub_volmap-v*` 태그 푸시는 같은 검사 뒤 초안 릴리스를 만들며, `workflow_dispatch` 는 지정 버전을 패키징만 한다.
+`tools/ci/cub_volmap-release.yml` 은 모노레포 루트 `.github/workflows/` 에 복사해 쓰는 GitHub Actions 워크플로다. 도구 디렉터리를 건드리는 PR 은 `tools/update-headers.sh --check`(종료코드 2·3 이면 중단)·고정된 `clang-22` 릴리스 빌드·`tools/check-build-warnings.sh`·`centos:6` 컨테이너 실행·CLI 스모크 검사·DB 없이 도는 검사(합성 볼륨 재현 시험 `tools/tests/check-repros.sh` 등 8종)를 하고, `cub_volmap-v*` 태그 푸시는 같은 검사 뒤 초안 릴리스를 만들며, `workflow_dispatch` 는 지정 버전을 패키징만 한다.
 
 ### 지원 CUBRID 버전
 

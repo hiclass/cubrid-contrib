@@ -443,7 +443,7 @@ print(f"  ok  real registered file_lock=no cub_server pid={pid} state={live['sta
 PY
 
   if [ "$(id -u)" -eq 0 ] && id cubrid >/dev/null 2>&1; then
-    su -s /bin/sh cubrid -c "'$RTMP/cub_volmap' --format=json '$RTMP/db/pmrealdb_vinf'" > "$RTMP/unpriv.json"
+    su -s /bin/sh cubrid -c '"$1/cub_volmap" --format=json "$1/db/pmrealdb_vinf"' sh "$RTMP" > "$RTMP/unpriv.json"
     python3 - "$RTMP/unpriv.json" <<'PY'
 import json, sys
 u = json.load(open(sys.argv[1]))["server"]
@@ -522,7 +522,10 @@ EOF
       nf="$NTMP/db/r4nsdb${f#"$NTMP/db/$NSDB"}"
       [ "$f" = "$nf" ] || mv "$f" "$nf"
     done
-    sed -i "s|$NSDB_DIR/$NSDB|$NTMP/db/r4nsdb|g" "$NTMP/db/r4nsdb_vinf"
+    python3 -c 'import sys
+p, a, b = sys.argv[1:]
+s = open (p, "rb").read ()
+open (p, "wb").write (s.replace (a.encode (), b.encode ()))' "$NTMP/db/r4nsdb_vinf" "$NSDB_DIR/$NSDB" "$NTMP/db/r4nsdb"
     LOCK_TARGET="$NTMP/db/r4nsdb_lgat" READY_FILE="$NTMP/ready" SOCK_DIR="$NTMP" \
       unshare -p -f -n --mount-proc python3 -c 'import os,sys; os.execv(sys.argv[1], ["cub_server", "r4nsdb"])' "$NTMP/ns_srv" &
     NS_PID=$!
