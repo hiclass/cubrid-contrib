@@ -1,3 +1,5 @@
+#include "scratch_dir.hpp"
+
 #include "analysis/DiagnosticsEngine.hpp"
 #include "core/Options.hpp"
 #include "ondisk/CubridHeaders.hpp"
@@ -310,16 +312,11 @@ namespace
 
 int main ()
 {
-  char tmpl[] = "/tmp/volmap-m2-repro.XXXXXX";
-  char *d = ::mkdtemp (tmpl);
-  CHECK (d != nullptr);
-  const std::string dir (d);
+  const std::string dir = makeScratchDir ("m2");
   caseMultiSectorUnreserved (dir);
   caseSingleSectorStaleOnly (dir);
   caseUnsupportedFormatSkipped (dir);
   caseHeaderVolumeUnsupported (dir);
-  std::string cmd = "rm -rf " + dir;
-  CHECK (std::system (cmd.c_str ()) == 0);
   std::printf ("repro_m2_unreserved: PASS\n");
   return 0;
 }

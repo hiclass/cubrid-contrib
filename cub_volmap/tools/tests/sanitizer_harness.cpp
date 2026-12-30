@@ -75,7 +75,8 @@ namespace
 
   std::string makeTmpDir (const char *tag)
   {
-    std::string tmpl = std::string ("/tmp/volmap-san-") + tag + ".XXXXXX";
+    const char *base = std::getenv ("TMPDIR");
+    std::string tmpl = std::string (base != nullptr ? base : "/tmp") + "/volmap-san-" + tag + ".XXXXXX";
     std::vector<char> buf (tmpl.begin (), tmpl.end ());
     buf.push_back ('\0');
     char *res = ::mkdtemp (buf.data ());

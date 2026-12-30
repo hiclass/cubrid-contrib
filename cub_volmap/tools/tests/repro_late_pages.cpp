@@ -17,6 +17,8 @@
 /* repro_late_pages.cpp - a refresh must pick up a sector table page or a chained file table page
  * that reaches the disk after the file header page (the header LSA does not change again). */
 
+#include "scratch_dir.hpp"
+
 #include "core/Options.hpp"
 #include "ondisk/CubridHeaders.hpp"
 #include "storage/FileDiscovery.hpp"
@@ -202,17 +204,7 @@ namespace
 
 int main ()
 {
-  char dirTpl[] = "/tmp/volmap_repro_late_XXXXXX";
-  if (mkdtemp (dirTpl) == nullptr)
-    {
-      return 2;
-    }
-  const std::string base = dirTpl;
-  struct Cleanup
-  {
-    std::string dir;
-    ~Cleanup () { (void) std::system (("rm -rf '" + dir + "'").c_str ()); }
-  } cleanup{base};
+  const std::string base = makeScratchDir ("late");
   const std::string vol = base + "/db", vinf = base + "/db_vinf", lgat = base + "/db_lgat";
   const std::string list = "0 " + vol + "\n-2 " + lgat + "\n";
   put (vinf, list.data (), list.size (), 0);

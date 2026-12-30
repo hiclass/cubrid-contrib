@@ -80,6 +80,9 @@ $ROOT/src/app/VolmapApp.cpp
 
 TMPDIR_SAN=$(mktemp -d "${TMPDIR:-/tmp}/volmap-san.XXXXXX")
 trap 'rm -rf "$TMPDIR_SAN"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+export TMPDIR="$TMPDIR_SAN"    # the harness leaves its directories behind when a check aborts
 
 compile_pair() {
   tag=$1

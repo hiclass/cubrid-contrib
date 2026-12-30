@@ -1,3 +1,5 @@
+#include "scratch_dir.hpp"
+
 #include "core/FormatUtil.hpp"
 #include "core/Options.hpp"
 #include "ondisk/CubridHeaders.hpp"
@@ -26,7 +28,7 @@ using namespace cub_volmap;
       if (!(cond))                                                                                        \
 	{                                                                                                 \
 	  std::fprintf (stderr, "REPRO1 CHECK FAILED at line %d: %s\n", __LINE__, #cond);                \
-	  std::abort ();                                                                                  \
+	  std::exit (1);                                                                                  \
 	}                                                                                                 \
     }                                                                                                     \
   while (0)
@@ -113,8 +115,9 @@ namespace
 
 int main ()
 {
-  const std::string tmp = "/tmp/volmap_repro1_" + std::to_string (getpid ()) + ".vol";
-  const std::string cap = "/tmp/volmap_repro1_" + std::to_string (getpid ()) + ".out";
+  const std::string dir = makeScratchDir ("item1");
+  const std::string tmp = dir + "/synth.vol";
+  const std::string cap = dir + "/stdout.txt";
   writeSynth (tmp);
 
   Options opts;
@@ -185,8 +188,6 @@ int main ()
   REPRO_CHECK (FileTypeInfo::pageTypeTag (255, pc) == "unknown(255)" && pc == -1);
   REPRO_CHECK (FileTypeInfo::pageTypeTag (-1, pc) == "unknown(-1)" && pc == -1);
 
-  ::unlink (tmp.c_str ());
-  ::unlink (cap.c_str ());
   std::printf ("  ok   repro_item1: all 5 slots-box titles + unknown pageTypeTag values rendered cleanly\n");
   return 0;
 }

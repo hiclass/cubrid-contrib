@@ -1,3 +1,5 @@
+#include "scratch_dir.hpp"
+
 #include "analysis/DiagnosticsEngine.hpp"
 #include "core/Options.hpp"
 #include "ondisk/CubridHeaders.hpp"
@@ -27,7 +29,7 @@ using namespace cub_volmap;
       if (!(cond))                                                                                        \
 	{                                                                                                 \
 	  std::fprintf (stderr, "REPRO_SYS_LASTPAGE CHECK FAILED at line %d: %s\n", __LINE__, #cond);    \
-	  std::abort ();                                                                                  \
+	  std::exit (1);                                                                                  \
 	}                                                                                                 \
     }                                                                                                     \
   while (0)
@@ -87,9 +89,7 @@ namespace
 
 int main ()
 {
-  const std::string dir = "/tmp/volmap_repro_sys_lastpage_" + std::to_string (getpid ());
-  (void) std::system (("rm -rf " + dir).c_str ());
-  REPRO_CHECK (mkdir (dir.c_str (), 0755) == 0);
+  const std::string dir = makeScratchDir ("lastpage");
 
   FdCache cache;
   const VersionMatch vm115 = VolumeLayoutDetector::resolveVersion ("11.5.0");
@@ -165,7 +165,6 @@ int main ()
     REPRO_CHECK (vol.sysLastPage () == 1);
   }
 
-  (void) std::system (("rm -rf " + dir).c_str ());
   std::printf ("  ok   repro_sys_lastpage: invalid sys_lastpage rejected on supported and clamped on OOR\n");
   return 0;
 }

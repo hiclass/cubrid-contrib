@@ -1,3 +1,5 @@
+#include "scratch_dir.hpp"
+
 #include "core/Options.hpp"
 #include "ondisk/CubridHeaders.hpp"
 #include "storage/FileDiscovery.hpp"
@@ -21,7 +23,7 @@ using namespace cub_volmap;
       if (!(cond))                                                                                        \
 	{                                                                                                 \
 	  std::fprintf (stderr, "REPRO3 CHECK FAILED at line %d: %s\n", __LINE__, #cond);                \
-	  std::abort ();                                                                                  \
+	  std::exit (1);                                                                                  \
 	}                                                                                                 \
     }                                                                                                     \
   while (0)
@@ -97,9 +99,7 @@ namespace
 
 int main ()
 {
-  const std::string dir = "/tmp/volmap_repro3_" + std::to_string (getpid ());
-  (void) std::system (("rm -rf " + dir).c_str ());
-  REPRO_CHECK (mkdir (dir.c_str (), 0755) == 0);
+  const std::string dir = makeScratchDir ("item3");
 
   const std::string v0 = dir + "/db";
   const std::string v1 = dir + "/db_x001";
@@ -162,7 +162,6 @@ int main ()
   REPRO_CHECK (vols.at (0).read ().owner[1] == 1);
   REPRO_CHECK (files.at (1).vfid.volid == 0);
 
-  (void) std::system (("rm -rf " + dir).c_str ());
   std::printf ("  ok   repro_item3: skipped-volume shadow size and file ownership preserved\n");
   return 0;
 }

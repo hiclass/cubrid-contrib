@@ -1,3 +1,5 @@
+#include "scratch_dir.hpp"
+
 #include "core/Options.hpp"
 #include "monitor/DiskIoMonitor.hpp"
 #include "ondisk/CubridHeaders.hpp"
@@ -310,15 +312,10 @@ namespace
 
 int main ()
 {
-  char tmpl[] = "/tmp/repro-p19.XXXXXX";
-  char *d = ::mkdtemp (tmpl);
-  CHECK (d != nullptr);
-  const std::string dir (d);
+  const std::string dir = makeScratchDir ("p19");
   caseAddVolume (dir);
   caseRemoveVolume (dir);
   caseReorderVolume (dir);
-  const std::string rm = "rm -rf " + dir;
-  (void) std::system (rm.c_str ());
   std::printf ("ALL REPRO_P1_9 CHECKS PASSED\n");
   return 0;
 }

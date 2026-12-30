@@ -17,6 +17,8 @@
 /* repro_ni5_shortcircuit.cpp - verifies every ON and OFF condition of the NI-5
  * global refresh() short-circuit in FileDiscovery. */
 
+#include "scratch_dir.hpp"
+
 #include "core/Options.hpp"
 #include "ondisk/CubridHeaders.hpp"
 #include "storage/FileDiscovery.hpp"
@@ -286,22 +288,7 @@ pread64 (int fd, void *buf, size_t len, off_t off)
 
 int main ()
 {
-  char dirTpl[] = "/tmp/volmap_repro_ni5_XXXXXX";
-  char *basePtr = mkdtemp (dirTpl);
-  if (basePtr == nullptr)
-    {
-      std::perror ("mkdtemp");
-      return 2;
-    }
-  const std::string base = basePtr;
-  struct Cleanup
-  {
-    std::string dir;
-    ~Cleanup ()
-    {
-      (void) std::system (("rm -rf '" + dir + "'").c_str ());
-    }
-  } cleanup{base};
+  const std::string base = makeScratchDir ("ni5");
 
   const std::string v0 = base + "/db";
   const std::string v1 = base + "/db_x001";

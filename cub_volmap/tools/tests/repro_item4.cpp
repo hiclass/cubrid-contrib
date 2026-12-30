@@ -1,3 +1,5 @@
+#include "scratch_dir.hpp"
+
 #include "analysis/DiagnosticsEngine.hpp"
 #include "core/Options.hpp"
 #include "monitor/DiskIoMonitor.hpp"
@@ -29,7 +31,7 @@ using namespace cub_volmap;
       if (!(cond))                                                                                        \
 	{                                                                                                 \
 	  std::fprintf (stderr, "REPRO4 CHECK FAILED at line %d: %s\n", __LINE__, #cond);                \
-	  std::abort ();                                                                                  \
+	  std::exit (1);                                                                                  \
 	}                                                                                                 \
     }                                                                                                     \
   while (0)
@@ -225,11 +227,10 @@ namespace
 
 int main ()
 {
-  const std::string p = "/tmp/volmap_repro4_" + std::to_string (getpid ()) + ".vol";
+  const std::string p = makeScratchDir ("item4") + "/synth.vol";
   testHealthyScanVisibility (p);
   testUnownedPostScanAlert (p);
   testNestedResidencyLock (p);
-  ::unlink (p.c_str ());
   std::printf ("  ok   repro_item4: scan visibility, post-scan alert, and nested residency lock verified\n");
   return 0;
 }

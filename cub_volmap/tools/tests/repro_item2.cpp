@@ -1,3 +1,5 @@
+#include "scratch_dir.hpp"
+
 #include "core/DatabaseConfig.hpp"
 #include "ondisk/CubridHeaders.hpp"
 
@@ -17,7 +19,7 @@ using namespace cub_volmap;
       if (!(cond))                                                                                        \
 	{                                                                                                 \
 	  std::fprintf (stderr, "REPRO2 CHECK FAILED at line %d: %s\n", __LINE__, #cond);                \
-	  std::abort ();                                                                                  \
+	  std::exit (1);                                                                                  \
 	}                                                                                                 \
     }                                                                                                     \
   while (0)
@@ -81,9 +83,7 @@ namespace
 
 int main ()
 {
-  const std::string base = "/tmp/volmap_repro2_" + std::to_string (getpid ());
-  (void) std::system (("rm -rf " + base).c_str ());
-  REPRO_CHECK (mkdir (base.c_str (), 0755) == 0);
+  const std::string base = makeScratchDir ("item2");
 
   const std::string dbTxtDir = base + "/dbtxt";
   const std::string regDir = base + "/regdb";
@@ -142,7 +142,6 @@ int main ()
   std::fflush (stderr);
   REPRO_CHECK (::dup2 (savedStderr, STDERR_FILENO) >= 0);
   ::close (savedStderr);
-  (void) std::system (("rm -rf " + base).c_str ());
   std::printf ("  ok   repro_item2: all 17 resolveInput matrix cases verified\n");
   return 0;
 }

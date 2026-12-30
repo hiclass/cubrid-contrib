@@ -19,7 +19,8 @@ root (`cub_volmap/`). Everything compiles against `src/` and the vendored
 | `check-update-headers.sh [cubrid-clone]` | a CUBRID clone with the baseline commit for the exit-code cases; it is only read | Missing-copy guard, `update-headers.sh --check` exit codes 0/2/3/4 |
 | `check-bufmap-flags.sh [db]` | registered DB (`demodb` default) | `--bufmap` snapshot bit decoding (buffered / unflushed / flushing) |
 
-Reproducers run by `check-repros.sh` (all synthetic volumes written to a temp dir):
+Reproducers run by `check-repros.sh` (synthetic volumes in a scratch directory under
+`$TMPDIR`, default `/tmp`; `scratch_dir.hpp` removes it at exit, also after a failed check):
 
 - `repro_item1..4.cpp` — slots-box titles, `resolveInput` matrix, skipped-volume shadow size, scan visibility / residency lock
 - `repro_skipped_reuse.cpp` — VFID reuse while a volume is refresh-skipped: owner reset, recovery, shrink/bulk delete, stop flag

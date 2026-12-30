@@ -1,3 +1,5 @@
+#include "scratch_dir.hpp"
+
 #include "core/Options.hpp"
 #include "ondisk/CubridHeaders.hpp"
 #include "storage/FileDiscovery.hpp"
@@ -368,10 +370,7 @@ namespace
 
 int main ()
 {
-  char tmpl[] = "/tmp/repro-p24.XXXXXX";
-  char *d = ::mkdtemp (tmpl);
-  CHECK (d != nullptr);
-  const std::string dir (d);
+  const std::string dir = makeScratchDir ("p24");
   caseTdeTracker (dir);
   caseTrackedOrGone (dir);
   caseDroppedReused (dir, true);
@@ -382,8 +381,6 @@ int main ()
   const int exactMax = (kPgSz - prv - alignedHdr) / static_cast<int> (sizeof (TrackSpec));
   caseUserSizeClamp (dir, "clamp_watermark", exactMax); // hits 8-byte watermark beyond userSize()
   caseIsStopped (dir);
-  const std::string rm = "rm -rf " + dir;
-  (void) std::system (rm.c_str ());
   std::printf ("ALL REPRO_P2_4 CHECKS PASSED\n");
   return 0;
 }

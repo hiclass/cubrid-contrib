@@ -79,6 +79,10 @@ $ROOT/src/app/VolmapApp.cpp
 
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/volmap-repros.XXXXXX")
 trap 'rm -rf "$TMP"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+mkdir "$TMP/work"
+export TMPDIR="$TMP/work"    # scratch directories of the reproducers, removed even after a crash
 
 compile_objs() {
   tag=$1

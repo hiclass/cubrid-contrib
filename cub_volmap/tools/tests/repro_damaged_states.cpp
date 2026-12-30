@@ -1,3 +1,5 @@
+#include "scratch_dir.hpp"
+
 #include "analysis/DiagnosticsEngine.hpp"
 #include "core/Options.hpp"
 #include "monitor/DiskIoMonitor.hpp"
@@ -593,10 +595,7 @@ int main (int, char **argv)
       ::sleep (30);
       return 0;
     }
-  char tmpl[] = "/tmp/repro-dmg.XXXXXX";
-  char *d = ::mkdtemp (tmpl);
-  CHECK (d != nullptr);
-  const std::string dir (d);
+  const std::string dir = makeScratchDir ("dmg");
   caseOosSlot (dir);
   caseUnknownFormat (dir);
   caseAddedVolume (dir, true);
@@ -606,7 +605,5 @@ int main (int, char **argv)
   caseScatteredUnreserved (dir);
   caseUntrustedTable (dir);
   caseExec (dir);
-  const std::string rm = "rm -rf " + dir;
-  (void) !std::system (rm.c_str ());
   return 0;
 }

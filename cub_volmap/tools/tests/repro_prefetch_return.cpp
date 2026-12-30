@@ -17,6 +17,8 @@
 /* repro_prefetch_return.cpp - the progressive scan gives back every page it asked the kernel to
  * read ahead: after each sector, and at every early way out (stop flag, time limit, budget). */
 
+#include "scratch_dir.hpp"
+
 #include "core/Options.hpp"
 #include "ondisk/CubridHeaders.hpp"
 #include "storage/FileDiscovery.hpp"
@@ -266,13 +268,7 @@ namespace
 
 int main ()
 {
-  char dir[] = "/tmp/volmap-prefetch.XXXXXX";
-  if (mkdtemp (dir) == nullptr)
-    {
-      std::perror ("mkdtemp");
-      return 2;
-    }
-  const std::string base = std::string (dir) + "/pfdb";
+  const std::string base = makeScratchDir ("prefetch") + "/pfdb";
   const std::string vinf = base + "_vinf";
   writeVol (base, 0, 40);		/* more than one read-ahead window */
   writeVol (base + "_x001", 1, 6);
@@ -327,11 +323,6 @@ int main ()
     check (gAsked == 0 && gGivenBack == 5, "without read-ahead each sector is returned after its read");
   }
 
-  unlink (base.c_str ());
-  unlink ((base + "_x001").c_str ());
-  unlink ((base + "_lgat").c_str ());
-  unlink (vinf.c_str ());
-  rmdir (dir);
   if (gFailures > 0)
     {
       std::fprintf (stderr, "repro_prefetch_return: %d failure(s)\n", gFailures);

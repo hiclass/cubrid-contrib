@@ -1,3 +1,5 @@
+#include "scratch_dir.hpp"
+
 #include "core/Options.hpp"
 #include "ondisk/CubridHeaders.hpp"
 #include "storage/FileDiscovery.hpp"
@@ -235,14 +237,9 @@ namespace
 
 int main ()
 {
-  char tmpl[] = "/tmp/repro-p18.XXXXXX";
-  char *d = ::mkdtemp (tmpl);
-  CHECK (d != nullptr);
-  const std::string dir (d);
+  const std::string dir = makeScratchDir ("p18");
   runCase (dir, "reuse_heap", FILE_HEAP, 0);
   runCase (dir, "reuse_btree", FILE_BTREE, 0);
-  const std::string rm = "rm -rf " + dir;
-  (void) std::system (rm.c_str ());
   std::printf ("ALL REPRO_P1_8 CHECKS PASSED\n");
   return 0;
 }

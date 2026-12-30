@@ -1,3 +1,5 @@
+#include "scratch_dir.hpp"
+
 #include "ondisk/CubridHeaders.hpp"
 #include "storage/FdCache.hpp"
 #include "storage/Volume.hpp"
@@ -21,7 +23,7 @@ using namespace cub_volmap;
       if (!(cond))                                                                                        \
 	{                                                                                                 \
 	  std::fprintf (stderr, "REPRO_SHORT_STAB CHECK FAILED at line %d: %s\n", __LINE__, #cond);      \
-	  std::abort ();                                                                                  \
+	  std::exit (1);                                                                                  \
 	}                                                                                                 \
     }                                                                                                     \
   while (0)
@@ -87,9 +89,7 @@ namespace
 
 int main ()
 {
-  const std::string dir = "/tmp/volmap_repro_short_stab_" + std::to_string (getpid ());
-  (void) std::system (("rm -rf " + dir).c_str ());
-  REPRO_CHECK (mkdir (dir.c_str (), 0755) == 0);
+  const std::string dir = makeScratchDir ("stab");
 
   const std::string shortVol = dir + "/short_vol";
   const std::string okVol = dir + "/ok_vol";
@@ -155,7 +155,6 @@ int main ()
     REPRO_CHECK (vol.read ().stab[kNSects - 1] == 1);
   }
 
-  (void) std::system (("rm -rf " + dir).c_str ());
   std::printf ("  ok   repro_short_stab: undersized stab_npages rejected in openAndParse/refresh/OOR\n");
   return 0;
 }

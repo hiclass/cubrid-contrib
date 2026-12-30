@@ -1,3 +1,5 @@
+#include "scratch_dir.hpp"
+
 #include "core/Options.hpp"
 #include "ondisk/CubridHeaders.hpp"
 #include "storage/FileDiscovery.hpp"
@@ -23,7 +25,7 @@ using namespace cub_volmap;
       if (!(cond))                                                                                        \
 	{                                                                                                 \
 	  std::fprintf (stderr, "REPRO_SKIPPED_REUSE CHECK FAILED at line %d: %s\n", __LINE__, #cond);   \
-	  std::abort ();                                                                                  \
+	  std::exit (1);                                                                                  \
 	}                                                                                                 \
     }                                                                                                     \
   while (0)
@@ -572,9 +574,7 @@ namespace
 
 int main ()
 {
-  const std::string dir = "/tmp/volmap_repro_skipreuse_" + std::to_string (getpid ());
-  (void) std::system (("rm -rf " + dir).c_str ());
-  REPRO_CHECK (mkdir (dir.c_str (), 0755) == 0);
+  const std::string dir = makeScratchDir ("skipreuse");
 
   runCaseFreeListReuse (dir);
   runCaseIdentityChanged (dir);
@@ -584,7 +584,6 @@ int main ()
   runCaseBulkDelete (dir);
   runCaseStopDuringSweep (dir);
 
-  (void) std::system (("rm -rf " + dir).c_str ());
   std::printf ("  ok   repro_skipped_reuse: reuse, recovery, shrink-delete, bulk-delete, and stop verified\n");
   return 0;
 }

@@ -1,3 +1,5 @@
+#include "scratch_dir.hpp"
+
 #include "core/Options.hpp"
 #include "ondisk/CubridHeaders.hpp"
 #include "storage/VolumeRepository.hpp"
@@ -216,14 +218,9 @@ namespace
 
 int main ()
 {
-  char tmpl[] = "/tmp/repro-p17.XXXXXX";
-  char *d = ::mkdtemp (tmpl);
-  CHECK (d != nullptr);
-  const std::string dir (d);
+  const std::string dir = makeScratchDir ("p17");
   caseNoVinfPartialRecovery (dir);
   caseVinfRescanSync (dir);
-  const std::string rm = "rm -rf " + dir;
-  (void) std::system (rm.c_str ());
   std::printf ("ALL REPRO_P1_7 CHECKS PASSED\n");
   return 0;
 }

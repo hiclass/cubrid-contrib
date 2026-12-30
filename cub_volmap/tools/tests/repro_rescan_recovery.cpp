@@ -1,3 +1,5 @@
+#include "scratch_dir.hpp"
+
 #include "analysis/DiagnosticsEngine.hpp"
 #include "core/Options.hpp"
 #include "ondisk/CubridHeaders.hpp"
@@ -23,7 +25,7 @@ using namespace cub_volmap;
       if (!(cond))                                                                                           \
 	{                                                                                                    \
 	  std::fprintf (stderr, "REPRO_RESCAN_RECOVERY CHECK FAILED at line %d: %s\n", __LINE__, #cond);     \
-	  std::abort ();                                                                                     \
+	  std::exit (1);                                                                                     \
 	}                                                                                                    \
     }                                                                                                        \
   while (0)
@@ -193,14 +195,11 @@ namespace
 
 int main ()
 {
-  const std::string dir = "/tmp/volmap_repro_rescan_rec_" + std::to_string (getpid ());
-  (void) std::system (("rm -rf " + dir).c_str ());
-  REPRO_CHECK (mkdir (dir.c_str (), 0755) == 0);
+  const std::string dir = makeScratchDir ("rescan");
 
   runCaseVinfRecovery (dir);
   runCaseChainRecovery (dir);
 
-  (void) std::system (("rm -rf " + dir).c_str ());
   std::printf ("  ok   repro_rescan_recovery: stale skipped_ cleared after vinf and chain recovery\n");
   return 0;
 }
