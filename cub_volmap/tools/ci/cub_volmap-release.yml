@@ -146,6 +146,17 @@ jobs:
           cd "$TOOL_DIR"
           sh tools/smoke-test.sh
 
+      - name: Offline checks (synthetic volumes, no database)
+        shell: bash
+        run: |
+          cd "$TOOL_DIR"
+          sudo apt-get install -y --no-install-recommends strace valgrind
+          for t in check-mirrored-defs check-readonly check-heap-slots check-version-detect \
+                   check-proc-monitor check-diskio tests/check-update-headers tests/check-repros; do
+            echo "== $t"
+            BIN="$PWD/dist/cub_volmap" sh "tools/$t.sh"
+          done
+
       - uses: actions/upload-artifact@v4
         with:
           name: cub_volmap-${{ steps.ver.outputs.version }}
