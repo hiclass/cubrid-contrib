@@ -757,8 +757,8 @@ namespace cub_volmap
      * [mirror: CATALOG_REPR_ITEM_REPRID_OFF] [mirror: CATALOG_REPR_ITEM_SLOTID_OFF] */
     constexpr int kCatalogClsInfoSize = 56;	/* [mirror: CATALOG_CLS_INFO_SIZE] */
     constexpr int kCatalogDiskReprSize = 56;	/* [mirror: CATALOG_DISK_REPR_SIZE] */
-    constexpr int kCatalogDiskAttrSize = 88;	/* [mirror: CATALOG_DISK_ATTR_SIZE] */
     constexpr int kCatalogDiskAttrClassOidOff = 20;	/* [mirror: CATALOG_DISK_ATTR_CLASSOID_OFF] */
+    constexpr int kOidDiskSize = 8;
   } // namespace
 
   /* Class name from an assembled class record (OR format): var attribute 0 of the class object. */
@@ -1116,7 +1116,7 @@ namespace cub_volmap
 	  {
 	    /* Not reachable from any known class directory: try the class OID carried by the first disk attribute. */
 	    const char *cls = nullptr;
-	    if (rec != nullptr && len >= kCatalogDiskReprSize + kCatalogDiskAttrSize)
+	    if (rec != nullptr && len >= kCatalogDiskReprSize + kCatalogDiskAttrClassOidOff + kOidDiskSize)
 	      {
 		const OID co = beOid (rec + kCatalogDiskReprSize + kCatalogDiskAttrClassOidOff);
 		const auto cn = classNameByOid_.find (oidKey (co.volid, co.pageid, co.slotid));
@@ -1841,7 +1841,7 @@ namespace cub_volmap
 	std::memcpy (&nv, base + offsetof (DISK_VOLUME_HEADER, next_volid) + shift, sizeof (nv));
 	if (vols_.layout () == VolumeLayout::V114Plus && vhdr->storage_format != 0)
 	  {
-	    std::snprintf (tail, sizeof (tail), "fmt %d(OOS)  chkpt_lsa %lld|%d  next_vol %d",
+	    std::snprintf (tail, sizeof (tail), "fmt %d  chkpt_lsa %lld|%d  next_vol %d",
 			   static_cast<int> (vhdr->storage_format),
 			   static_cast<long long> (lsa.pageid), static_cast<int> (lsa.offset), static_cast<int> (nv));
 	  }
@@ -1997,7 +1997,7 @@ namespace cub_volmap
 				   static_cast<int> (nextOid.slotid));
 		  }
 		bool isInternalLob = false;
-		if (hasInternalLobUnits (vol.storageFormat ()) && page >= 0)
+		if (page >= 0)
 		  {
 		    const long sec = page / kSectNPages;
 		    if (sec >= 0 && sec < vol.nSectTotal ())
@@ -2016,7 +2016,7 @@ namespace cub_volmap
 		      = std::min (static_cast<size_t> (sl->record_length),
 				  static_cast<size_t> (vol.userSize ()) - sl->offset_to_record) - hdrSz;
 		    InternalLobUnitHeader uh{};
-		    if (chunkIdx >= 0 && (chunkIdx % kInternalLobUnitChunks) == 0
+		    if (hasInternalLobUnits (vol.storageFormat ()) && chunkIdx >= 0 && (chunkIdx % kInternalLobUnitChunks) == 0
 			&& parseInternalLobUnitHeader (iopage.data () + prv + sl->offset_to_record + hdrSz,
 						       payloadAvail, uh))
 		      {
@@ -2204,7 +2204,7 @@ namespace cub_volmap
 			       static_cast<int> (nextOid.slotid));
 	      }
 	    bool isInternalLob = false;
-	    if (hasInternalLobUnits (vol.storageFormat ()) && page >= 0)
+	    if (page >= 0)
 	      {
 		const long sec = page / kSectNPages;
 		if (sec >= 0 && sec < vol.nSectTotal ())
@@ -2223,7 +2223,7 @@ namespace cub_volmap
 		      = std::min (static_cast<size_t> (sl->record_length),
 				  static_cast<size_t> (vol.userSize ()) - sl->offset_to_record) - hdrSz;
 		InternalLobUnitHeader uh{};
-		if (chunkIdx >= 0 && (chunkIdx % kInternalLobUnitChunks) == 0
+		if (hasInternalLobUnits (vol.storageFormat ()) && chunkIdx >= 0 && (chunkIdx % kInternalLobUnitChunks) == 0
 		    && parseInternalLobUnitHeader (iopage.data () + prv + sl->offset_to_record + hdrSz,
 						   payloadAvail, uh))
 		  {
@@ -2251,6 +2251,11 @@ namespace cub_volmap
 	    std::snprintf (out, sizeof (out), "OID %d|%ld|%ld\n%s  total %lldB  %s",
 			   static_cast<int> (vol.volId ()), page, slotid,
 			   kindBuf, static_cast<long long> (totalLen), nxt);
+	  }
+	else
+	  {
+	    std::snprintf (out, sizeof (out), "OID %d|%ld|%ld\nOOS record corrupt?", static_cast<int> (vol.volId ()), page,
+			   slotid);
 	  }
       }
     else if (pr->ptype == PAGE_CATALOG && (sl->record_type == REC_HOME || sl->record_type == REC_NEWHOME))

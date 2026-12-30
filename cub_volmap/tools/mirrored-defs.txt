@@ -46,7 +46,6 @@ log_header                      src/transaction/log_storage.hpp   readActiveLogL
 CATALOG_REPR_ITEM_SIZE          src/storage/system_catalog.c      kCatalogReprItemSize            src/storage/RecordInspector.cpp
 CATALOG_CLS_INFO_SIZE           src/storage/system_catalog.c      kCatalogClsInfoSize             src/storage/RecordInspector.cpp
 CATALOG_DISK_REPR_SIZE          src/storage/system_catalog.c      kCatalogDiskReprSize            src/storage/RecordInspector.cpp
-CATALOG_DISK_ATTR_SIZE          src/storage/system_catalog.c      kCatalogDiskAttrSize            src/storage/RecordInspector.cpp
 CATALOG_DISK_ATTR_CLASSOID_OFF  src/storage/system_catalog.c      kCatalogDiskAttrClassOidOff     src/storage/RecordInspector.cpp
 CATALOG_PGHEADER_OVFL_PGID_PAGEID_OFF src/storage/system_catalog.c      describeCatalogSlot             src/storage/RecordInspector.cpp
 CATALOG_PGHEADER_OVFL_PGID_VOLID_OFF src/storage/system_catalog.c      describeCatalogSlot             src/storage/RecordInspector.cpp

@@ -84,9 +84,8 @@ namespace cub_volmap
 
   inline int fileTypeLimitForFormat (int storageFormat) noexcept
   {
-    return (effectiveStorageFormat (storageFormat) >= 3)
-	     ? static_cast<int> (FILE_LAST)
-	     : static_cast<int> (FILE_INTERNAL_LOB);
+    const int f = effectiveStorageFormat (storageFormat);
+    return static_cast<int> ((f >= 3) ? FILE_LAST : (f >= 1) ? FILE_INTERNAL_LOB : FILE_OOS);
   }
 
   inline bool hasOosV3Header (int storageFormat) noexcept
