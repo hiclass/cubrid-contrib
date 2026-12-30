@@ -170,6 +170,13 @@ namespace cub_volmap
       void sampleTde (Volume &vol);
       long countUnownedSectors () const noexcept;
       bool discoverFromPass (int firstPass);
+      /* Steps of stepProgressive (). */
+      struct Slice;
+      bool startProgressive ();
+      bool probeFirstPages (Slice &sl);
+      bool endFirstPass (const Slice &sl);
+      bool sweepUnownedSectors (Slice &sl);
+      bool endSweep (const Slice &sl);
       int scanOrder (int oi) const noexcept;
       void recordDupSector (INT16 volid, DKNSECTS sect) noexcept;
       void recordUnreservedSector (const Volume &sv, DKNSECTS sect, int fileIdx);

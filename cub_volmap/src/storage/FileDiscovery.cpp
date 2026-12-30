@@ -102,6 +102,134 @@ namespace cub_volmap
 	    }
 	}
     }
+
+    /* Pages of one volume read ahead of a probe. What was not in the page cache before goes back
+     * right after the sector is read; the destructor returns what was asked for but not read. */
+    class ColdPrefetch
+    {
+      public:
+	/* len bytes at the start of each sector; fd < 0 does nothing. */
+	ColdPrefetch (int fd, int ioPageSize, size_t len)
+	  : fd_ (fd), sectBytes_ (static_cast<off_t> (kSectNPages) * ioPageSize), len_ (len)
+	{
+	}
+
+	~ColdPrefetch ()
+	{
+	  for (const auto &kv : asked_)
+	    {
+	      returnColdPages (fd_, kv.second);
+	    }
+	}
+
+	ColdPrefetch (const ColdPrefetch &) = delete;
+	ColdPrefetch &operator= (const ColdPrefetch &) = delete;
+
+	bool usable () const noexcept { return fd_ >= 0; }
+
+	void ask (DKNSECTS sect)
+	{
+	  const off_t off = static_cast<off_t> (sect) * sectBytes_;
+	  ColdRangeSnap snap;
+	  if (snapshotColdPages (fd_, off, len_, snap))
+	    {
+	      asked_[sect] = std::move (snap);
+	      (void) posix_fadvise (fd_, off, static_cast<off_t> (len_), POSIX_FADV_WILLNEED);
+	    }
+	}
+
+	/* A sector that was not read ahead is looked at just before its read. */
+	void beforeRead (DKNSECTS sect)
+	{
+	  haveLocal_ = (usable () && asked_.find (sect) == asked_.end ()
+			&& snapshotColdPages (fd_, static_cast<off_t> (sect) * sectBytes_, len_, local_));
+	}
+
+	void afterRead (DKNSECTS sect)
+	{
+	  const auto it = asked_.find (sect);
+	  if (it != asked_.end ())
+	    {
+	      returnColdPages (fd_, it->second);
+	      asked_.erase (it);
+	    }
+	  else if (haveLocal_)
+	    {
+	      returnColdPages (fd_, local_);
+	    }
+	}
+
+      private:
+	const int fd_;
+	const off_t sectBytes_;
+	const size_t len_;
+	std::unordered_map<DKNSECTS, ColdRangeSnap> asked_;
+	ColdRangeSnap local_;
+	bool haveLocal_ = false;
+    };
+
+    int adviceFd (Volume &vol, bool canFadvise)
+    {
+      return canFadvise ? (vol.isTempPurpose () ? vol.rawFd () : vol.fd ()) : -1;
+    }
+
+    /* First pass: runs of unowned sectors from pos on, at most n of them. */
+    void askFirstPages (const Volume &vol, DKNSECTS pos, long n, ColdPrefetch &cold)
+    {
+      const auto &w = vol.write ();
+      for (DKNSECTS ahead = pos; ahead < vol.nSectTotal () && n > 0;)
+	{
+	  const DKNSECTS run0 = ahead;
+	  while (ahead < vol.nSectTotal () && n > 0 && w.stab[static_cast<size_t> (ahead)]
+		 && w.owner[static_cast<size_t> (ahead)] < 0)
+	    {
+	      ahead++;
+	      n--;
+	    }
+	  if (ahead > run0 && cold.usable ())
+	    {
+	      for (DKNSECTS pf = run0; pf < ahead; pf++)
+		{
+		  cold.ask (pf);
+		}
+	    }
+	  else if (ahead == run0)
+	    {
+	      ahead++;
+	    }
+	}
+    }
+
+    /* Second pass: the next n unowned sectors, whole. */
+    void askSectors (const Volume &vol, DKNSECTS pos, long n, ColdPrefetch &cold)
+    {
+      const auto &w = vol.write ();
+      for (DKNSECTS ahead = pos; ahead < vol.nSectTotal () && n > 0; ahead++)
+	{
+	  if (w.stab[static_cast<size_t> (ahead)] && w.owner[static_cast<size_t> (ahead)] < 0 && cold.usable ())
+	    {
+	      cold.ask (ahead);
+	      n--;
+	    }
+	}
+    }
+
+    long elapsedMs (const struct timespec &t0)
+    {
+      struct timespec tn;
+      clock_gettime (CLOCK_MONOTONIC, &tn);
+      return (tn.tv_sec - t0.tv_sec) * 1000 + (tn.tv_nsec - t0.tv_nsec) / 1000000;
+    }
+
+    /* A key is waiting on the terminal. */
+    bool inputWaiting ()
+    {
+      fd_set rf;
+      struct timeval tv = {0, 0};
+      FD_ZERO (&rf);
+      FD_SET (0, &rf);
+      return select (1, &rf, nullptr, nullptr, &tv) > 0;
+    }
   } // namespace
 
   FileDiscovery::FileDiscovery (VolumeRepository &vols, FileRegistry &files, bool noTracker, bool fullSweep)
@@ -1298,214 +1426,155 @@ namespace cub_volmap
     scanSliceGen_.fetch_add (1, std::memory_order_release);
   }
 
-  bool FileDiscovery::stepProgressive (long budget, bool userIdle, bool workerThreadsActive, bool ioBusy,
-				       IoThrottle *throttle)
+  /* What one stepProgressive () call may use. */
+  struct FileDiscovery::Slice
   {
-    if (!isScanActive () || isStopped ())
+    long budget = 0;			/* first pass: pages, second pass: sectors */
+    bool userIdle = false;
+    bool workerThreadsActive = false;
+    bool ioBusy = false;
+    IoThrottle *throttle = nullptr;
+    struct timespec t0{};
+    std::vector<char> iopage;
+  };
+
+  /* The tracker, and the TDE sample that needs it. false when stopped. */
+  bool FileDiscovery::startProgressive ()
+  {
+    trackerDoneInProgressive_ = true;
+    discoverTracker ();
+    if (isStopped ())
       {
 	return false;
       }
-
-    /* Run tracker + TDE sample lazily on the first background slice (respecting hold). */
-    if (!trackerDoneInProgressive_)
+    if (trackerState () == 1)
       {
-	trackerDoneInProgressive_ = true;
-	discoverTracker ();
-	if (isStopped ())
+	for (int vi = 0; vi < vols_.count (); vi++)
 	  {
-	    return false;
-	  }
-	if (trackerState () == 1)
-	  {
-	    for (int vi = 0; vi < vols_.count (); vi++)
-	      {
-		if (isStopped ())
-		  {
-		    return false;
-		  }
-		sampleTde (vols_.at (vi));
-	      }
-	  }
-      }
-
-    struct timespec t0, tn;
-    clock_gettime (CLOCK_MONOTONIC, &t0);
-
-    std::vector<char> iopage (static_cast<size_t> (vols_.maxIoPageSize ()));
-    if (!pass1Active_)
-      {
-	for (int oi = 0; oi < vols_.count () && budget > 0; oi++)
-	  {
-	    const int vi = scanOrder (oi);
-	    if (vi < 0 || vi >= vols_.count ())
-	      {
-		continue;
-	      }
-	    Volume &vol = vols_.at (vi);
-	    ScanCursor &cur0 = scanPosByVol_[vol.volId ()];
-	    cur0.volInstanceId = vol.instanceId ();
-	    DKNSECTS &pos = cur0.pos;
-	    if (pos >= vol.nSectTotal ())
-	      {
-		continue;
-	      }
-	    const auto &w = vol.write ();
-	    const bool canFadvise = vol.mincoreTrusted ();
-	    std::unordered_map<DKNSECTS, ColdRangeSnap> pfCold;
-	    long b0 = (ioBusy || !canFadvise) ? 0L : std::min (budget, 32L);
-	    const int vfd0 = canFadvise ? (vol.isTempPurpose () ? vol.rawFd () : vol.fd ()) : -1;
-	    for (DKNSECTS ahead = pos; ahead < vol.nSectTotal () && b0 > 0;)
-	      {
-		const DKNSECTS run0 = ahead;
-		while (ahead < vol.nSectTotal () && b0 > 0 && w.stab[static_cast<size_t> (ahead)]
-		       && w.owner[static_cast<size_t> (ahead)] < 0)
-		  {
-		    ahead++;
-		    b0--;
-		  }
-		if (ahead > run0 && vfd0 >= 0)
-		  {
-		    for (DKNSECTS pf = run0; pf < ahead; pf++)
-		      {
-			const off_t off = static_cast<off_t> (pf) * kSectNPages * vol.ioPageSize ();
-			const size_t len = static_cast<size_t> (vol.ioPageSize ());
-			ColdRangeSnap snap;
-			if (snapshotColdPages (vfd0, off, len, snap))
-			  {
-			    pfCold[pf] = std::move (snap);
-			    (void) posix_fadvise (vfd0, off, static_cast<off_t> (len), POSIX_FADV_WILLNEED);
-			  }
-		      }
-		  }
-		else if (ahead == run0)
-		  {
-		    ahead++;
-		  }
-	      }
-
-	    while (pos < vol.nSectTotal () && budget > 0)
-	      {
-		if (isStopped ())
-		  {
-		    for (const auto &kv : pfCold)
-		      {
-			returnColdPages (vfd0, kv.second);
-		      }
-		    publishDupStats ();
-		    return false;
-		  }
-		const DKNSECTS s = pos++;
-		if (!w.stab[static_cast<size_t> (s)])
-		  {
-		    continue;
-		  }
-		if (w.owner[static_cast<size_t> (s)] >= 0)
-		  {
-		    scanProbed_.fetch_add (1, std::memory_order_relaxed);
-		    continue;
-		  }
-		budget--;
-		const int64_t probed = scanProbed_.fetch_add (1, std::memory_order_relaxed) + 1;
-		probeSectors_.fetch_add (1, std::memory_order_relaxed);
-		ColdRangeSnap localSnap;
-		auto pfIt = pfCold.find (s);
-		const bool haveLocal = (canFadvise && pfIt == pfCold.end () && vfd0 >= 0
-					&& snapshotColdPages (vfd0,
-							      static_cast<off_t> (s) * kSectNPages * vol.ioPageSize (),
-							      static_cast<size_t> (vol.ioPageSize ()), localSnap));
-		probeSector (vol, s, iopage.data (), 1, throttle);
-		if (pfIt != pfCold.end ())
-		  {
-		    returnColdPages (vfd0, pfIt->second);
-		    pfCold.erase (pfIt);
-		  }
-		else if (haveLocal)
-		  {
-		    returnColdPages (vfd0, localSnap);
-		  }
-
-		const int64_t checkMask = (!userIdle || ioBusy) ? 0x07 : 0x3F;
-		if ((probed & checkMask) == 0)
-		  {
-		    clock_gettime (CLOCK_MONOTONIC, &tn);
-		    const long elapsedMs = (tn.tv_sec - t0.tv_sec) * 1000 + (tn.tv_nsec - t0.tv_nsec) / 1000000;
-		    if (elapsedMs > (userIdle ? 300 : 50))
-		      {
-			budget = 0;
-			break;
-		      }
-		    if (!workerThreadsActive)
-		      {
-			fd_set rf;
-			struct timeval tv = {0, 0};
-			FD_ZERO (&rf);
-			FD_SET (0, &rf);
-			if (select (1, &rf, nullptr, nullptr, &tv) > 0)
-			  {
-			    budget = 0;
-			    break;
-			  }
-		      }
-		  }
-	      }
-	    for (const auto &kv : pfCold)
-	      {
-		returnColdPages (vfd0, kv.second);
-	      }
-	  }
-
-	if (!workerThreadsActive)
-	  {
-	    publishScanSlice ();
-	  }
-	publishDupStats ();
-	for (int oi = 0; oi < vols_.count (); oi++)
-	  {
-	    const Volume &v = vols_.at (oi);
-	    if (scanPosByVol_[v.volId ()].pos < v.nSectTotal ())
+	    if (isStopped ())
 	      {
 		return false;
 	      }
+	    sampleTde (vols_.at (vi));
 	  }
+      }
+    return true;
+  }
 
-	if (trackerState () != 1)
+  /* First page of every unowned sector. false when stopped. */
+  bool FileDiscovery::probeFirstPages (Slice &sl)
+  {
+    for (int oi = 0; oi < vols_.count () && sl.budget > 0; oi++)
+      {
+	const int vi = scanOrder (oi);
+	if (vi < 0 || vi >= vols_.count ())
 	  {
-	    for (int vi = 0; vi < vols_.count (); vi++)
+	    continue;
+	  }
+	Volume &vol = vols_.at (vi);
+	ScanCursor &cur0 = scanPosByVol_[vol.volId ()];
+	cur0.volInstanceId = vol.instanceId ();
+	DKNSECTS &pos = cur0.pos;
+	if (pos >= vol.nSectTotal ())
+	  {
+	    continue;
+	  }
+	const auto &w = vol.write ();
+	const bool canFadvise = vol.mincoreTrusted ();
+	ColdPrefetch cold (adviceFd (vol, canFadvise), vol.ioPageSize (), static_cast<size_t> (vol.ioPageSize ()));
+	askFirstPages (vol, pos, (sl.ioBusy || !canFadvise) ? 0L : std::min (sl.budget, 32L), cold);
+
+	while (pos < vol.nSectTotal () && sl.budget > 0)
+	  {
+	    if (isStopped ())
 	      {
-		sampleTde (vols_.at (vi));
+		return false;
+	      }
+	    const DKNSECTS s = pos++;
+	    if (!w.stab[static_cast<size_t> (s)])
+	      {
+		continue;
+	      }
+	    if (w.owner[static_cast<size_t> (s)] >= 0)
+	      {
+		scanProbed_.fetch_add (1, std::memory_order_relaxed);
+		continue;
+	      }
+	    sl.budget--;
+	    const int64_t probed = scanProbed_.fetch_add (1, std::memory_order_relaxed) + 1;
+	    probeSectors_.fetch_add (1, std::memory_order_relaxed);
+	    cold.beforeRead (s);
+	    probeSector (vol, s, sl.iopage.data (), 1, sl.throttle);
+	    cold.afterRead (s);
+
+	    const int64_t checkMask = (!sl.userIdle || sl.ioBusy) ? 0x07 : 0x3F;
+	    if ((probed & checkMask) == 0
+		&& (elapsedMs (sl.t0) > (sl.userIdle ? 300 : 50) || (!sl.workerThreadsActive && inputWaiting ())))
+	      {
+		sl.budget = 0;
+		break;
 	      }
 	  }
+      }
+    return true;
+  }
 
-	const long left = countUnownedSectors ();
-	sweepLeft_.store ((!fullSweep_ && left > kAutoSweepMax) ? left : 0, std::memory_order_relaxed);
-	if (left > 0 && (fullSweep_ || left <= kAutoSweepMax))
+  /* After a slice of the first pass. true when the scan is complete. */
+  bool FileDiscovery::endFirstPass (const Slice &sl)
+  {
+    if (!sl.workerThreadsActive)
+      {
+	publishScanSlice ();
+      }
+    publishDupStats ();
+    for (int oi = 0; oi < vols_.count (); oi++)
+      {
+	const Volume &v = vols_.at (oi);
+	if (scanPosByVol_[v.volId ()].pos < v.nSectTotal ())
 	  {
-	    pass1Active_ = true;
-	    pass1PosByVol_.clear ();
-	    for (int vi = 0; vi < vols_.count (); vi++)
-	      {
-		const Volume &v1 = vols_.at (vi);
-		pass1PosByVol_[v1.volId ()] = ScanCursor{v1.instanceId (), 0};
-	      }
-	    if (!workerThreadsActive)
-	      {
-		publishScanSlice ();
-	      }
 	    return false;
 	  }
-
-	if (!workerThreadsActive)
-	  {
-	    finishScan ();
-	  }
-	return true;
       }
 
-    /* Pass 1: incremental multi-page sector sweep gated by budget, hold_, and io_.isBusy(). */
-    long sectBudget = std::max<long> (1, budget / kSectNPages);
-    const long limMs = workerThreadsActive ? (userIdle ? 300 : 50) : (userIdle ? 80 : 12);
+    if (trackerState () != 1)
+      {
+	for (int vi = 0; vi < vols_.count (); vi++)
+	  {
+	    sampleTde (vols_.at (vi));
+	  }
+      }
 
-    for (int oi = 0; oi < vols_.count () && sectBudget > 0; oi++)
+    const long left = countUnownedSectors ();
+    sweepLeft_.store ((!fullSweep_ && left > kAutoSweepMax) ? left : 0, std::memory_order_relaxed);
+    if (left > 0 && (fullSweep_ || left <= kAutoSweepMax))
+      {
+	pass1Active_ = true;
+	pass1PosByVol_.clear ();
+	for (int vi = 0; vi < vols_.count (); vi++)
+	  {
+	    const Volume &v1 = vols_.at (vi);
+	    pass1PosByVol_[v1.volId ()] = ScanCursor{v1.instanceId (), 0};
+	  }
+	if (!sl.workerThreadsActive)
+	  {
+	    publishScanSlice ();
+	  }
+	return false;
+      }
+
+    if (!sl.workerThreadsActive)
+      {
+	finishScan ();
+      }
+    return true;
+  }
+
+  /* Every page of the sectors the first pass left without an owner. false when stopped. */
+  bool FileDiscovery::sweepUnownedSectors (Slice &sl)
+  {
+    const long limMs = sl.workerThreadsActive ? (sl.userIdle ? 300 : 50) : (sl.userIdle ? 80 : 12);
+
+    for (int oi = 0; oi < vols_.count () && sl.budget > 0; oi++)
       {
 	const int vi = scanOrder (oi);
 	if (vi < 0 || vi >= vols_.count ())
@@ -1522,35 +1591,14 @@ namespace cub_volmap
 	  }
 	const auto &w = vol.write ();
 	const bool canFadvise = vol.mincoreTrusted ();
-	const int vfd1 = canFadvise ? (vol.isTempPurpose () ? vol.rawFd () : vol.fd ()) : -1;
-	std::unordered_map<DKNSECTS, ColdRangeSnap> pfCold1;
-	DKNSECTS ahead = pos;
-	for (long b1 = (ioBusy || !canFadvise) ? 0L : std::min (sectBudget, 2L); ahead < vol.nSectTotal () && b1 > 0;
-	     ahead++)
-	  {
-	    if (w.stab[static_cast<size_t> (ahead)] && w.owner[static_cast<size_t> (ahead)] < 0 && vfd1 >= 0)
-	      {
-		const off_t off = static_cast<off_t> (ahead) * kSectNPages * vol.ioPageSize ();
-		const size_t len = static_cast<size_t> (kSectNPages) * static_cast<size_t> (vol.ioPageSize ());
-		ColdRangeSnap snap;
-		if (snapshotColdPages (vfd1, off, len, snap))
-		  {
-		    pfCold1[ahead] = std::move (snap);
-		    (void) posix_fadvise (vfd1, off, static_cast<off_t> (len), POSIX_FADV_WILLNEED);
-		  }
-		b1--;
-	      }
-	  }
+	ColdPrefetch cold (adviceFd (vol, canFadvise), vol.ioPageSize (),
+			   static_cast<size_t> (kSectNPages) * static_cast<size_t> (vol.ioPageSize ()));
+	askSectors (vol, pos, (sl.ioBusy || !canFadvise) ? 0L : std::min (sl.budget, 2L), cold);
 
-	while (pos < vol.nSectTotal () && sectBudget > 0)
+	while (pos < vol.nSectTotal () && sl.budget > 0)
 	  {
 	    if (isStopped ())
 	      {
-		for (const auto &kv : pfCold1)
-		  {
-		    returnColdPages (vfd1, kv.second);
-		  }
-		publishDupStats ();
 		return false;
 	      }
 	    const DKNSECTS s = pos++;
@@ -1558,53 +1606,25 @@ namespace cub_volmap
 	      {
 		continue;
 	      }
-	    sectBudget--;
-	    ColdRangeSnap localSnap;
-	    auto pfIt = pfCold1.find (s);
-	    const bool haveLocal = (canFadvise && pfIt == pfCold1.end () && vfd1 >= 0
-				    && snapshotColdPages (vfd1,
-							  static_cast<off_t> (s) * kSectNPages * vol.ioPageSize (),
-							  static_cast<size_t> (kSectNPages)
-							    * static_cast<size_t> (vol.ioPageSize ()),
-							  localSnap));
-	    probeSector (vol, s, iopage.data (), kSectNPages, throttle);
-	    if (pfIt != pfCold1.end ())
-	      {
-		returnColdPages (vfd1, pfIt->second);
-		pfCold1.erase (pfIt);
-	      }
-	    else if (haveLocal)
-	      {
-		returnColdPages (vfd1, localSnap);
-	      }
+	    sl.budget--;
+	    cold.beforeRead (s);
+	    probeSector (vol, s, sl.iopage.data (), kSectNPages, sl.throttle);
+	    cold.afterRead (s);
 
-	    clock_gettime (CLOCK_MONOTONIC, &tn);
-	    const long elapsedMs = (tn.tv_sec - t0.tv_sec) * 1000 + (tn.tv_nsec - t0.tv_nsec) / 1000000;
-	    if (elapsedMs >= limMs)
+	    if (elapsedMs (sl.t0) >= limMs || (!sl.workerThreadsActive && inputWaiting ()))
 	      {
-		sectBudget = 0;
+		sl.budget = 0;
 		break;
 	      }
-	    if (!workerThreadsActive)
-	      {
-		fd_set rf;
-		struct timeval tv = {0, 0};
-		FD_ZERO (&rf);
-		FD_SET (0, &rf);
-		if (select (1, &rf, nullptr, nullptr, &tv) > 0)
-		  {
-		    sectBudget = 0;
-		    break;
-		  }
-	      }
-	  }
-	for (const auto &kv : pfCold1)
-	  {
-	    returnColdPages (vfd1, kv.second);
 	  }
       }
+    return true;
+  }
 
-    if (!workerThreadsActive)
+  /* After a slice of the second pass. true when the scan is complete. */
+  bool FileDiscovery::endSweep (const Slice &sl)
+  {
+    if (!sl.workerThreadsActive)
       {
 	publishScanSlice ();
       }
@@ -1619,11 +1639,53 @@ namespace cub_volmap
 
     pass1Active_ = false;
     publishDupStats ();
-    if (!workerThreadsActive)
+    if (!sl.workerThreadsActive)
       {
 	finishScan ();
       }
     return true;
+  }
+
+  bool FileDiscovery::stepProgressive (long budget, bool userIdle, bool workerThreadsActive, bool ioBusy,
+				       IoThrottle *throttle)
+  {
+    if (!isScanActive () || isStopped ())
+      {
+	return false;
+      }
+
+    /* Run tracker + TDE sample lazily on the first background slice (respecting hold). */
+    if (!trackerDoneInProgressive_ && !startProgressive ())
+      {
+	return false;
+      }
+
+    Slice sl;
+    sl.budget = budget;
+    sl.userIdle = userIdle;
+    sl.workerThreadsActive = workerThreadsActive;
+    sl.ioBusy = ioBusy;
+    sl.throttle = throttle;
+    clock_gettime (CLOCK_MONOTONIC, &sl.t0);
+    sl.iopage.resize (static_cast<size_t> (vols_.maxIoPageSize ()));
+    if (!pass1Active_)
+      {
+	if (!probeFirstPages (sl))
+	  {
+	    publishDupStats ();
+	    return false;
+	  }
+	return endFirstPass (sl);
+      }
+
+    /* Pass 1: incremental multi-page sector sweep gated by budget, hold_, and io_.isBusy(). */
+    sl.budget = std::max<long> (1, budget / kSectNPages);
+    if (!sweepUnownedSectors (sl))
+      {
+	publishDupStats ();
+	return false;
+      }
+    return endSweep (sl);
   }
 
   bool FileDiscovery::refresh (bool *ioErrOut, const std::atomic<bool> *stopFlag)
