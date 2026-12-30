@@ -17,6 +17,7 @@
 #include "tui/TerminalGuard.hpp"
 #include "core/FormatUtil.hpp"
 
+#include <cerrno>
 #include <cstdio>
 #include <cstring>
 #include <sys/ioctl.h>
@@ -42,6 +43,7 @@ namespace cub_volmap
 
     void onTstp (int)
     {
+      const int savedErrno = errno;
       if (gSavedTermOk)
 	{
 	  (void) write (1, kLeaveModes, sizeof (kLeaveModes) - 1);
@@ -56,10 +58,12 @@ namespace cub_volmap
       sigaddset (&unblk, SIGTSTP);
       (void) sigprocmask (SIG_UNBLOCK, &unblk, nullptr);
       (void) raise (SIGTSTP);
+      errno = savedErrno;
     }
 
     void onCont (int)
     {
+      const int savedErrno = errno;
       if (gSavedTermOk)
 	{
 	  (void) tcsetattr (0, TCSANOW, &gRawTerm);
@@ -71,6 +75,7 @@ namespace cub_volmap
 	  (void) sigaction (SIGTSTP, &sa, nullptr);
 	  gResized = 1;
 	}
+      errno = savedErrno;
     }
 
     void onFatalSignal (int sig)
@@ -114,9 +119,10 @@ namespace cub_volmap
 	return false;
       }
 
-    frameBuf_.resize (1 << 20);
+    /* stdout keeps it until the process ends */
+    static char frameBuf[1 << 20];
     std::fflush (stdout);
-    std::setvbuf (stdout, frameBuf_.data (), _IOFBF, frameBuf_.size ());
+    std::setvbuf (stdout, frameBuf, _IOFBF, sizeof (frameBuf));
 
     termOld_ = oldTerm;
     gSavedTerm = termOld_;
@@ -170,7 +176,6 @@ namespace cub_volmap
       }
     std::printf ("\033[?2026l\033]111\007\033[?1006l\033[?1000l\033[?7h\033[?25h\033[9999;1H\r\n");
     std::fflush (stdout);
-    std::setvbuf (stdout, nullptr, _IOLBF, 0);
     tcsetattr (0, TCSANOW, &termOld_);
     gSavedTermOk = 0;
     (void) std::signal (SIGINT, SIG_DFL);

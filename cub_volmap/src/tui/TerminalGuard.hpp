@@ -19,7 +19,6 @@
 
 #include <csignal>
 #include <termios.h>
-#include <vector>
 
 namespace cub_volmap
 {
@@ -47,7 +46,6 @@ namespace cub_volmap
       bool active_ = false;
       struct termios termOld_{};
       struct termios termRaw_{};
-      std::vector<char> frameBuf_;
   };
 
   /* SGR run-length compressor for map cell output (eliminates global last-SGR state). */
