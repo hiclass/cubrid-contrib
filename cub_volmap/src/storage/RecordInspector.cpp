@@ -2554,7 +2554,7 @@ namespace cub_volmap
 	    break;
 	  }
 	const auto *pr = reinterpret_cast<const FILEIO_PAGE_RESERVED *> (iop.data ());
-	if (pr->pageid != cur.pageid || pr->volid != cv->volId () || (pr->pflag & 0x3) != 0)
+	if (pr->pageid != cur.pageid || pr->volid != cv->volId () || pr->ptype != PAGE_HEAP || (pr->pflag & 0x3) != 0)
 	  {
 	    break;
 	  }

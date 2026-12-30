@@ -95,7 +95,7 @@ namespace cub_volmap
     unsigned refreshedGen = 0; // write-side guard against double-processing newly reused slots
 
     bool isTombstone () const noexcept { return vfid.volid < 0; }
-    static OID extractClassOid (const FILE_HEADER &fhead) noexcept;
+    static OID extractClassOid (const FILE_HEADER &fhead, FILE_TYPE type) noexcept;
     void fillFromHeader (const FILE_HEADER &fhead, int storageFormat = 0);
     void invalidateCache () noexcept;
   };

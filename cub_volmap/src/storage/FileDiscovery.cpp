@@ -263,7 +263,7 @@ namespace cub_volmap
     bool hasNewIdentity (const FILE_HEADER &header, const FileEntry &f)
     {
       const FILE_HEADER *const fhead = &header;
-      const OID newClassOid = FileEntry::extractClassOid (*fhead);
+      const OID newClassOid = FileEntry::extractClassOid (*fhead, f.ftype);
       const INT32 rawType = readRawFileType (*fhead);
       const BTID &ovfOwner = fhead->descriptor.btree_key_overflow.btid;
       const bool ovfOwnerChanged = f.ftype == FILE_BTREE_OVERFLOW_KEY

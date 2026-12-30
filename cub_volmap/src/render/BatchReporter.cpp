@@ -645,6 +645,8 @@ namespace cub_volmap
 		break;
 	      }
 	  }
+	const bool otherUnsupported
+	    = vols_.hasUnsupportedVersion () || vols_.hasUnsupportedStorageFormatSelected (VolIdFilter ());
 	std::fprintf (fp, "%s\n",
 		      (vols_.hasUnsupportedSelected (opts_.volFilter)
 		       || vols_.hasUnsupportedStorageFormatSelected (opts_.volFilter))
@@ -1064,7 +1066,8 @@ namespace cub_volmap
 	for (int k = 0; k <= v.last[l]; k++)
 	  {
 	    const bool rest = l == Unreserved && k == tail;
-	    const std::string range = rest ? mbRange (vol, k * static_cast<long> (lay.width) * lay.perPages, vol.totalPages ()) : "";
+	    std::string range = rest ? mbRange (vol, k * static_cast<long> (lay.width) * lay.perPages, vol.totalPages ()) : "";
+	    range.resize (std::min (range.size (), static_cast<size_t> (std::max (0, lay.inner - lay.gutter - lay.sideW))));
 	    const int n = rest ? static_cast<int> (range.size ()) : v.lineCells[k];
 	    const std::string side = k > 0 ? lay.columns ("", "", "")
 				     : l == Unreserved ? lay.columns ("", "", kindMb (v.sumRes[l]))
@@ -1357,8 +1360,11 @@ namespace cub_volmap
       }
     std::fprintf (fp, "\n");
 
-    const int mapWidth = opts_.simple ? printMaps (fp, stats, sameFmt) : printLanes (fp, stats, sameFmt);
-    printKindTable (fp, stats, mapWidth);
+    if (!stats.empty ())
+      {
+	const int mapWidth = opts_.simple ? printMaps (fp, stats, sameFmt) : printLanes (fp, stats, sameFmt);
+	printKindTable (fp, stats, mapWidth);
+      }
     printSkipped (fp);
 
     DiagnosticReport report;

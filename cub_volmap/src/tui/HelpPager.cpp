@@ -36,7 +36,7 @@ namespace cub_volmap
 	{
 	  n = read (0, &c, 1);
 	}
-      while (n < 0 && errno == EINTR);
+      while (n < 0 && errno == EINTR && !TerminalGuard::isResized ());	/* after SIGCONT the read has no timeout */
       return n == 1;
     }
 

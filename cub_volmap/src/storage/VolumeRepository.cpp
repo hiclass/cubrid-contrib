@@ -552,7 +552,11 @@ namespace cub_volmap
 	  }
 	else if (relocated_)
 	  {
-	    appendChainNoteUnique ("volume relocated: " + dirOfPath (startHdr.volFullname) + " -> " + baseDir_);
+	    /* vol 0 can be in place and only the given volume moved */
+	    const std::string dir0 = dirOfPath (startHdr.volFullname);
+	    appendChainNoteUnique ("volume relocated: "
+				   + (FormatUtil::sameDir (dir0.c_str (), baseDir_.c_str ()) ? dirOfPath (givenHdr.volFullname) : dir0)
+				   + " -> " + baseDir_);
 	  }
 	noteMissingRelocatedLog ();
 
@@ -722,7 +726,8 @@ namespace cub_volmap
 			skipped_.end ());
 	/* A configured temp directory (--temp-path or temp_volume_path) that cannot be listed is reported
 	 * as a directory-level skip (listedVolId -1) so the result is marked incomplete. */
-	if (!tempPath_.empty () && dir == tempPath_ && !FormatUtil::sameDir (dir.c_str (), baseDir_.c_str ()))
+	if (!tempPath_.empty () && dir == tempPath_
+	    && (tempPathExplicit_ || !FormatUtil::sameDir (dir.c_str (), baseDir_.c_str ())))
 	  {
 	    tempDirError_ = std::strerror (err);
 	    const std::string reason = "temp volume directory not readable: " + tempDirError_;
@@ -1059,8 +1064,7 @@ namespace cub_volmap
 	cur.volFullname = opened.volFullname ();
 	cur.nextVolFullname = opened.nextVolFullname ();
       }
-    if (cur.valid && cur.nextVolId >= 0 && seen.size () >= static_cast<size_t> (kMaxChainHops)
-	&& std::find (seen.begin (), seen.end (), cur.nextVolId) == seen.end ())
+    if (cur.valid && cur.nextVolId >= 0 && seen.size () >= static_cast<size_t> (kMaxChainHops))
       {
 	cutChain ("more than " + std::to_string (kMaxChainHops) + " volumes");
       }

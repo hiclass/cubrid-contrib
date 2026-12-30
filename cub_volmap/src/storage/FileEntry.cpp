@@ -18,10 +18,10 @@
 
 namespace cub_volmap
 {
-  OID FileEntry::extractClassOid (const FILE_HEADER &fhead) noexcept
+  OID FileEntry::extractClassOid (const FILE_HEADER &fhead, FILE_TYPE type) noexcept
   {
     OID oid{-1, -1, -1};
-    switch (readRawFileType (fhead))
+    switch (type)
       {
       case FILE_HEAP:
       case FILE_HEAP_REUSE_SLOTS:
@@ -60,7 +60,7 @@ namespace cub_volmap
 	      ? static_cast<FILE_TYPE> (rawType) : FILE_UNKNOWN_TYPE;
     timeCreation = fhead.time_creation;
     rootPage = fhead.vpid_sticky_first.pageid;
-    if (rawType == static_cast<INT32> (FILE_BTREE_OVERFLOW_KEY))
+    if (ftype == FILE_BTREE_OVERFLOW_KEY)
       {
 	indexBtid = fhead.descriptor.btree_key_overflow.btid;
       }
@@ -74,7 +74,7 @@ namespace cub_volmap
     nPageFtab = fhead.n_page_ftab;
     nPageFree = fhead.n_page_free;
     nSectorTotal = fhead.n_sector_total;
-    classOid = extractClassOid (fhead);
+    classOid = extractClassOid (fhead, ftype);
     descGen.bump ();
   }
 

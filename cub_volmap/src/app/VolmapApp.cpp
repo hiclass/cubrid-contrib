@@ -251,7 +251,7 @@ namespace cub_volmap
 							 proc.snapshot ().serverPid, &gDeepStop);
 		(void) sigaction (SIGINT, &oldInt, nullptr);
 		(void) sigaction (SIGTERM, &oldTerm, nullptr);
-		if (!deepDone)
+		if (!deepDone || gDeepStop.load (std::memory_order_relaxed))
 		  {
 		    std::fprintf (stderr, "volmap: --deep scan interrupted\n");
 		    return (gDeepStopSig == SIGTERM) ? 143 : 130;
