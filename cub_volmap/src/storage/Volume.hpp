@@ -278,6 +278,18 @@ namespace cub_volmap
       const DeepScanStats &deep () const noexcept { return deep_; }
 
     private:
+      /* Steps of openAndParse (). */
+      struct FirstPage;
+      bool readFirstPage (FirstPage &fp, OpenError &errOut);
+      bool parseSupported (const FirstPage &fp, OpenError &errOut);
+      bool parseOutOfRange (const FirstPage &fp, int expectedVolId, OpenError &errOut);
+      bool recordFileStat (struct stat &st);
+      void takeChainHeader (const FirstPage &fp, bool usable);
+      void allocateSectorState ();
+      static INT16 plausiblePageSize (const FirstPage &fp, int64_t fileSize);
+      bool takeGeometry (const FirstPage &fp, int64_t fileSize, bool incompatible);
+      void takePurpose (const FirstPage &fp, bool incompatible);
+
       std::string path_;
       FdCache &fdCache_;
       std::atomic<int> fd_{-1};

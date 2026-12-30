@@ -283,15 +283,93 @@ namespace cub_volmap
     return true;
   }
 
-  bool Volume::openAndParse (VolumeLayout layout, const VersionMatch &verMatch, int expectedVolId,
-			     OpenError &errOut)
+  namespace
   {
-    errOut.cause = SkipCause::Unreadable;
-    errOut.message = "out of memory";
+    bool isValidSysLastPage (PAGEID sysLastPage, DKNSECTS nsect, PAGEID stabFirst, DKNPAGES stabNPages)
+    {
+      const int64_t totalPages = static_cast<int64_t> (nsect) * kSectNPages;
+      const int64_t stabEnd = static_cast<int64_t> (stabFirst) + static_cast<int64_t> (stabNPages) - 1;
+      const int64_t sysLast = static_cast<int64_t> (sysLastPage);
+      return sysLast >= 0 && sysLast >= stabEnd && sysLast < totalPages
+	     && (sysLast / kSectNPages) == (stabEnd / kSectNPages);
+    }
 
-    std::vector<char> iopage (64 * 1024);
+    /* Self-check of the header of a supported version. */
+    bool checkHeader (const DISK_VOLUME_HEADER *vhdr, bool versionKnown, OpenError &errOut)
+    {
+      const int pgSz = static_cast<int> (vhdr->iopagesize);
+      const bool badPageSize = (pgSz < 4096 || pgSz > 65536 || (pgSz & (pgSz - 1)) != 0);
+      const bool badBasic = (vhdr->sect_npgs != kSectNPages || badPageSize || vhdr->nsect_total <= 0
+			     || vhdr->nsect_total > INT32_MAX / kSectNPages || vhdr->stab_npages <= 0
+			     || vhdr->stab_first_page < 0 || vhdr->volid < 0 || vhdr->volid > kMaxVolId);
+      bool badSysLast = false;
+      if (!badBasic)
+	{
+	  badSysLast = !isValidSysLastPage (vhdr->sys_lastpage, vhdr->nsect_total, vhdr->stab_first_page,
+					    vhdr->stab_npages);
+	}
+      if (badBasic || badSysLast)
+	{
+	  char buf[200];
+	  if (badSysLast)
+	    {
+	      std::snprintf (buf, sizeof (buf), "header self-check failed (invalid sys_lastpage=%d)",
+			     static_cast<int> (vhdr->sys_lastpage));
+	      errOut.cause = !versionKnown ? SkipCause::Unrecognized : SkipCause::Damaged;
+	    }
+	  else if (!versionKnown)
+	    {
+	      std::snprintf (buf, sizeof (buf),
+			     "header self-check failed (sect_npgs=%d iopagesize=%d) - unsupported format"
+			     " or damaged; the log gives no release to tell which",
+			     vhdr->sect_npgs, vhdr->iopagesize);
+	      errOut.cause = SkipCause::Unrecognized;
+	    }
+	  else
+	    {
+	      std::snprintf (buf, sizeof (buf), "header self-check failed (sect_npgs=%d iopagesize=%d)",
+			     vhdr->sect_npgs, vhdr->iopagesize);
+	      errOut.cause = SkipCause::Damaged;
+	    }
+	  errOut.message = buf;
+	  return false;
+	}
+      return true;
+    }
+
+    bool fitsFile (const DISK_VOLUME_HEADER *vhdr, const struct stat &st, OpenError &errOut)
+    {
+      const uint64_t sectBytes = static_cast<uint64_t> (kSectNPages) * static_cast<uint64_t> (vhdr->iopagesize);
+      const uint64_t maxSects = (st.st_size > 0 && sectBytes > 0)
+				  ? (static_cast<uint64_t> (st.st_size) / sectBytes + 1) : 0;
+      if (static_cast<uint64_t> (vhdr->nsect_total) > maxSects)
+	{
+	  char buf[160];
+	  std::snprintf (buf, sizeof (buf), "header nsect_total=%d exceeds file size (%lld bytes)",
+			 static_cast<int> (vhdr->nsect_total), static_cast<long long> (st.st_size));
+	  errOut.cause = SkipCause::Damaged;
+	  errOut.message = buf;
+	  return false;
+	}
+      return true;
+    }
+  } // namespace
+
+  /* The first bytes of the file and what they are read as. */
+  struct Volume::FirstPage
+  {
+    std::vector<char> iopage;
+    size_t got = 0;
+    const DISK_VOLUME_HEADER *vhdr = nullptr;
+    bool magicAt32 = false;		/* else at offset 16, the 9.x place */
+    VersionMatch vm;
+    VolumeLayout layout = VolumeLayout::Unknown;
+  };
+
+  bool Volume::readFirstPage (FirstPage &fp, OpenError &errOut)
+  {
     errno = 0;
-    const ssize_t got = readRaw (iopage.data (), iopage.size (), 0);
+    const ssize_t got = readRaw (fp.iopage.data (), fp.iopage.size (), 0);
     if (got < 4096)
       {
 	if (got < 0)
@@ -308,185 +386,100 @@ namespace cub_volmap
 	  }
 	return false;
       }
+    fp.got = static_cast<size_t> (got);
+    fp.vhdr = reinterpret_cast<const DISK_VOLUME_HEADER *> (fp.iopage.data () + userAreaOffset ());
+    return true;
+  }
 
-    const auto *vhdr = reinterpret_cast<const DISK_VOLUME_HEADER *> (iopage.data () + userAreaOffset ());
-    const size_t magicLen = std::strlen (CUBRID_MAGIC_DATABASE_VOLUME);
-    const bool magicAt32 = (std::strncmp (vhdr->magic, CUBRID_MAGIC_DATABASE_VOLUME, magicLen) == 0);
-    const bool magicAt16 = (std::strncmp (iopage.data () + 16, CUBRID_MAGIC_DATABASE_VOLUME, magicLen) == 0);
-
-    VersionMatch vm = verMatch;
-    if (vm.relation == VersionRelation::Unknown && !magicAt32 && magicAt16)
+  /* Remembers which file this is. false when it cannot be examined. */
+  bool Volume::recordFileStat (struct stat &st)
+  {
+    const int curFd = rawFd ();
+    if ((curFd >= 0 ? fstat (curFd, &st) : stat (path_.c_str (), &st)) != 0)
       {
-	vm = VolumeLayoutDetector::makeBelowMinMatch ("9.x");
+	return false;
       }
-    const bool outOfRange = (vm.relation != VersionRelation::Unknown && !vm.supported);
-    if (!magicAt32 && !magicAt16)
+    inodeDev_ = st.st_dev;
+    inodeNum_ = st.st_ino;
+    return true;
+  }
+
+  void Volume::takeChainHeader (const FirstPage &fp, bool usable)
+  {
+    nextVolId_ = -1;
+    volFullname_.clear ();
+    nextVolFullname_.clear ();
+    VolumeChainHeader ch;
+    if (usable && VolumeLayoutDetector::parseChainHeader (fp.iopage.data (), fp.got, ch))
       {
-	errOut.message = "not a CUBRID volume (bad magic)";
-	errOut.cause = SkipCause::Damaged;
+	nextVolId_ = ch.nextVolId;
+	volFullname_ = std::move (ch.volFullname);
+	nextVolFullname_ = std::move (ch.nextVolFullname);
+      }
+  }
+
+  void Volume::allocateSectorState ()
+  {
+    read_.allocate (static_cast<size_t> (nsectTotal_));
+    tdeBm_.assign (static_cast<size_t> (nsectTotal_), 0);
+    write_ = &read_;
+    hwmPage_ = -1;
+  }
+
+  /* A volume of a supported version: any bad value rejects it. */
+  bool Volume::parseSupported (const FirstPage &fp, OpenError &errOut)
+  {
+    struct stat st{};
+    if (!checkHeader (fp.vhdr, !fp.vm.detectedVersion.empty (), errOut)
+	|| (recordFileStat (st) && S_ISREG (st.st_mode) && !fitsFile (fp.vhdr, st, errOut)))
+      {
 	return false;
       }
 
-    if (!outOfRange)
+    unsupportedVersion_ = false;
+    stabOutOfRange_ = false;
+    purposeUnknown_ = false;
+    detectedVersion_.clear ();
+    appliedSpec_.clear ();
+    volid_ = fp.vhdr->volid;
+    iopagesize_ = fp.vhdr->iopagesize;
+    userSize_ = VolumeLayoutDetector::userAreaSize (fp.layout, iopagesize_);
+    nsectTotal_ = fp.vhdr->nsect_total;
+    stabNPages_ = fp.vhdr->stab_npages;
+    stabFirst_ = fp.vhdr->stab_first_page;
+    writeNsectTotal_ = nsectTotal_;
+    writeStabNPages_ = stabNPages_;
+    writeStabFirst_ = stabFirst_;
+    sysLastPage_ = fp.vhdr->sys_lastpage;
+    const INT32 rawPurpose = readRawVolPurpose (reinterpret_cast<const char *> (fp.vhdr));
+    purpose_ = (rawPurpose == static_cast<INT32> (DB_TEMPORARY_DATA_PURPOSE))
+		 ? DB_TEMPORARY_DATA_PURPOSE : DB_PERMANENT_DATA_PURPOSE;
+    storageFormat_ = (fp.layout == VolumeLayout::V114Plus) ? fp.vhdr->storage_format : 0;
+    takeChainHeader (fp, true);
+
+    try
       {
-	if (!magicAt32)
+	allocateSectorState ();
+	if (!readSectorTable ())
 	  {
-	    errOut.message = "not a CUBRID volume (bad magic)";
+	    errOut.message = "sector table unreadable";
 	    errOut.cause = SkipCause::Damaged;
 	    return false;
 	  }
-
-	const int pgSz = static_cast<int> (vhdr->iopagesize);
-	const bool badPageSize = (pgSz < 4096 || pgSz > 65536 || (pgSz & (pgSz - 1)) != 0);
-	const bool badBasic = (vhdr->sect_npgs != kSectNPages || badPageSize || vhdr->nsect_total <= 0
-			       || vhdr->nsect_total > INT32_MAX / kSectNPages || vhdr->stab_npages <= 0
-			       || vhdr->stab_first_page < 0 || vhdr->volid < 0 || vhdr->volid > kMaxVolId);
-	bool badSysLast = false;
-	if (!badBasic)
-	  {
-	    const int64_t totalPages = static_cast<int64_t> (vhdr->nsect_total) * kSectNPages;
-	    const int64_t stabEnd
-	      = static_cast<int64_t> (vhdr->stab_first_page) + static_cast<int64_t> (vhdr->stab_npages) - 1;
-	    const int64_t sysLast = static_cast<int64_t> (vhdr->sys_lastpage);
-	    badSysLast = (sysLast < 0 || sysLast < stabEnd || sysLast >= totalPages
-			  || (sysLast / kSectNPages) != (stabEnd / kSectNPages));
-	  }
-	if (badBasic || badSysLast)
-	  {
-	    char buf[200];
-	    if (badSysLast)
-	      {
-		std::snprintf (buf, sizeof (buf), "header self-check failed (invalid sys_lastpage=%d)",
-			       static_cast<int> (vhdr->sys_lastpage));
-		errOut.cause = vm.detectedVersion.empty () ? SkipCause::Unrecognized : SkipCause::Damaged;
-	      }
-	    else if (vm.detectedVersion.empty ())
-	      {
-		std::snprintf (buf, sizeof (buf),
-			       "header self-check failed (sect_npgs=%d iopagesize=%d) - unsupported format"
-			       " or damaged; the log gives no release to tell which",
-			       vhdr->sect_npgs, vhdr->iopagesize);
-		errOut.cause = SkipCause::Unrecognized;
-	      }
-	    else
-	      {
-		std::snprintf (buf, sizeof (buf), "header self-check failed (sect_npgs=%d iopagesize=%d)",
-			       vhdr->sect_npgs, vhdr->iopagesize);
-		errOut.cause = SkipCause::Damaged;
-	      }
-	    errOut.message = buf;
-	    return false;
-	  }
-
-	struct stat st{};
-	const int curFd = rawFd ();
-	if ((curFd >= 0 ? fstat (curFd, &st) : stat (path_.c_str (), &st)) == 0)
-	  {
-	    inodeDev_ = st.st_dev;
-	    inodeNum_ = st.st_ino;
-	    if (S_ISREG (st.st_mode))
-	      {
-		const uint64_t sectBytes = static_cast<uint64_t> (kSectNPages) * static_cast<uint64_t> (vhdr->iopagesize);
-		const uint64_t maxSects = (st.st_size > 0 && sectBytes > 0)
-					    ? (static_cast<uint64_t> (st.st_size) / sectBytes + 1) : 0;
-		if (static_cast<uint64_t> (vhdr->nsect_total) > maxSects)
-		  {
-		    char buf[160];
-		    std::snprintf (buf, sizeof (buf), "header nsect_total=%d exceeds file size (%lld bytes)",
-				   static_cast<int> (vhdr->nsect_total), static_cast<long long> (st.st_size));
-		    errOut.cause = SkipCause::Damaged;
-		    errOut.message = buf;
-		    return false;
-		  }
-	      }
-	  }
-
-	unsupportedVersion_ = false;
-	stabOutOfRange_ = false;
-	purposeUnknown_ = false;
-	detectedVersion_.clear ();
-	appliedSpec_.clear ();
-	volid_ = vhdr->volid;
-	iopagesize_ = vhdr->iopagesize;
-	userSize_ = VolumeLayoutDetector::userAreaSize (layout, iopagesize_);
-	nsectTotal_ = vhdr->nsect_total;
-	stabNPages_ = vhdr->stab_npages;
-	stabFirst_ = vhdr->stab_first_page;
-	writeNsectTotal_ = nsectTotal_;
-	writeStabNPages_ = stabNPages_;
-	writeStabFirst_ = stabFirst_;
-	sysLastPage_ = vhdr->sys_lastpage;
-	const INT32 rawPurpose = readRawVolPurpose (reinterpret_cast<const char *> (vhdr));
-	purpose_ = (rawPurpose == static_cast<INT32> (DB_TEMPORARY_DATA_PURPOSE))
-		     ? DB_TEMPORARY_DATA_PURPOSE : DB_PERMANENT_DATA_PURPOSE;
-	storageFormat_ = (layout == VolumeLayout::V114Plus) ? vhdr->storage_format : 0;
-	{
-	  VolumeChainHeader ch;
-	  if (VolumeLayoutDetector::parseChainHeader (iopage.data (), static_cast<size_t> (got), ch))
-	    {
-	      nextVolId_ = ch.nextVolId;
-	      volFullname_ = std::move (ch.volFullname);
-	      nextVolFullname_ = std::move (ch.nextVolFullname);
-	    }
-	  else
-	    {
-	      nextVolId_ = -1;
-	      volFullname_.clear ();
-	      nextVolFullname_.clear ();
-	    }
-	}
-
-	try
-	  {
-	    read_.allocate (static_cast<size_t> (nsectTotal_));
-	    tdeBm_.assign (static_cast<size_t> (nsectTotal_), 0);
-	    write_ = &read_;
-	    hwmPage_ = -1;
-	    if (!readSectorTable ())
-	      {
-		errOut.message = "sector table unreadable";
-		errOut.cause = SkipCause::Damaged;
-		return false;
-	      }
-	  }
-	catch (const std::bad_alloc &)
-	  {
-	    errOut.cause = SkipCause::Unreadable;
-	    errOut.message = "out of memory";
-	    return false;
-	  }
-	errOut.message.clear ();
-	return true;
       }
-
-    /* Out-of-range version: validate every header field against file size and render safely. */
-    int64_t fileSize = static_cast<int64_t> (got);
-    struct stat st{};
-    const int curFd = rawFd ();
-    if ((curFd >= 0 ? fstat (curFd, &st) : stat (path_.c_str (), &st)) == 0)
+    catch (const std::bad_alloc &)
       {
-	inodeDev_ = st.st_dev;
-	inodeNum_ = st.st_ino;
-	if (S_ISREG (st.st_mode) && st.st_size > 0)
-	  {
-	    fileSize = static_cast<int64_t> (st.st_size);
-	  }
+	errOut.cause = SkipCause::Unreadable;
+	errOut.message = "out of memory";
+	return false;
       }
+    errOut.message.clear ();
+    return true;
+  }
 
-    INT16 candPgSzRaw = 0;
-    if (magicAt32)
-      {
-	candPgSzRaw = vhdr->iopagesize;
-      }
-    else if (magicAt16)
-      {
-	std::memcpy (&candPgSzRaw, iopage.data () + 16 + offsetof (DISK_VOLUME_HEADER, iopagesize), sizeof (candPgSzRaw));
-      }
-    const int candPgSz = static_cast<int> (candPgSzRaw);
-    const bool validPgSz = (candPgSz >= 4096 && candPgSz <= 65536 && (candPgSz & (candPgSz - 1)) == 0
-			    && static_cast<int64_t> (candPgSz) <= fileSize);
-    iopagesize_ = validPgSz ? static_cast<INT16> (candPgSz) : ((fileSize >= 16384) ? 16384 : 4096);
-
+  /* Sector count and sector table position, each only as far as the file size allows. true: usable table. */
+  bool Volume::takeGeometry (const FirstPage &fp, int64_t fileSize, bool incompatible)
+  {
     const uint64_t sectBytes = static_cast<uint64_t> (kSectNPages) * static_cast<uint64_t> (iopagesize_);
     uint64_t fileMaxSects = (sectBytes > 0) ? ((static_cast<uint64_t> (fileSize) + sectBytes - 1) / sectBytes) : 1;
     if (fileMaxSects == 0)
@@ -500,23 +493,22 @@ namespace cub_volmap
       }
     const uint64_t filePages = static_cast<uint64_t> (fileSize) / static_cast<uint64_t> (iopagesize_);
 
-    const bool headerLayoutIncompatible = (vm.relation == VersionRelation::BelowMin || !magicAt32);
-    const INT32 rawTypeOor = magicAt32 ? readRawVolType (reinterpret_cast<const char *> (vhdr)) : -1;
+    const INT32 rawTypeOor = fp.magicAt32 ? readRawVolType (reinterpret_cast<const char *> (fp.vhdr)) : -1;
     const bool validVolTypeOor = (rawTypeOor >= static_cast<INT32> (DB_PERMANENT_VOLTYPE)
 				  && rawTypeOor <= static_cast<INT32> (DB_TEMPORARY_VOLTYPE));
 
     bool stabTrusted = false;
-    if (!headerLayoutIncompatible && validVolTypeOor && vhdr->sect_npgs == kSectNPages && vhdr->nsect_total > 0
-	&& static_cast<uint64_t> (vhdr->nsect_total) <= fileMaxSects)
+    if (!incompatible && validVolTypeOor && fp.vhdr->sect_npgs == kSectNPages && fp.vhdr->nsect_total > 0
+	&& static_cast<uint64_t> (fp.vhdr->nsect_total) <= fileMaxSects)
       {
-	nsectTotal_ = vhdr->nsect_total;
+	nsectTotal_ = fp.vhdr->nsect_total;
 	const uint64_t maxReasonableStab = (static_cast<uint64_t> (nsectTotal_) / (8 * 1024)) + 16;
-	if (vhdr->stab_npages > 0 && vhdr->stab_first_page >= 0
-	    && static_cast<uint64_t> (vhdr->stab_npages) <= maxReasonableStab
-	    && static_cast<uint64_t> (vhdr->stab_first_page) + static_cast<uint64_t> (vhdr->stab_npages) <= filePages)
+	if (fp.vhdr->stab_npages > 0 && fp.vhdr->stab_first_page >= 0
+	    && static_cast<uint64_t> (fp.vhdr->stab_npages) <= maxReasonableStab
+	    && static_cast<uint64_t> (fp.vhdr->stab_first_page) + static_cast<uint64_t> (fp.vhdr->stab_npages) <= filePages)
 	  {
-	    stabNPages_ = vhdr->stab_npages;
-	    stabFirst_ = vhdr->stab_first_page;
+	    stabNPages_ = fp.vhdr->stab_npages;
+	    stabFirst_ = fp.vhdr->stab_first_page;
 	    stabTrusted = true;
 	  }
       }
@@ -530,43 +522,19 @@ namespace cub_volmap
 	stabNPages_ = 0;
 	stabFirst_ = 0;
       }
+    return stabTrusted;
+  }
 
-    if (!headerLayoutIncompatible && stabTrusted && vhdr->volid >= 0 && vhdr->volid <= kMaxVolId)
-      {
-	volid_ = vhdr->volid;
-      }
-    else
-      {
-	volid_ = (expectedVolId >= 0 && expectedVolId <= kMaxVolId) ? static_cast<INT16> (expectedVolId) : 0;
-      }
-
-    const VolumeLayout effLayout = (vm.appliedLayout != VolumeLayout::Unknown) ? vm.appliedLayout : layout;
-    userSize_ = VolumeLayoutDetector::userAreaSize (effLayout, iopagesize_);
-    writeNsectTotal_ = nsectTotal_;
-    writeStabNPages_ = stabNPages_;
-    writeStabFirst_ = stabFirst_;
-    if (!headerLayoutIncompatible && stabTrusted)
-      {
-	const int64_t totalPages = static_cast<int64_t> (nsectTotal_) * kSectNPages;
-	const int64_t stabEnd = static_cast<int64_t> (stabFirst_) + static_cast<int64_t> (stabNPages_) - 1;
-	const int64_t sysLast = static_cast<int64_t> (vhdr->sys_lastpage);
-	const bool okSysLast = (sysLast >= 0 && sysLast >= stabEnd && sysLast < totalPages
-				&& (sysLast / kSectNPages) == (stabEnd / kSectNPages));
-	sysLastPage_ = okSysLast ? vhdr->sys_lastpage
-				 : ((stabEnd >= 0 && stabEnd < totalPages) ? static_cast<PAGEID> (stabEnd) : 0);
-      }
-    else
-      {
-	sysLastPage_ = 0;
-      }
-    if (headerLayoutIncompatible)
+  void Volume::takePurpose (const FirstPage &fp, bool incompatible)
+  {
+    if (incompatible)
       {
 	purpose_ = DB_PERMANENT_DATA_PURPOSE;
 	purposeUnknown_ = true;
       }
     else
       {
-	const INT32 rawPurposeOor = readRawVolPurpose (reinterpret_cast<const char *> (vhdr));
+	const INT32 rawPurposeOor = readRawVolPurpose (reinterpret_cast<const char *> (fp.vhdr));
 	if (rawPurposeOor == static_cast<INT32> (DB_TEMPORARY_DATA_PURPOSE))
 	  {
 	    purpose_ = DB_TEMPORARY_DATA_PURPOSE;
@@ -583,39 +551,77 @@ namespace cub_volmap
 	    purposeUnknown_ = true;
 	  }
       }
-    storageFormat_ = (effLayout == VolumeLayout::V114Plus && !headerLayoutIncompatible && stabTrusted)
-		       ? vhdr->storage_format : 0;
+  }
+
+  /* The page size in the header when it is possible for this file, else a guess. */
+  INT16 Volume::plausiblePageSize (const FirstPage &fp, int64_t fileSize)
+  {
+    INT16 candPgSzRaw = 0;
+    if (fp.magicAt32)
+      {
+	candPgSzRaw = fp.vhdr->iopagesize;
+      }
+    else
+      {
+	std::memcpy (&candPgSzRaw, fp.iopage.data () + 16 + offsetof (DISK_VOLUME_HEADER, iopagesize), sizeof (candPgSzRaw));
+      }
+    const int candPgSz = static_cast<int> (candPgSzRaw);
+    const bool validPgSz = (candPgSz >= 4096 && candPgSz <= 65536 && (candPgSz & (candPgSz - 1)) == 0
+			    && static_cast<int64_t> (candPgSz) <= fileSize);
+    return validPgSz ? static_cast<INT16> (candPgSz) : ((fileSize >= 16384) ? 16384 : 4096);
+  }
+
+  /* Out-of-range version: validate every header field against file size and render safely. */
+  bool Volume::parseOutOfRange (const FirstPage &fp, int expectedVolId, OpenError &errOut)
+  {
+    int64_t fileSize = static_cast<int64_t> (fp.got);
+    struct stat st{};
+    if (recordFileStat (st) && S_ISREG (st.st_mode) && st.st_size > 0)
+      {
+	fileSize = static_cast<int64_t> (st.st_size);
+      }
+    iopagesize_ = plausiblePageSize (fp, fileSize);
+    const bool headerLayoutIncompatible = (fp.vm.relation == VersionRelation::BelowMin || !fp.magicAt32);
+    const bool stabTrusted = takeGeometry (fp, fileSize, headerLayoutIncompatible);
+
+    if (stabTrusted && fp.vhdr->volid >= 0 && fp.vhdr->volid <= kMaxVolId)
+      {
+	volid_ = fp.vhdr->volid;
+      }
+    else
+      {
+	volid_ = (expectedVolId >= 0 && expectedVolId <= kMaxVolId) ? static_cast<INT16> (expectedVolId) : 0;
+      }
+
+    const VolumeLayout effLayout = (fp.vm.appliedLayout != VolumeLayout::Unknown) ? fp.vm.appliedLayout : fp.layout;
+    userSize_ = VolumeLayoutDetector::userAreaSize (effLayout, iopagesize_);
+    writeNsectTotal_ = nsectTotal_;
+    writeStabNPages_ = stabNPages_;
+    writeStabFirst_ = stabFirst_;
+    sysLastPage_ = 0;
+    if (stabTrusted)
+      {
+	const int64_t totalPages = static_cast<int64_t> (nsectTotal_) * kSectNPages;
+	const int64_t stabEnd = static_cast<int64_t> (stabFirst_) + static_cast<int64_t> (stabNPages_) - 1;
+	sysLastPage_ = isValidSysLastPage (fp.vhdr->sys_lastpage, nsectTotal_, stabFirst_, stabNPages_)
+			 ? fp.vhdr->sys_lastpage
+			 : ((stabEnd >= 0 && stabEnd < totalPages) ? static_cast<PAGEID> (stabEnd) : 0);
+      }
+    takePurpose (fp, headerLayoutIncompatible);
+    storageFormat_ = (effLayout == VolumeLayout::V114Plus && stabTrusted) ? fp.vhdr->storage_format : 0;
 
     unsupportedVersion_ = true;
     stabOutOfRange_ = !stabTrusted;
-    detectedVersion_ = vm.detectedVersion;
-    appliedSpec_ = vm.appliedSpec;
-    nextVolId_ = -1;
-    volFullname_.clear ();
-    nextVolFullname_.clear ();
-    if (!headerLayoutIncompatible && stabTrusted)
-      {
-	VolumeChainHeader ch;
-	if (VolumeLayoutDetector::parseChainHeader (iopage.data (), static_cast<size_t> (got), ch))
-	  {
-	    nextVolId_ = ch.nextVolId;
-	    volFullname_ = std::move (ch.volFullname);
-	    nextVolFullname_ = std::move (ch.nextVolFullname);
-	  }
-      }
+    detectedVersion_ = fp.vm.detectedVersion;
+    appliedSpec_ = fp.vm.appliedSpec;
+    takeChainHeader (fp, stabTrusted);
 
     try
       {
-	read_.allocate (static_cast<size_t> (nsectTotal_));
-	tdeBm_.assign (static_cast<size_t> (nsectTotal_), 0);
-	write_ = &read_;
-	hwmPage_ = -1;
-	if (stabTrusted)
+	allocateSectorState ();
+	if (stabTrusted && !readSectorTable ())
 	  {
-	    if (!readSectorTable ())
-	      {
-		stabOutOfRange_ = true;
-	      }
+	    stabOutOfRange_ = true;
 	  }
 	if (stabOutOfRange_)
 	  {
@@ -631,6 +637,37 @@ namespace cub_volmap
       }
     errOut.message.clear ();
     return true;
+  }
+
+  bool Volume::openAndParse (VolumeLayout layout, const VersionMatch &verMatch, int expectedVolId,
+			     OpenError &errOut)
+  {
+    errOut.cause = SkipCause::Unreadable;
+    errOut.message = "out of memory";
+
+    FirstPage fp;
+    fp.iopage.resize (64 * 1024);
+    if (!readFirstPage (fp, errOut))
+      {
+	return false;
+      }
+    const size_t magicLen = std::strlen (CUBRID_MAGIC_DATABASE_VOLUME);
+    fp.magicAt32 = (std::strncmp (fp.vhdr->magic, CUBRID_MAGIC_DATABASE_VOLUME, magicLen) == 0);
+    const bool magicAt16 = (std::strncmp (fp.iopage.data () + 16, CUBRID_MAGIC_DATABASE_VOLUME, magicLen) == 0);
+    fp.layout = layout;
+    fp.vm = verMatch;
+    if (fp.vm.relation == VersionRelation::Unknown && !fp.magicAt32 && magicAt16)
+      {
+	fp.vm = VolumeLayoutDetector::makeBelowMinMatch ("9.x");
+      }
+    const bool outOfRange = (fp.vm.relation != VersionRelation::Unknown && !fp.vm.supported);
+    if (!fp.magicAt32 && !(outOfRange && magicAt16))
+      {
+	errOut.message = "not a CUBRID volume (bad magic)";
+	errOut.cause = SkipCause::Damaged;
+	return false;
+      }
+    return outOfRange ? parseOutOfRange (fp, expectedVolId, errOut) : parseSupported (fp, errOut);
   }
 
   bool Volume::mincoreTrusted ()
