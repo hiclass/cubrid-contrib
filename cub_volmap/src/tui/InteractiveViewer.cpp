@@ -2645,7 +2645,10 @@ namespace cub_volmap
     const bool busy = io_.isBusy ();
     try
       {
-	(void)discovery_.stepProgressive (busy ? 128 : 1024, idle && !busy, false, busy);
+	const int rate = busy ? IoThrottle::busyRateMbS (opts_.ioLimitMbS) : opts_.ioLimitMbS;
+	fallbackThrottle_.setRateMbS (rate);
+	(void)discovery_.stepProgressive (busy ? 128 : 1024, idle && !busy, false, busy,
+					  (rate > 0) ? &fallbackThrottle_ : nullptr);
       }
     catch (const std::bad_alloc &)
       {

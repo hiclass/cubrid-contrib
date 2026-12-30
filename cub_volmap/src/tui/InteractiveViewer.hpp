@@ -220,6 +220,7 @@ namespace cub_volmap
       int fvW_ = kFvMinW;
       int ovLeftPrev_ = -1;
       OverlayLayout ovLayout_;
+      IoThrottle fallbackThrottle_;	/* --io-limit when the worker thread could not start */
       GridWindow sectGrid_{kOvPageW, 2, 0, false};
       GridWindow pageGrid_{kOvPageW, 1, 0, false};
       PreviewPanel sectPanel_;
