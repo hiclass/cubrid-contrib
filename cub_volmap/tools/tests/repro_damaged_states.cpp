@@ -559,6 +559,7 @@ namespace
     int go[2];
     CHECK (::pipe (go) == 0);
     const pid_t p = ::fork ();
+    CHECK (p >= 0);	/* kill (-1) below would reach every process */
     if (p == 0)
       {
 	char c;
