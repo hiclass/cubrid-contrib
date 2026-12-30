@@ -209,7 +209,7 @@ namespace cub_volmap
     const auto *vhdr = reinterpret_cast<const DISK_VOLUME_HEADER *> (iopage.data () + userAreaOffset ());
     if (std::strncmp (vhdr->magic, CUBRID_MAGIC_DATABASE_VOLUME, std::strlen (CUBRID_MAGIC_DATABASE_VOLUME)) != 0
 	|| vhdr->volid != volid_ || vhdr->iopagesize != iopagesize_ || vhdr->sect_npgs != kSectNPages
-	|| vhdr->stab_npages <= 0 || vhdr->stab_first_page < 0 || vhdr->nsect_total <= writeNSectTotal ()
+	|| vhdr->stab_npages <= 0 || vhdr->stab_first_page != kStabFirstPage || vhdr->nsect_total <= writeNSectTotal ()
 	|| vhdr->nsect_total > INT32_MAX / kSectNPages)
       {
 	return false;
@@ -301,17 +301,24 @@ namespace cub_volmap
       const bool badPageSize = (pgSz < 4096 || pgSz > 65536 || (pgSz & (pgSz - 1)) != 0);
       const bool badBasic = (vhdr->sect_npgs != kSectNPages || badPageSize || vhdr->nsect_total <= 0
 			     || vhdr->nsect_total > INT32_MAX / kSectNPages || vhdr->stab_npages <= 0
-			     || vhdr->stab_first_page < 0 || vhdr->volid < 0 || vhdr->volid > kMaxVolId);
+			     || vhdr->volid < 0 || vhdr->volid > kMaxVolId);
+      const bool badStabFirst = !badBasic && vhdr->stab_first_page != kStabFirstPage;
       bool badSysLast = false;
-      if (!badBasic)
+      if (!badBasic && !badStabFirst)
 	{
 	  badSysLast = !isValidSysLastPage (vhdr->sys_lastpage, vhdr->nsect_total, vhdr->stab_first_page,
 					    vhdr->stab_npages);
 	}
-      if (badBasic || badSysLast)
+      if (badBasic || badStabFirst || badSysLast)
 	{
 	  char buf[200];
-	  if (badSysLast)
+	  if (badStabFirst)
+	    {
+	      std::snprintf (buf, sizeof (buf), "header self-check failed (invalid stab_first_page=%d)",
+			     static_cast<int> (vhdr->stab_first_page));
+	      errOut.cause = !versionKnown ? SkipCause::Unrecognized : SkipCause::Damaged;
+	    }
+	  else if (badSysLast)
 	    {
 	      std::snprintf (buf, sizeof (buf), "header self-check failed (invalid sys_lastpage=%d)",
 			     static_cast<int> (vhdr->sys_lastpage));
@@ -502,8 +509,11 @@ namespace cub_volmap
 	&& static_cast<uint64_t> (fp.vhdr->nsect_total) <= fileMaxSects)
       {
 	nsectTotal_ = fp.vhdr->nsect_total;
-	const uint64_t maxReasonableStab = (static_cast<uint64_t> (nsectTotal_) / (8 * 1024)) + 16;
-	if (fp.vhdr->stab_npages > 0 && fp.vhdr->stab_first_page >= 0
+	/* the engine sizes the table for nsect_max, which a volume that can still grow has above nsect_total */
+	const bool maxValid = (fp.vhdr->nsect_max >= nsectTotal_ && fp.vhdr->nsect_max <= INT32_MAX / kSectNPages);
+	const uint64_t tableSects = static_cast<uint64_t> (maxValid ? fp.vhdr->nsect_max : nsectTotal_);
+	const uint64_t maxReasonableStab = (tableSects / (8 * 1024)) + 16;
+	if (fp.vhdr->stab_npages > 0 && fp.vhdr->stab_first_page > 0
 	    && static_cast<uint64_t> (fp.vhdr->stab_npages) <= maxReasonableStab
 	    && static_cast<uint64_t> (fp.vhdr->stab_first_page) + static_cast<uint64_t> (fp.vhdr->stab_npages) <= filePages)
 	  {

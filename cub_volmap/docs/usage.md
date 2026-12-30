@@ -309,7 +309,7 @@ JSON 최상위에는 정수 필드 `"schema_version": 1` 이 포함된다.
 | `files` | array | 파일별 통계 (`vfid`, `type`, `class`, `index`, `pages_total`, `pages_user`, `pages_free`, `pages_ftab`, `sectors`, `alloc_pages`, `tracked`: `true`\|`"deleted"`\|`false`\|`null`) |
 | `by_kind` | object | 파일 종류별 집계 (`data`, `index`, `catalog`, `system`, `temp`) |
 | `compaction_priority` | array | 영구 볼륨 대상 단편화·정비 우선순위 후보 목록 (임시 볼륨 제외). 항목별 `sectors`, `extents`(이어진 구간 수), `extents_per_1k_sectors`, `ideal_sequential_reads`, `actual_extent_starts`, `interleaved_with`(가장 많이 끼어 있는 객체), `boundaries`(그 객체와의 경계 수) |
-| `skipped_volumes` | array | 열지 못한 볼륨 목록 (`listed_volid`, `path`, `damaged`, `cause`, `reason`; vinf 없는 체인 끊김·볼륨 0 누락 포함. cubrid.conf 의 temp_volume_path 디렉터리를 열 수 없으면 `listed_volid: -1`, `path` = 그 디렉터리인 항목 1개) |
+| `skipped_volumes` | array | 열지 못한 볼륨 목록 (`listed_volid`, `path`, `damaged`, `cause`, `reason`; vinf 없는 체인 끊김·볼륨 0 누락 포함. cubrid.conf 의 temp_volume_path 디렉터리를 열 수 없으면 `listed_volid: -1`, `path` = 그 디렉터리인 항목 1개, 볼륨 체인이 순환하면 `listed_volid: -1`, `path` = `(volumes after the cut)` 인 항목 1개) |
 | `findings` | array | 진단 소견 객체 배열 (`finding` 키로 구분) |
 | `notes` | array | 정보성·범위 참고 항목 배열 (`note` 키로 구분, 3절의 note 표 참고 — `unsupported_volume_version`·`storage_format_unsupported` 만 종료코드 `3`) |
 
@@ -360,6 +360,7 @@ cub_volmap /path/to/olddb_vinf                          # 서버 없는 장비�
   | `vol N not found beside vinf (stored path not used: P)` | 사본 옆에 볼륨 N 이 없다. 원본 P 는 열지 않았다 | 3 |
   | `chain: vol N using basename fallback P (header: Q)` | 헤더의 Q 대신 연 디렉터리의 P 를 열었다 | 영향 없음 |
   | `chain broken at vol N: P` / `single volume (vol 0 not found)` | 체인을 더 따라가지 못했다 / 볼륨 0 을 찾지 못해 1개만 열었다 | 3 |
+  | `chain cut: the header of vol N names vol M, already in the chain, as the next volume` | 헤더의 다음 볼륨 번호가 이미 지나온 볼륨을 가리킨다. 그 뒤에 볼륨이 더 있는지 알 수 없다(`skipped_volumes` 에 `listed_volid` -1 로 기록) | 3 |
   | `active log not found: P` | `_lgat` 이 없어 릴리스·체크포인트·잠금 정보를 볼 수 없다 | 영향 없음 |
   | `temp_volume_path of the original not used: D` | cubrid.conf 의 임시 볼륨 경로는 원본의 것이라 쓰지 않았다 | 영향 없음 |
 

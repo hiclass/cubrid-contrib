@@ -49,6 +49,8 @@ namespace cub_volmap
 {
   /* Highest volid the engine issues: LOG_MAX_DBVOLID = VOLID_MAX - 1 = SHRT_MAX - 1. */
   constexpr int kMaxVolId = 32766;
+  /* DISK_VOLHEADER_PAGE + 1 in every version; page 0 is the volume header. */
+  constexpr int kStabFirstPage = 1;
   /* Vinf entry naming the active log: LOG_DBLOG_ACTIVE_VOLID */
   constexpr int kActiveLogVolId = -2;
   /* Pages sampled to decide whether the page watermark is present */

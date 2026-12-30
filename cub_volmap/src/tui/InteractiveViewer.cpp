@@ -2152,7 +2152,7 @@ namespace cub_volmap
 	    if (opts_.volFilter.isSelected (sk.listedVolId))
 	      {
 		lines.emplace_back ("  - "
-		                    + (sk.listedVolId < 0 ? std::string ("[temp dir] ")
+		                    + (sk.listedVolId < 0 ? std::string (sk.fromTempScan ? "[temp dir] " : "[chain] ")
 		                                          : "[vol " + std::to_string (sk.listedVolId) + "] ")
 		                    + sk.path + ": " + sk.reason);
 	      }

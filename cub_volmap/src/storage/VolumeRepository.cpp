@@ -986,6 +986,19 @@ namespace cub_volmap
 	return;
       }
 
+    /* The volumes after this point are unknown, so the result must not pass for a complete one. */
+    const std::string cutPrefix = "chain cut: ";
+    eraseNonTempSkip (-1);
+    chainNotes_.erase (std::remove_if (chainNotes_.begin (), chainNotes_.end (),
+				       [&cutPrefix] (const std::string &n) {
+					 return n.compare (0, cutPrefix.size (), cutPrefix) == 0;
+				       }),
+		       chainNotes_.end ());
+    const auto cutChain = [this, &cutPrefix] (const std::string &why) {
+      appendChainNoteUnique (cutPrefix + why);
+      recordNonTempSkip (SkippedVolume{"(volumes after the cut)", -1, SkipCause::Unreadable, cutPrefix + why, false, {}});
+    };
+
     std::vector<INT16> seen;
     for (const auto &v : vols_)
       {
@@ -1000,13 +1013,11 @@ namespace cub_volmap
 	const std::string storedNext = cur.nextVolFullname;
 	if (std::find (seen.begin (), seen.end (), nextId) != seen.end ())
 	  {
+	    cutChain ("the header of vol " + std::to_string (cur.volid) + " names vol " + std::to_string (nextId)
+		      + ", already in the chain, as the next volume");
 	    break;
 	  }
 	seen.push_back (nextId);
-	if (findByVolId (nextId) != nullptr)
-	  {
-	    break;
-	  }
 	if (storedNext.empty ())
 	  {
 	    appendChainNoteUnique ("chain broken at vol " + std::to_string (nextId) + ": (empty header path)");
@@ -1051,7 +1062,7 @@ namespace cub_volmap
     if (cur.valid && cur.nextVolId >= 0 && seen.size () >= static_cast<size_t> (kMaxChainHops)
 	&& std::find (seen.begin (), seen.end (), cur.nextVolId) == seen.end ())
       {
-	appendChainNoteUnique ("chain truncated at " + std::to_string (kMaxChainHops) + " volumes");
+	cutChain ("more than " + std::to_string (kMaxChainHops) + " volumes");
       }
   }
 
