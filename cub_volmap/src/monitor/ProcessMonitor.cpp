@@ -91,6 +91,28 @@ namespace cub_volmap
       const size_t slash = s.rfind ('/');
       return (slash == std::string::npos) ? "" : s.substr (0, slash);
     }
+
+    /* Field 22 of /proc/<pid>/stat; rest starts right after the command name. -1 when it is not there. */
+    long long statStarttime (const char *rest)
+    {
+      const char *p = rest;
+      for (int field = 3; *p != '\0'; field++)
+	{
+	  while (*p == ' ')
+	    {
+	      p++;
+	    }
+	  if (field == 22)
+	    {
+	      return std::atoll (p);
+	    }
+	  while (*p != '\0' && *p != ' ')
+	    {
+	      p++;
+	    }
+	}
+      return -1;
+    }
   }
 
   int ProcessMonitor::readCmdline (pid_t pid, char *buf, size_t bufsz, char **argv, int maxargv, bool &deniedOut)
@@ -165,24 +187,8 @@ namespace cub_volmap
       {
 	commOut.assign (open0 + 1, p);
       }
-    p++;
-    for (int field = 3; *p != '\0'; field++)
-      {
-	while (*p == ' ')
-	  {
-	    p++;
-	  }
-	if (field == 22)
-	  {
-	    startOut = std::atoll (p);
-	    return startOut >= 0;
-	  }
-	while (*p != '\0' && *p != ' ')
-	  {
-	    p++;
-	  }
-      }
-    return false;
+    startOut = statStarttime (p + 1);
+    return startOut >= 0;
   }
 
   long ProcessMonitor::readProcessElapsed (pid_t pid)
@@ -584,44 +590,106 @@ namespace cub_volmap
 	}
       return true;
     }
+
+    /* Index in kUtilNames when the command line runs a utility on dbName, else -1. */
+    int utilityOnDb (int argc, char **argv, const std::string &dbName)
+    {
+      const char *const a0 = FormatUtil::basenameOf (argv[0]);
+      if (std::strcmp (a0, "cub_admin") != 0 && std::strcmp (a0, "cubrid") != 0)
+	{
+	  return -1;
+	}
+      int ui = 0;
+      for (; kUtilNames[ui] != nullptr; ui++)
+	{
+	  if (std::strcmp (argv[1], kUtilNames[ui]) == 0)
+	    {
+	      break;
+	    }
+	}
+      if (kUtilNames[ui] == nullptr)
+	{
+	  return -1;
+	}
+      bool endOfOpts = false;
+      for (int k = 2; k < argc; k++)
+	{
+	  if (!endOfOpts && std::strcmp (argv[k], "--") == 0)
+	    {
+	      endOfOpts = true;
+	      continue;
+	    }
+	  if (!endOfOpts && isValueOption (kUtilNames[ui], argv[k]))
+	    {
+	      k++;
+	      continue;
+	    }
+	  if ((endOfOpts || argv[k][0] != '-')
+	      && (dbName == argv[k]
+		  || (std::strncmp (argv[k], dbName.c_str (), dbName.size ()) == 0
+		      && argv[k][dbName.size ()] == '@')))
+	    {
+	      return ui;
+	    }
+	}
+      return -1;
+    }
   } // namespace
 
-  void ProcessMonitor::scan (const std::string &dbName, const std::string &dbRelease, const std::string &activeLogPath,
-			     const std::vector<FileId> &volFiles)
+  /* What one scan has found so far. */
+  struct ProcessMonitor::ScanPass
   {
+    DIR *proc = nullptr;
     ProcessSnapshot np;
-    np.sampledAt = std::time (nullptr);
-
-    DIR *d = opendir ("/proc");
-    if (d == nullptr || dbName.empty ())
-      {
-	if (d != nullptr)
-	  {
-	    closedir (d);
-	  }
-	snap_ = np;
-	return;
-      }
-
-    if (cachedDbName_ != dbName)
-      {
-	cachedDbName_ = dbName;
-	procCache_.clear ();
-	lastRegPid_ = 0;
-	lastRegStarttime_ = -1;
-	lastRegResult_ = 0;
-	regAge_ = 0;
-	lastFdFiles_.clear ();
-	lastFdCands_.clear ();
-	lastFdMatchedPid_ = 0;
-      }
-    scanGen_++;
-    np.scanned = true;
     bool sawProcDenied = false;
     std::vector<CandKey> serverCands;
     std::vector<std::pair<pid_t, int>> utilCands; // pid, index in kUtilNames
+    std::vector<FileId> files;		/* the active log first, when it can be opened */
+    bool logSeen = false;
+    long long serverStarttime = -1;
+
+    void addCandidate (pid_t pid, const CachedProcEntry &ent)
+    {
+      if (ent.isServer)
+	{
+	  serverCands.push_back (CandKey{pid, ent.starttime, ent.sameName});
+	}
+      else if (ent.utilIdx >= 0)
+	{
+	  utilCands.emplace_back (pid, ent.utilIdx);
+	}
+    }
+
+    void attribute (pid_t pid)
+    {
+      for (const auto &c : serverCands)
+	{
+	  if (c.pid == pid)
+	    {
+	      np.serverPid = pid;
+	      serverStarttime = c.starttime;
+	    }
+	}
+    }
+  };
+
+  void ProcessMonitor::resetCaches (const std::string &dbName)
+  {
+    cachedDbName_ = dbName;
+    procCache_.clear ();
+    lastRegPid_ = 0;
+    lastRegStarttime_ = -1;
+    lastRegResult_ = 0;
+    regAge_ = 0;
+    lastFdFiles_.clear ();
+    lastFdCands_.clear ();
+    lastFdMatchedPid_ = 0;
+  }
+
+  void ProcessMonitor::collectCandidates (const std::string &dbName, ScanPass &pass)
+  {
     struct dirent *de = nullptr;
-    while ((de = readdir (d)) != nullptr)
+    while ((de = readdir (pass.proc)) != nullptr)
       {
 	if (de->d_name[0] < '1' || de->d_name[0] > '9')
 	  {
@@ -630,78 +698,31 @@ namespace cub_volmap
 	const pid_t pid = static_cast<pid_t> (std::atol (de->d_name));
 	long long stTime = -1;
 	std::string comm;
-	const bool haveSt = readProcStarttime (pid, stTime, comm, sawProcDenied);
+	const bool haveSt = readProcStarttime (pid, stTime, comm, pass.sawProcDenied);
 	if (haveSt)
 	  {
 	    auto it = procCache_.find (pid);
 	    if (it != procCache_.end () && it->second.starttime == stTime && it->second.comm == comm)
 	      {
 		it->second.seenGen = scanGen_;
-		if (it->second.isServer)
-		  {
-		    serverCands.push_back (CandKey{pid, stTime, it->second.sameName});
-		  }
-		else if (it->second.utilIdx >= 0)
-		  {
-		    utilCands.emplace_back (pid, it->second.utilIdx);
-		  }
+		pass.addCandidate (pid, it->second);
 		continue;
 	      }
 	  }
 
 	char buf[4096];
 	char *argv[64];
-	const int argc = readCmdline (pid, buf, sizeof (buf), argv, 64, sawProcDenied);
+	const int argc = readCmdline (pid, buf, sizeof (buf), argv, 64, pass.sawProcDenied);
 	CachedProcEntry ent;
 	ent.starttime = stTime;
 	ent.comm = comm;
 	ent.seenGen = scanGen_;
 	if (argc >= 2)
 	  {
-	    const char *a0 = FormatUtil::basenameOf (argv[0]);
-	    if (std::strcmp (a0, "cub_server") == 0)
-	      {
-		ent.isServer = true;
-		ent.sameName = (dbName == argv[1]);
-		serverCands.push_back (CandKey{pid, stTime, ent.sameName});
-	      }
-	    else if (std::strcmp (a0, "cub_admin") == 0 || std::strcmp (a0, "cubrid") == 0)
-	      {
-		int ui = 0;
-		for (; kUtilNames[ui] != nullptr; ui++)
-		  {
-		    if (std::strcmp (argv[1], kUtilNames[ui]) == 0)
-		      {
-			break;
-		      }
-		  }
-		if (kUtilNames[ui] != nullptr)
-		  {
-		    bool endOfOpts = false;
-		    for (int k = 2; k < argc; k++)
-		      {
-			if (!endOfOpts && std::strcmp (argv[k], "--") == 0)
-			  {
-			    endOfOpts = true;
-			    continue;
-			  }
-			if (!endOfOpts && isValueOption (kUtilNames[ui], argv[k]))
-			  {
-			    k++;
-			    continue;
-			  }
-			if ((endOfOpts || argv[k][0] != '-')
-			    && (dbName == argv[k]
-				|| (std::strncmp (argv[k], dbName.c_str (), dbName.size ()) == 0
-				    && argv[k][dbName.size ()] == '@')))
-			  {
-			    ent.utilIdx = ui;
-			    utilCands.emplace_back (pid, ui);
-			    break;
-			  }
-		      }
-		  }
-	      }
+	    ent.isServer = std::strcmp (FormatUtil::basenameOf (argv[0]), "cub_server") == 0;
+	    ent.sameName = ent.isServer && dbName == argv[1];
+	    ent.utilIdx = utilityOnDb (argc, argv, dbName);
+	    pass.addCandidate (pid, ent);
 	  }
 	/* right after exec the new name can be there before the arguments */
 	if (haveSt && (argc >= 1 || comm.compare (0, 3, "cub") != 0))
@@ -709,23 +730,27 @@ namespace cub_volmap
 	    procCache_[pid] = ent;
 	  }
       }
-    closedir (d);
+  }
+
+  void ProcessMonitor::dropUnseenProcesses ()
+  {
     for (auto it = procCache_.begin (); it != procCache_.end ();)
       {
 	it = (it->second.seenGen == scanGen_) ? std::next (it) : procCache_.erase (it);
       }
+  }
 
-    std::vector<FileId> files = volFiles;
-    bool logSeen = false;
-    np.logLockPid = -1;
+  void ProcessMonitor::probeLogLock (const std::string &activeLogPath, ScanPass &pass)
+  {
+    ProcessSnapshot &np = pass.np;
     const int lgFd = activeLogPath.empty () ? -1 : open (activeLogPath.c_str (), O_RDONLY | O_CLOEXEC);
     if (lgFd >= 0)
       {
 	struct stat lgSt{};
 	if (fstat (lgFd, &lgSt) == 0)
 	  {
-	    logSeen = true;
-	    files.insert (files.begin (), FileId{lgSt.st_dev, lgSt.st_ino});
+	    pass.logSeen = true;
+	    pass.files.insert (pass.files.begin (), FileId{lgSt.st_dev, lgSt.st_ino});
 	  }
 	struct flock fl;
 	std::memset (&fl, 0, sizeof (fl));
@@ -739,45 +764,38 @@ namespace cub_volmap
 	  }
 	close (lgFd);
       }
+  }
 
-    long long serverStarttime = -1;
-    auto attribute = [&] (pid_t pid) {
-      for (const auto &c : serverCands)
-	{
-	  if (c.pid == pid)
-	    {
-	      np.serverPid = pid;
-	      serverStarttime = c.starttime;
-	    }
-	}
-    };
+  void ProcessMonitor::attributeServer (ScanPass &pass)
+  {
+    ProcessSnapshot &np = pass.np;
     if (np.logLockPid > 0)
       {
-	attribute (np.logLockPid);
+	pass.attribute (np.logLockPid);
       }
-    if (np.serverPid == 0 && !files.empty () && !serverCands.empty ())
+    if (np.serverPid == 0 && !pass.files.empty () && !pass.serverCands.empty ())
       {
-	if (lastFdMatchedPid_ > 0 && files == lastFdFiles_ && serverCands == lastFdCands_)
+	if (lastFdMatchedPid_ > 0 && pass.files == lastFdFiles_ && pass.serverCands == lastFdCands_)
 	  {
-	    attribute (lastFdMatchedPid_);
+	    pass.attribute (lastFdMatchedPid_);
 	  }
 	else
 	  {
 	    bool sawFdDenied = false;
-	    for (const auto &cand : serverCands)
+	    for (const auto &cand : pass.serverCands)
 	      {
-		const FdMatchResult mr = processHoldsAny (cand.pid, files);
+		const FdMatchResult mr = processHoldsAny (cand.pid, pass.files);
 		if (mr == FdMatchResult::Matched)
 		  {
-		    attribute (cand.pid);
+		    pass.attribute (cand.pid);
 		    break;
 		  }
 		/* Another database's server says nothing about this one, unless there is no log to test. */
-		sawFdDenied = sawFdDenied || (mr == FdMatchResult::Denied && (cand.sameName || !logSeen));
+		sawFdDenied = sawFdDenied || (mr == FdMatchResult::Denied && (cand.sameName || !pass.logSeen));
 	      }
 	    np.procRestricted = (np.serverPid == 0 && sawFdDenied);
-	    lastFdFiles_ = files;
-	    lastFdCands_ = serverCands;
+	    lastFdFiles_ = pass.files;
+	    lastFdCands_ = pass.serverCands;
 	    lastFdMatchedPid_ = np.serverPid;
 	  }
       }
@@ -785,28 +803,32 @@ namespace cub_volmap
       {
 	np.lockHolderHidden = false;
       }
-    else if (geteuid () != 0 && (sawProcDenied || isProcHidePidRestricted ()))
+    else if (geteuid () != 0 && (pass.sawProcDenied || isProcHidePidRestricted ()))
       {
 	np.procRestricted = true;
       }
+  }
 
-    /* A utility is ours when it works through our server, or holds our files itself (standalone mode). */
+  /* A utility is ours when it works through our server, or holds our files itself (standalone mode). */
+  void ProcessMonitor::selectUtility (ScanPass &pass)
+  {
+    ProcessSnapshot &np = pass.np;
     bool otherSameName = false;
-    for (const auto &c : serverCands)
+    for (const auto &c : pass.serverCands)
       {
 	otherSameName = otherSameName || (c.sameName && c.pid != np.serverPid);
       }
     const std::string srvDir = (np.serverPid > 0 && otherSameName) ? exeDir (np.serverPid) : "";
-    for (const auto &u : utilCands)
+    for (const auto &u : pass.utilCands)
       {
 	bool ours = (u.first == np.logLockPid);
 	if (!ours && np.serverPid > 0)
 	  {
 	    ours = srvDir.empty () || exeDir (u.first) == srvDir;
 	  }
-	else if (!ours && !files.empty ())
+	else if (!ours && !pass.files.empty ())
 	  {
-	    const FdMatchResult mr = processHoldsAny (u.first, files);
+	    const FdMatchResult mr = processHoldsAny (u.first, pass.files);
 	    ours = (mr == FdMatchResult::Matched);
 	    np.procRestricted = np.procRestricted || mr == FdMatchResult::Denied;
 	  }
@@ -818,7 +840,11 @@ namespace cub_volmap
 	    np.utilElapsed = el;
 	  }
       }
+  }
 
+  void ProcessMonitor::checkRegistration (const std::string &dbRelease, ScanPass &pass)
+  {
+    ProcessSnapshot &np = pass.np;
     if (np.serverPid > 0)
       {
 	np.serverElapsed = readProcessElapsed (np.serverPid);
@@ -833,7 +859,7 @@ namespace cub_volmap
 	  }
 	/* Reuse /proc/<pid>/net/unix result for 10 ticks when the same server PID is confirmed registered;
 	 * always re-check every tick when unverified/not_registered so recovery completion is noticed quickly. */
-	else if (np.serverPid == lastRegPid_ && serverStarttime >= 0 && serverStarttime == lastRegStarttime_
+	else if (np.serverPid == lastRegPid_ && pass.serverStarttime >= 0 && pass.serverStarttime == lastRegStarttime_
 		 && lastRegResult_ == 1 && regAge_ < 9)
 	  {
 	    regAge_++;
@@ -847,7 +873,7 @@ namespace cub_volmap
 		np.serverRegistered = -1; // may be a release that does not register this way
 	      }
 	    lastRegPid_ = np.serverPid;
-	    lastRegStarttime_ = serverStarttime;
+	    lastRegStarttime_ = pass.serverStarttime;
 	    lastRegResult_ = np.serverRegistered;
 	    regAge_ = 0;
 	  }
@@ -858,7 +884,42 @@ namespace cub_volmap
 	lastRegResult_ = 0;
 	regAge_ = 0;
       }
-    snap_ = std::move (np);
+  }
+
+  void ProcessMonitor::scan (const std::string &dbName, const std::string &dbRelease, const std::string &activeLogPath,
+			     const std::vector<FileId> &volFiles)
+  {
+    ScanPass pass;
+    pass.np.sampledAt = std::time (nullptr);
+
+    pass.proc = opendir ("/proc");
+    if (pass.proc == nullptr || dbName.empty ())
+      {
+	if (pass.proc != nullptr)
+	  {
+	    closedir (pass.proc);
+	  }
+	snap_ = pass.np;
+	return;
+      }
+
+    if (cachedDbName_ != dbName)
+      {
+	resetCaches (dbName);
+      }
+    scanGen_++;
+    pass.np.scanned = true;
+    collectCandidates (dbName, pass);
+    closedir (pass.proc);
+    dropUnseenProcesses ();
+
+    pass.files = volFiles;
+    pass.np.logLockPid = -1;
+    probeLogLock (activeLogPath, pass);
+    attributeServer (pass);
+    selectUtility (pass);
+    checkRegistration (dbRelease, pass);
+    snap_ = std::move (pass.np);
   }
 
   std::string ProcessMonitor::serverStateDescription (int shutdownState) const

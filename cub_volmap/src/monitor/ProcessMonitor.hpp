@@ -93,6 +93,16 @@ namespace cub_volmap
       static long readProcessElapsed (pid_t pid);
       static int isServerRegistered (pid_t pid);
 
+      /* Steps of scan (), in this order. */
+      struct ScanPass;
+      void resetCaches (const std::string &dbName);
+      void collectCandidates (const std::string &dbName, ScanPass &pass);
+      void dropUnseenProcesses ();
+      static void probeLogLock (const std::string &activeLogPath, ScanPass &pass);
+      void attributeServer (ScanPass &pass);
+      static void selectUtility (ScanPass &pass);
+      void checkRegistration (const std::string &dbRelease, ScanPass &pass);
+
       ProcessSnapshot snap_;
       std::string cachedDbName_;
       uint64_t scanGen_ = 0;
