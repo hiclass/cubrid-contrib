@@ -40,6 +40,7 @@ namespace cub_volmap
     bool scanned = false;
     bool procRestricted = false;
     bool lockHolderHidden = false; // the active log is locked by a process of another pid namespace
+    bool lockHolderUnknown = false; // ... by logLockPid, neither our server nor a known utility
     pid_t serverPid = 0;
     int serverRegistered = 0; // 1 registered, 0 not, -1 not observable (<11.1)
     pid_t logLockPid = -1;    // holder of active log write lock, 0 nobody, -1 unchecked or not identifiable

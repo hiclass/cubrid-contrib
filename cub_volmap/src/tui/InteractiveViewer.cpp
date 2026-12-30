@@ -178,6 +178,14 @@ namespace cub_volmap
 	fvW_ = cap;
 	forceFull_ = true;
       }
+    const bool fvOutside
+	= (OverlayLayout::placeX (scrCols, mapw_ + 4, fvW_ + 4, false, maph_, scrRows) == mapw_ + 6);
+    const int fvLeftNow = !fileViewOn_ ? -1 : fvOutside ? 2 : ((curX_ >= mapw_ / 2) ? 1 : 0);
+    if (fvLeftNow != fvLeftPrev_)
+      {
+	fvLeftPrev_ = fvLeftNow;
+	forceFull_ = true;
+      }
 
     /* Drill-down panel layout. */
     const OverlayLayout prevOv = ovLayout_;
@@ -286,7 +294,12 @@ namespace cub_volmap
       {
 	fvSel_ = fileList_.empty () ? 0 : (fileList_.count () - 1);
       }
+    const int prevFocus = highlight_.focusFile;
     highlight_.focusFile = fileList_.empty () ? -1 : fileList_.row (fvSel_).fileIdx;
+    if (highlight_.focusFile != prevFocus)
+      {
+	forceFull_ = true;	/* the map marks the cells of this file and its class */
+      }
     if (highlight_.focusFile >= 0 && !OID_ISNULL (&files_[highlight_.focusFile].classOid))
       {
 	highlight_.markClassOn = true;
@@ -435,7 +448,9 @@ namespace cub_volmap
 	sectGrid_.w = std::max (1, sectPanel_.width ());
 	sectGrid_.rows = std::max (1, sectPanel_.rows ());
 	const long vis = static_cast<long> (sectGrid_.w) * sectGrid_.rows;
-	const long tot = std::max (perPages_, vis);
+	/* the last cell of the map can reach past the end of the volume */
+	const long cellPages = std::max (1L, std::min (perPages_, totalPages - cellP0));
+	const long tot = std::max (cellPages, vis);
 	sectGrid_.clamp (static_cast<int> (tot), (ovPgOut >= 0) ? static_cast<int> (ovPgOut - cellP0) : -1);
 
 	const long base = cellP0 + sectGrid_.base;
@@ -460,7 +475,7 @@ namespace cub_volmap
 	    }
 	}
 	sectPanel_.selLo = cellP0;
-	sectPanel_.selHi = cellP0 + perPages_ - 1;
+	sectPanel_.selHi = cellP0 + cellPages - 1;
 	sectPanel_.basePg = base;
 	int pselCell = -1;
 	int pselTone = tone0;
@@ -1089,7 +1104,7 @@ namespace cub_volmap
   }
 
   bool
-  InteractiveViewer::reconcileVolumeIndex (INT16 prevVolId)
+  InteractiveViewer::reconcileVolumeIndex (INT16 prevVolId, uint64_t prevInstance)
   {
     fvCacheValid_ = false;
     sectPanel_.invalidateCache ();
@@ -1115,8 +1130,9 @@ namespace cub_volmap
     if (newVi >= 0)
       {
 	vi_ = newVi;
-	if (newVi != oldVi)
+	if (newVi != oldVi || vols_.at (newVi).instanceId () != prevInstance)
 	  {
+	    highlight_.chain.clear ();
 	    l0PselCell_ = -1;
     l0PselSect_ = 0;
     l0Psel_ = 0;
@@ -1182,6 +1198,7 @@ namespace cub_volmap
 	return false;
       }
     const INT16 prevVolId = (vi_ >= 0 && vi_ < vols_.count ()) ? vols_.at (vi_).volId () : -1;
+    const uint64_t prevInstance = (prevVolId >= 0) ? vols_.at (vi_).instanceId () : 0;
     bool ran = false;
     workers.endUiRead ();
     const bool listChanged = workers.runWithListBarrier (
@@ -1205,7 +1222,7 @@ namespace cub_volmap
       {
 	return false;
       }
-    if (!reconcileVolumeIndex (prevVolId))
+    if (!reconcileVolumeIndex (prevVolId, prevInstance))
       {
 	volsEmptyOut = true;
 	return true;
@@ -1239,6 +1256,7 @@ namespace cub_volmap
       }
 
     const INT16 prevVolId = (vi_ >= 0 && vi_ < vols_.count ()) ? vols_.at (vi_).volId () : -1;
+    const uint64_t prevInstance = (prevVolId >= 0) ? vols_.at (vi_).instanceId () : 0;
     bool barrierRan = false;
     workers.endUiRead ();
     const bool listChanged = workers.runWithListBarrier (
@@ -1262,7 +1280,7 @@ namespace cub_volmap
 	pendingTempRescan_ = false;
 	if (listChanged)
 	  {
-	    if (!reconcileVolumeIndex (prevVolId))
+	    if (!reconcileVolumeIndex (prevVolId, prevInstance))
 	      {
 		return false;
 	      }
@@ -1431,7 +1449,7 @@ namespace cub_volmap
 	    const int gws = (sectPanel_.width () > 0) ? sectPanel_.width () : ovWCur_;
 	    const int prow = my - g.b1y;
 	    const long vis = static_cast<long> (gws) * srows;
-	    const long gridTotal = std::max (perPages_, vis);
+	    const long gridTotal = std::max (sectPanel_.selHi - sectPanel_.selLo + 1, vis);
 	    const long pk = static_cast<long> (sectGrid_.base) + static_cast<long> (prow) * gws + ocol;
 	    if (sectGrid_.more && prow == srows - 1 && ocol == gws - 1)
 	      {
@@ -1529,7 +1547,7 @@ namespace cub_volmap
 	  {
 	    rr = read (0, &seq[n], 1);
 	  }
-	while (rr < 0 && errno == EINTR);
+	while (rr < 0 && errno == EINTR && !TerminalGuard::isResized ());	/* after SIGCONT the read has no timeout */
 	if (rr <= 0)
 	  {
 	    break;
@@ -2961,7 +2979,7 @@ namespace cub_volmap
 	    {
 	      r2 = read (0, &dst, 1);
 	    }
-	  while (r2 < 0 && errno == EINTR);
+	  while (r2 < 0 && errno == EINTR && !TerminalGuard::isResized ());
 	  return r2 == 1;
 	};
 	const bool got2 = (readByteRetry (k2) && readByteRetry (k3));
@@ -3069,6 +3087,10 @@ namespace cub_volmap
 	    const WakeupAction wa = handleWorkerWakeup (workers, stdinReady);
 	    if (wa == WakeupAction::LoopSelect)
 	      {
+		if (pipeRepaintPending)
+		  {
+		    return true;
+		  }
 		continue;
 	      }
 	    if (wa != WakeupAction::ReadStdin)
@@ -3100,9 +3122,10 @@ namespace cub_volmap
 	  {
 	    return false;
 	  }
-	if (skipRedrawOnce_)
+	const bool skipRedraw = skipRedrawOnce_ && !pipeRepaintPending;
+	skipRedrawOnce_ = false;
+	if (skipRedraw)
 	  {
-	    skipRedrawOnce_ = false;
 	    continue;
 	  }
 	return true;
@@ -3163,6 +3186,14 @@ namespace cub_volmap
 	  }
 	Volume &vol = vols_.at (vi_);
 	const unsigned diagSgen = discovery_.scanSliceGen ();
+	if (rgen != paintedRefreshGen_ || diagSgen != paintedSliceGen_ || vol.residencyGen () != paintedResidencyGen_)
+	  {
+	    /* shown data changed between the last frame and a key: the kept cells are of the old data */
+	    forceFull_ = true;
+	    paintedRefreshGen_ = rgen;
+	    paintedSliceGen_ = diagSgen;
+	    paintedResidencyGen_ = vol.residencyGen ();
+	  }
 	const bool diagScan = discovery_.isScanActive ();
 	INT16 diagFailVol = -1;
 	int diagFailErrno = 0;

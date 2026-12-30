@@ -121,7 +121,7 @@ namespace cub_volmap
 			     bool &quitOut);
       bool handleRefreshKey (WorkerPool &workers);
       bool tryPendingTempRescan (WorkerPool &workers, bool &volsEmptyOut);
-      bool reconcileVolumeIndex (INT16 prevVolId);
+      bool reconcileVolumeIndex (INT16 prevVolId, uint64_t prevInstance);
       void refreshLiveDiagnostics ();
       const char *permVolumeChangedText () const;
       bool isHoldGateActive () const noexcept
@@ -220,6 +220,7 @@ namespace cub_volmap
       int ovWCur_ = kOvPageW;
       int fvW_ = kFvMinW;
       int ovLeftPrev_ = -1;
+      int fvLeftPrev_ = -1;
       OverlayLayout ovLayout_;
       IoThrottle fallbackThrottle_;	/* --io-limit when the worker thread could not start */
       GridWindow sectGrid_{kOvPageW, 2, 0, false};
@@ -273,6 +274,9 @@ namespace cub_volmap
       std::atomic<unsigned> refreshGen_{0};
       unsigned lastOvfRefreshGen_ = 0;
       unsigned lastBufmapRefreshGen_ = 0;
+      unsigned paintedRefreshGen_ = 0;	/* generations the kept map cells were drawn from */
+      unsigned paintedSliceGen_ = 0;
+      unsigned paintedResidencyGen_ = 0;
       int residRequestedVi_ = -1;
       DKNSECTS residRequestedNSect_ = 0;
       bool pendingTempRescan_ = false;

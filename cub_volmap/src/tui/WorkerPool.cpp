@@ -659,6 +659,7 @@ namespace cub_volmap
 	{
 	  std::lock_guard<std::mutex> lk (aMx_);
 	  listGen_++;
+	  aRefreshReq_ = true;	/* the shown files can belong to a volume that was replaced */
 	  aResidVi_ = -1;
 	}
 	{

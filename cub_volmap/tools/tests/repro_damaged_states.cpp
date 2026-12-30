@@ -825,6 +825,198 @@ namespace
     std::printf ("PASS no ownership finding when another volume has an unknown storage format\n");
   }
 
+  /* Volume 1 is fine, volume 0 is not and is left out with -V. */
+  void caseHiddenUnknownFormat (const std::string &dir)
+  {
+    const std::string v0 = dir + "/h0", v1 = dir + "/h1", vinf = dir + "/h_vinf";
+    Options opts;
+    setUp (v0, vinf, opts);
+    writeVol (v1, 1, 8, 0x07, 64);
+    setFormat (v0, 5);
+    setFormat (v1, 4);
+    FILE *fp = std::fopen (vinf.c_str (), "a");
+    std::fprintf (fp, "1 %s\n", v1.c_str ());
+    std::fclose (fp);
+    opts.width = 64;
+    opts.check = true;
+    opts.volFilter.enable ();
+    opts.volFilter.select (1);
+    const std::vector<std::string> out = batchLines (opts);
+    CHECK (lineWith (out, {"no findings"}) >= 0);
+    CHECK (lineWith (out, {"ownership fully attributed"}) < 0);
+    std::printf ("PASS owner checks that were left out are not reported as passed\n");
+  }
+
+  /* The header page of a file was given to another use, but its old bytes are still there. */
+  void caseHeaderPageType (const std::string &dir)
+  {
+    for (int tde = 0; tde <= 1; tde++)
+      {
+	const std::string v0 = dir + "/pt0", vinf = dir + "/pt_vinf";
+	Options opts;
+	setUp (v0, vinf, opts);
+	writeFileHeader (v0, 0, 192, FILE_HEAP, 102, {{0, 3, 1ULL}}, 12);
+	writeTrackerPage (v0, 0, 129, {{64, 0, FILE_HEAP, 0, {0}}, {192, 0, FILE_HEAP, 0, {0}}}, 50, 0, -1);
+	VolumeRepository vols;
+	FileRegistry files;
+	FileDiscovery disc (vols, files, false, false);
+	CHECK (vols.resolveAndOpen (opts) && disc.discoverAll () && disc.trackerState () == 1);
+	CHECK (files.find (0, 192) >= 0);
+
+	writeFileHeader (v0, 0, 192, FILE_HEAP, 102, {{0, 3, 1ULL}}, 70);
+	const int fd = ::open (v0.c_str (), O_RDWR);
+	FILEIO_PAGE_RESERVED pr;
+	CHECK (::pread (fd, &pr, sizeof (pr), 192L * kPgSz) == static_cast<ssize_t> (sizeof (pr)));
+	pr.ptype = static_cast<unsigned char> (tde ? PAGE_FTAB : PAGE_HEAP);
+	pr.pflag = static_cast<unsigned char> (tde ? 1 : 0);
+	CHECK (::pwrite (fd, &pr, sizeof (pr), 192L * kPgSz) == static_cast<ssize_t> (sizeof (pr)));
+	::close (fd);
+	CHECK (disc.refresh () && files.find (0, 192) < 0);
+
+	VolumeRepository vols2;
+	FileRegistry files2;
+	FileDiscovery disc2 (vols2, files2, false, false);
+	CHECK (vols2.resolveAndOpen (opts) && disc2.discoverAll () && files2.find (0, 192) < 0);
+      }
+    std::printf ("PASS a page that is no longer a file table page is not read as a file header\n");
+  }
+
+  /* The tracker is read again by a refresh whose result is thrown away. */
+  void caseTrackerBackDiscarded (const std::string &dir)
+  {
+    const std::string v0 = dir + "/tb0", vinf = dir + "/tb_vinf";
+    Options opts;
+    setUp (v0, vinf, opts);
+    writeTrackerPage (v0, 0, 129, {{64, 0, FILE_HEAP, 0, {0}}}, 50, 1, -1);
+    VolumeRepository vols;
+    FileRegistry files;
+    FileDiscovery disc (vols, files, false, false);
+    CHECK (vols.resolveAndOpen (opts) && disc.discoverAll () && disc.trackerState () == -1);
+    writeTrackerPage (v0, 0, 129, {{64, 0, FILE_HEAP, 0, {0}}}, 51, 0, -1);
+    bool created = false;
+    CHECK (vols.at (0).prepareShadowBuffers (created) && files.prepareShadow () && disc.refresh ());
+    CHECK (disc.trackerState () == -1);
+    files.useReadAsWrite ();
+    vols.at (0).useReadAsWrite ();
+    disc.invalidateTrackerCache ();
+    CHECK (disc.refresh () && disc.trackerState () == 1);
+    std::printf ("PASS a tracker read again counts only when its refresh is shown\n");
+  }
+
+  /* This program under another name, from a child that first runs prep. */
+  pid_t spawnAs (const std::vector<const char *> &argv, const std::function<void ()> &prep)
+  {
+    int up[2];
+    CHECK (::pipe2 (up, O_CLOEXEC) == 0);
+    const pid_t p = ::fork ();
+    CHECK (p >= 0);
+    if (p == 0)
+      {
+	prep ();
+	std::vector<char *> av;
+	for (const char *a : argv)
+	  {
+	    av.push_back (const_cast<char *> (a));
+	  }
+	av.push_back (nullptr);
+	::execv ("/proc/self/exe", av.data ());
+	::_exit (9);
+      }
+    ::close (up[1]);
+    char c;
+    CHECK (::read (up[0], &c, 1) == 0);	/* closed by the exec */
+    ::close (up[0]);
+    ::usleep (50000);
+    return p;
+  }
+
+  void reap (pid_t p)
+  {
+    CHECK (p > 0);
+    ::kill (p, SIGKILL);
+    (void) ::waitpid (p, nullptr, 0);
+  }
+
+  /* A standalone utility cannot work on the files our server has open. */
+  void caseUtilityBesideServer (const std::string &dir)
+  {
+    const std::string held = dir + "/ub_held";
+    const int fd = ::open (held.c_str (), O_CREAT | O_RDWR, 0666);
+    struct stat st{};
+    CHECK (fd >= 0 && ::fstat (fd, &st) == 0);
+    const std::vector<FileId> vf = {FileId{st.st_dev, st.st_ino}};
+    const auto dropFile = [fd] () { ::close (fd); };
+    {
+      const pid_t srv = spawnAs ({"cub_server", "ubdb"}, [] () {});
+      const pid_t utl = spawnAs ({"cub_admin", "checkdb", "-Sv", "ubdb"}, dropFile);
+      ProcessMonitor m;
+      m.scan ("ubdb", "11.5.0", "", vf);
+      const bool ok = m.snapshot ().serverPid == srv && m.snapshot ().util.empty ();
+      reap (utl);
+      reap (srv);
+      CHECK (ok);
+    }
+    if (::geteuid () == 0)
+      {
+	/* server and viewer of one account, the utility of another: its open files cannot be listed */
+	const pid_t srv = spawnAs ({"cub_server", "ubdb"}, [] () { (void) !::setgid (65534); (void) !::setuid (65534); });
+	const pid_t utl = spawnAs ({"cub_admin", "checkdb", "-S", "ubdb"}, dropFile);
+	const pid_t viewer = ::fork ();
+	CHECK (viewer >= 0);
+	if (viewer == 0)
+	  {
+	    if (::setgid (65534) != 0 || ::setuid (65534) != 0)
+	      {
+		::_exit (3);
+	      }
+	    ProcessMonitor m;
+	    m.scan ("ubdb", "11.5.0", "", vf);
+	    ::_exit (m.snapshot ().serverPid != srv ? 2 : m.snapshot ().util.empty () ? 0 : 1);
+	  }
+	int ws = 0;
+	(void) ::waitpid (viewer, &ws, 0);
+	reap (utl);
+	reap (srv);
+	CHECK (WIFEXITED (ws) && WEXITSTATUS (ws) == 0);
+      }
+    ::close (fd);
+    std::printf ("PASS a standalone utility beside our server is not taken for ours\n");
+  }
+
+  /* Something that is neither our server nor a known utility has the active log locked. */
+  void caseUnknownLockHolder (const std::string &dir)
+  {
+    const std::string lg = dir + "/ul_lgat";
+    const int fd = ::open (lg.c_str (), O_CREAT | O_RDWR, 0644);
+    CHECK (fd >= 0);
+    int ready[2];
+    CHECK (::pipe (ready) == 0);
+    const pid_t p = ::fork ();
+    CHECK (p >= 0);
+    if (p == 0)
+      {
+	struct flock fl{};
+	fl.l_type = F_WRLCK;
+	const bool ok = ::fcntl (fd, F_SETLK, &fl) == 0;
+	(void) !::write (ready[1], ok ? "y" : "n", 1);
+	::sleep (30);
+	::_exit (0);
+      }
+    char c = 0;
+    CHECK (::read (ready[0], &c, 1) == 1);
+    ProcessMonitor m;
+    m.scan ("uldb", "11.5.0", lg, {});
+    const std::string state = m.serverStateName ();
+    const pid_t holder = m.snapshot ().logLockPid;
+    reap (p);
+    CHECK (c == 'y' && holder == p);
+    m.scan ("uldb", "11.5.0", lg, {});
+    const std::string after = m.serverStateName ();
+    ::close (fd);
+    CHECK (state == "unknown" && after == "not_running");
+    std::printf ("PASS a log locked by an unidentified process is not reported as not running\n");
+  }
+
   void caseNegativeFormat (const std::string &dir)
   {
     const std::string v0 = dir + "/n0", vinf = dir + "/n_vinf";
@@ -836,6 +1028,7 @@ namespace
     FileDiscovery disc (vols, files, false, false);
     CHECK (vols.resolveAndOpen (opts) && disc.discoverAll ());
     CHECK (vols.hasUnsupportedStorageFormatSelected (opts.volFilter));
+    CHECK (vols.at (0).hasOosStorageFormat ());	/* read as the newest format, which has OOS */
     CHECK (withKind (judge (opts, vols, files, disc).notes, "storage_format_unsupported") == 1);
     std::printf ("PASS a negative storage format is not taken for a known one\n");
   }
@@ -956,7 +1149,7 @@ namespace
 
 int main (int argc, char **argv)
 {
-  if (std::strcmp (argv[0], "cub_server") == 0)
+  if (std::strcmp (argv[0], "cub_server") == 0 || std::strcmp (argv[0], "cub_admin") == 0)
     {
       ::sleep (30);
       return 0;
@@ -977,6 +1170,11 @@ int main (int argc, char **argv)
       {"reused-entry", caseReusedEntry},
       {"mixed-format", caseMixedFormat},
       {"negative-format", caseNegativeFormat},
+      {"hidden-format", caseHiddenUnknownFormat},
+      {"header-page-type", caseHeaderPageType},
+      {"tracker-discarded", caseTrackerBackDiscarded},
+      {"utility-beside", caseUtilityBesideServer},
+      {"lock-holder", caseUnknownLockHolder},
       {"chain-loop", caseChainLoop},
       {"moved-volume", caseMovedSecondVolume},
       {"sector-table", caseSectorTablePosition},

@@ -308,6 +308,70 @@ namespace
     CHECK (files.find (32766, 64) >= 0);
     std::printf ("PASS case (c): volume order changed during commitPending rescans cleanly\n");
   }
+
+  /* 'r' while the first scan is still running, after a temp volume was dropped and made again. */
+  void caseReplaceWhileScanning (const std::string &dir)
+  {
+    const std::string d = dir + "/repl";
+    CHECK (::mkdir (d.c_str (), 0755) == 0);
+    const std::string v0 = d + "/tdb";
+    const std::string t1 = d + "/tdb_t32766";
+    const std::string vinf = d + "/tdb_vinf";
+    writeVol (v0, 0, DB_PERMANENT_DATA_PURPOSE, 0x07);
+    writeFileHeader (v0, 0, 64, FILE_HEAP, 400, {{0, 1, 0x0FULL}});
+    writeVol (t1, 32766, DB_TEMPORARY_DATA_PURPOSE, 0x07);
+    writeFileHeader (t1, 32766, 64, FILE_TEMP, 401, {{32766, 1, 0x0FULL}});
+    writeVinf (vinf, {{0, v0}});
+
+    Options opts;
+    opts.dbArg = vinf;
+    opts.noTracker = true;
+    opts.fullSweep = true;
+    VolumeRepository vols;
+    CHECK (vols.resolveAndOpen (opts) && vols.count () == 2);
+    FileRegistry files;
+    FileDiscovery disc (vols, files, true, true);
+    DiskIoMonitor io;
+    std::atomic<bool> hold{false};
+    std::atomic<unsigned> refreshGen{0};
+    WorkerPool workers (vols, disc, io, hold, refreshGen, 1);	/* 1 MB/s: the second pass takes seconds */
+    disc.beginProgressive ();
+    CHECK (workers.start ());
+    bool seen = false;
+    for (int i = 0; i < 300 && !seen; i++)
+      {
+	std::this_thread::sleep_for (std::chrono::milliseconds (10));
+	workers.beginUiRead ();
+	seen = files.find (32766, 64) >= 0;
+	workers.endUiRead ();
+      }
+    CHECK (seen && disc.isScanActive ());
+
+    /* written while the old file exists, so that the inode number differs */
+    writeVol (d + "/new", 32766, DB_TEMPORARY_DATA_PURPOSE, 0x07);
+    writeFileHeader (d + "/new", 32766, 128, FILE_TEMP, 402, {{32766, 2, 0x0FULL}});
+    CHECK (::rename ((d + "/new").c_str (), t1.c_str ()) == 0);
+    bool permChg = false, ran = false, changed = false;
+    for (int attempt = 0; attempt < 200 && !ran; attempt++)
+      {
+	changed = workers.runWithListBarrier (
+	    [&] () {
+	      const bool c = vols.rescanLiveVolumes (opts.volFilter, true, permChg);
+	      if (c)
+		{
+		  disc.syncVolumeList ();
+		}
+	      return c;
+	    },
+	    &ran);
+      }
+    CHECK (ran && changed && disc.isScanActive ());
+    CHECK (waitScanDone (disc, 30000));
+    workers.stop ();
+    CHECK (files.find (32766, 128) >= 0);
+    CHECK (files.find (32766, 64) < 0);
+    std::printf ("PASS case (d): files of a temp volume replaced during the scan are dropped\n");
+  }
 } // namespace
 
 int main ()
@@ -316,6 +380,7 @@ int main ()
   caseAddVolume (dir);
   caseRemoveVolume (dir);
   caseReorderVolume (dir);
+  caseReplaceWhileScanning (dir);
   std::printf ("ALL REPRO_P1_9 CHECKS PASSED\n");
   return 0;
 }

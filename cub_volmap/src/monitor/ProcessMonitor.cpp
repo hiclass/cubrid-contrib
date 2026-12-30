@@ -43,6 +43,8 @@ namespace cub_volmap
     };
 
     const char *const kHiddenHolder = "the active log is locked by a process that is not visible from here";
+    const char *const kUnknownHolder
+	= "the active log is locked by a process that is neither cub_server nor a known utility of this database";
 
     enum class FdMatchResult
     {
@@ -436,6 +438,28 @@ namespace cub_volmap
       return false;
     }
 
+    /* opt in "-S" or among joined ones as in "-vS"; what follows an option with a value is its value. */
+    bool hasShortOption (const char *utilName, const char *arg, char opt) noexcept
+    {
+      if (arg[0] != '-' || arg[1] == '-')
+	{
+	  return false;
+	}
+      for (const char *p = arg + 1; *p != '\0'; p++)
+	{
+	  const char one[3] = {'-', *p, '\0'};
+	  if (*p == opt)
+	    {
+	      return true;
+	    }
+	  if (isValueOption (utilName, one))
+	    {
+	      break;
+	    }
+	}
+      return false;
+    }
+
     void scanProcOptions (const std::string &opts, bool &restricted, long &gidOut)
     {
       size_t pos = 0;
@@ -608,7 +632,7 @@ namespace cub_volmap
 	    {
 	      k++;
 	    }
-	  else if (std::strcmp (argv[k], "-S") == 0 || std::strcmp (argv[k], "--SA-mode") == 0)
+	  else if (std::strcmp (argv[k], "--SA-mode") == 0 || hasShortOption (argv[1], argv[k], 'S'))
 	    {
 	      return true;
 	    }
@@ -862,8 +886,7 @@ namespace cub_volmap
 	  {
 	    /* a standalone utility beside our server works on another copy, unless it holds our files */
 	    ours = (srvDir.empty () || exeDir (u.pid) == srvDir)
-		   && (!u.standalone || pass.files.empty ()
-		       || processHoldsAny (u.pid, pass.files) != FdMatchResult::NotFound);
+		   && (!u.standalone || processHoldsAny (u.pid, pass.files) == FdMatchResult::Matched);
 	  }
 	else if (!ours && !pass.files.empty ())
 	  {
@@ -948,15 +971,20 @@ namespace cub_volmap
       }
     scanGen_++;
     pass.np.scanned = true;
+    pass.files = volFiles;
+    pass.np.logLockPid = -1;
+    /* before the process list, so that a server starting in between is in the list */
+    probeLogLock (activeLogPath, pass);
     collectCandidates (dbName, pass);
     closedir (pass.proc);
     dropUnseenProcesses ();
 
-    pass.files = volFiles;
-    pass.np.logLockPid = -1;
-    probeLogLock (activeLogPath, pass);
     attributeServer (pass);
     selectUtility (pass);
+    pass.np.lockHolderUnknown
+	= pass.np.logLockPid > 0 && pass.np.serverPid == 0
+	  && std::none_of (pass.utilCands.begin (), pass.utilCands.end (),
+			   [&pass] (const auto &u) { return u.pid == pass.np.logLockPid; });
     checkRegistration (dbRelease, pass);
     snap_ = std::move (pass.np);
   }
@@ -980,6 +1008,11 @@ namespace cub_volmap
     else if (snap_.lockHolderHidden)
       {
 	std::snprintf (out, sizeof (out), "unknown (%s)", kHiddenHolder);
+      }
+    else if (snap_.lockHolderUnknown)
+      {
+	std::snprintf (out, sizeof (out), "unknown (%s, pid %ld)", kUnknownHolder,
+		       static_cast<long> (snap_.logLockPid));
       }
     else if (snap_.serverPid > 0 && snap_.serverRegistered == 1)
       {
@@ -1029,6 +1062,10 @@ namespace cub_volmap
       {
 	return kHiddenHolder;
       }
+    if (snap_.lockHolderUnknown)
+      {
+	return kUnknownHolder;
+      }
     if (snap_.serverPid > 0 && snap_.serverRegistered == 1)
       {
 	return "";
@@ -1050,7 +1087,7 @@ namespace cub_volmap
 
   const char *ProcessMonitor::serverStateName () const noexcept
   {
-    if (!snap_.scanned || snap_.procRestricted || snap_.lockHolderHidden)
+    if (!snap_.scanned || snap_.procRestricted || snap_.lockHolderHidden || snap_.lockHolderUnknown)
       {
 	return "unknown";
       }
