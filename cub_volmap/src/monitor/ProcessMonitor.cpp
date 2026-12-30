@@ -379,8 +379,8 @@ namespace cub_volmap
     };
     const char *const kOptimizedbLong[] = {"--class-name", "--no-histogram-classes", nullptr};
     const char *const kCopydbLong[] = {
-      "--control-file", "--extended-volume-path", "--file-path", "--lob-base-path", "--log-path",
-      "--server-name", nullptr
+      "--control-file", "--extended-volume-path", "--file-path", "--lob-base-path", "--lobfile-base-path",
+      "--log-path", "--server-name", nullptr
     };
     const char *const kDeletedbLong[] = {"--output-file", nullptr};
     const char *const kRenamedbLong[] = {"--control-file", "--extended-volume-path", nullptr};
@@ -592,6 +592,30 @@ namespace cub_volmap
     }
 
     /* Index in kUtilNames when the command line runs a utility on dbName, else -1. */
+    /* True for a utility that opens the volumes itself: standalone only (util_admin.c SA_ONLY), or -S. */
+    bool isStandaloneUtility (int argc, char **argv)
+    {
+      for (const char *nm : {"restoredb", "optimizedb", "copydb", "deletedb", "renamedb", "diagdb"})
+	{
+	  if (std::strcmp (argv[1], nm) == 0)
+	    {
+	      return true;
+	    }
+	}
+      for (int k = 2; k < argc && std::strcmp (argv[k], "--") != 0; k++)
+	{
+	  if (isValueOption (argv[1], argv[k]))
+	    {
+	      k++;
+	    }
+	  else if (std::strcmp (argv[k], "-S") == 0 || std::strcmp (argv[k], "--SA-mode") == 0)
+	    {
+	      return true;
+	    }
+	}
+      return false;
+    }
+
     int utilityOnDb (int argc, char **argv, const std::string &dbName)
     {
       const char *const a0 = FormatUtil::basenameOf (argv[0]);
@@ -639,11 +663,18 @@ namespace cub_volmap
   /* What one scan has found so far. */
   struct ProcessMonitor::ScanPass
   {
+    struct UtilCand
+    {
+      pid_t pid;
+      int utilIdx;	/* in kUtilNames */
+      bool standalone;
+    };
+
     DIR *proc = nullptr;
     ProcessSnapshot np;
     bool sawProcDenied = false;
     std::vector<CandKey> serverCands;
-    std::vector<std::pair<pid_t, int>> utilCands; // pid, index in kUtilNames
+    std::vector<UtilCand> utilCands;
     std::vector<FileId> files;		/* the active log first, when it can be opened */
     bool logSeen = false;
     long long serverStarttime = -1;
@@ -656,7 +687,7 @@ namespace cub_volmap
 	}
       else if (ent.utilIdx >= 0)
 	{
-	  utilCands.emplace_back (pid, ent.utilIdx);
+	  utilCands.push_back (UtilCand{pid, ent.utilIdx, ent.standalone});
 	}
     }
 
@@ -705,6 +736,7 @@ namespace cub_volmap
 	    if (it != procCache_.end () && it->second.starttime == stTime && it->second.comm == comm)
 	      {
 		it->second.seenGen = scanGen_;
+		pass.sawProcDenied = pass.sawProcDenied || it->second.denied;
 		pass.addCandidate (pid, it->second);
 		continue;
 	      }
@@ -712,8 +744,11 @@ namespace cub_volmap
 
 	char buf[4096];
 	char *argv[64];
-	const int argc = readCmdline (pid, buf, sizeof (buf), argv, 64, pass.sawProcDenied);
+	bool denied = false;
+	const int argc = readCmdline (pid, buf, sizeof (buf), argv, 64, denied);
+	pass.sawProcDenied = pass.sawProcDenied || denied;
 	CachedProcEntry ent;
+	ent.denied = denied;
 	ent.starttime = stTime;
 	ent.comm = comm;
 	ent.seenGen = scanGen_;
@@ -722,6 +757,7 @@ namespace cub_volmap
 	    ent.isServer = std::strcmp (FormatUtil::basenameOf (argv[0]), "cub_server") == 0;
 	    ent.sameName = ent.isServer && dbName == argv[1];
 	    ent.utilIdx = utilityOnDb (argc, argv, dbName);
+	    ent.standalone = ent.utilIdx >= 0 && isStandaloneUtility (argc, argv);
 	    pass.addCandidate (pid, ent);
 	  }
 	/* right after exec the new name can be there before the arguments */
@@ -821,22 +857,25 @@ namespace cub_volmap
     const std::string srvDir = (np.serverPid > 0 && otherSameName) ? exeDir (np.serverPid) : "";
     for (const auto &u : pass.utilCands)
       {
-	bool ours = (u.first == np.logLockPid);
+	bool ours = (u.pid == np.logLockPid);
 	if (!ours && np.serverPid > 0)
 	  {
-	    ours = srvDir.empty () || exeDir (u.first) == srvDir;
+	    /* a standalone utility beside our server works on another copy, unless it holds our files */
+	    ours = (srvDir.empty () || exeDir (u.pid) == srvDir)
+		   && (!u.standalone || pass.files.empty ()
+		       || processHoldsAny (u.pid, pass.files) != FdMatchResult::NotFound);
 	  }
 	else if (!ours && !pass.files.empty ())
 	  {
-	    const FdMatchResult mr = processHoldsAny (u.first, pass.files);
+	    const FdMatchResult mr = processHoldsAny (u.pid, pass.files);
 	    ours = (mr == FdMatchResult::Matched);
 	    np.procRestricted = np.procRestricted || mr == FdMatchResult::Denied;
 	  }
-	const long el = ours ? readProcessElapsed (u.first) : 0;
+	const long el = ours ? readProcessElapsed (u.pid) : 0;
 	if (ours && (np.util.empty () || el > np.utilElapsed))
 	  {
-	    np.util = kUtilNames[u.second];
-	    np.utilPid = u.first;
+	    np.util = kUtilNames[u.utilIdx];
+	    np.utilPid = u.pid;
 	    np.utilElapsed = el;
 	  }
       }

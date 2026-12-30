@@ -76,6 +76,8 @@ namespace cub_volmap
 	bool isServer = false;
 	bool sameName = false;
 	int utilIdx = -1;
+	bool standalone = false;
+	bool denied = false; // the arguments could not be read
 	uint64_t seenGen = 0;
       };
 

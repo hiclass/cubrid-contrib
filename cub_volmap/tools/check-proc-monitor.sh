@@ -88,6 +88,7 @@ EOF
 cat > "$TMP/test_procmon.cpp" <<'EOF'
 #include "monitor/ProcessMonitor.hpp"
 
+#include <fcntl.h>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -156,6 +157,7 @@ int main (int argc, char **argv)
   {
     std::vector<const char *> cmd;
     const char *wantUtil;
+    bool holdsLog = true; // standalone utilities are ours only when they hold our files
   };
   const std::vector<Case> cases = {
     // Previously missed boolean flags (P1-10)
@@ -171,12 +173,23 @@ int main (int argc, char **argv)
     {{"cubrid", "loaddb", "-u", "p10db_chk", "otherdb", nullptr}, ""},
     {{"cubrid", "unloaddb", "--process", "4", "p10db_chk", nullptr}, "unloaddb"},
     {{"cubrid", "copydb", "-L", "p10db_chk", "src", "dst", nullptr}, ""},
+    {{"cubrid", "copydb", "--lobfile-base-path", "p10db_chk", "src", "dst", nullptr}, ""},
+    // The server of this database runs, so a standalone utility without its files works on another copy
+    {{"cubrid", "checkdb", "-S", "p10db_chk", nullptr}, "", false},
+    {{"cubrid", "restoredb", "p10db_chk", nullptr}, "", false},
+    {{"cubrid", "checkdb", "-S", "p10db_chk", nullptr}, "checkdb"},
+    {{"cubrid", "checkdb", "-C", "p10db_chk", nullptr}, "checkdb", false},
     {{"cubrid", "compactdb", "--", "p10db_chk", nullptr}, "compactdb"},
   };
 
   for (const auto &tc : cases)
     {
+      const int held = tc.holdsLog ? open (p10Lgat.c_str (), O_RDONLY) : -1; // inherited by the child
       pid_t pid = spawn (sleeper, tc.cmd);
+      if (held >= 0)
+	{
+	  close (held);
+	}
       ProcessMonitor pm;
       pm.scan ("p10db_chk", "11.5.0", p10Lgat, noVols);
       const std::string got = pm.snapshot ().util;
