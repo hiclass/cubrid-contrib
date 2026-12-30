@@ -358,6 +358,11 @@ namespace cub_volmap
 	    out.warnIdlePct = static_cast<int> (v);
 	    break;
 	  case OPT_TEMP_PATH:
+	    if (optarg[0] == '\0')
+	      {
+		std::fprintf (stderr, "volmap: --temp-path: empty directory name\n");
+		return ParseStatus::Error;
+	      }
 	    out.tempPath = optarg;
 	    break;
 	  case OPT_NO_TRACKER:

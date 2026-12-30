@@ -54,6 +54,7 @@ expect_rc 1 "--warn-idle=50x rejected"    --warn-idle=50x "$DB"
 expect_rc 1 "--format=xml rejected"       --format=xml "$DB"
 expect_rc 1 "--no-overlay removed"        --no-overlay "$DB"
 expect_rc 1 "--plain removed"           --plain "$DB"
+expect_rc 1 "--temp-path= (empty) rejected" --temp-path= "$DB"
 expect_rc 1 "unknown option rejected"     --definitely-unknown "$DB"
 
 # A bad option inside a bundle or as the last argument: exit 1, and no output-option hint for it.
