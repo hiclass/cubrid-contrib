@@ -156,7 +156,7 @@ JSON(`server`·`maintenance`·`disk`)에 적히고, 인터랙티브에서는 2�
 
 볼륨마다 상자 하나를 그린다. 위 테두리에 볼륨 번호와 경로를 적는다. `--simple` 은 아래 테두리에 그 볼륨의 allocated·reserved·unreserved·total(MB)을 적는다. 기본 출력은 위 테두리 오른쪽에 파일 용량, 아래 테두리에 `alloc`·`resv`·`unresv` 열의 합을 적고(`unresv` 열은 지도에 64칸을 남길 수 있는 폭에서만 나온다. 경로가 길어 자리가 없으면 파일 용량은 아래 테두리에 `total` 로 적는다), 상자 안을 종류별로 나누어 내용이 있는 종류의 줄만 그린다. 줄 이름 `unresv` 는 unreserved 를 줄인 것이다. 터미널에서는 data 와 oos/ovf 를 `data` 한 줄에 색을 달리해 그리고 숫자는 둘의 합이다(따로 나눈 값은 아래 표에 있다. 한 칸에 둘이 섞이면 많은 쪽을 그린다). 색이 없는 파이프·파일 출력에서는 두 줄로 나눈다. 이름 줄의 오른쪽 숫자는 그 볼륨의 종류별 allocated·reserved(MB)이고 아래 표와 같은 값이다. 볼륨이 한 줄 폭보다 크면 종류마다 이름 없는 줄로 이어지며, 모든 종류에서 n 번째 줄은 볼륨의 같은 구간이다(그 구간에 없으면 빈 줄, 마지막 표시 뒤의 줄은 그리지 않는다). 볼륨 끝에 예약된 것이 없는 줄이 둘 이상 이어지면 `192..512 MB` 처럼 범위로 줄인다(`-m`·`-B` 에서는 배경색을 보여야 하므로 줄이지 않는다).
 
-지도 아래의 표는 기본 출력과 `--simple` 이 같다. 단위는 MB, 열은 meta(볼륨 헤더·섹터 테이블), cat/sys, data, oos/ovf, index, reserved, size(볼륨 파일 크기) 순이다. temp 와 unknown(소유 파일을 못 찾은 섹터)은 있을 때만 index 뒤에 나오고, 해당 DB 에 없는 종류는 열을 만들지 않는다. 시스템 테이블(예: `_db_histogram`)이나 클래스 정의가 넘쳐 생긴 overflow·OOS 파일은 oos/ovf 가 아니라 cat/sys 에 넣는다. 지도의 줄과 색, `--simple` 의 종류 글자(`s`)도 같다.
+지도 아래의 표는 기본 출력과 `--simple` 이 같다. 단위는 MB, 열은 meta(볼륨 헤더·섹터 테이블), cat/sys, data, oos/ovf, index, reserved, size(볼륨 파일 크기) 순이다. temp 와 unknown(소유 파일을 못 찾은 섹터)은 있을 때만 index 뒤에 나오고, 해당 DB 에 없는 종류는 열을 만들지 않는다. 시스템 테이블(예: `_db_histogram`)이나 클래스 정의가 넘쳐 생긴 overflow·OOS 파일은 oos/ovf 가 아니라 cat/sys 에 넣는다. 기본 지도에서도 cat/sys 줄에 그리되, 색은 oos/ovf 색을 써서 같은 줄의 카탈로그·시스템 파일과 구분한다(한 칸에 섞이면 많은 쪽 색). `--simple` 지도의 색과 종류 글자(`o`)는 다른 oos/ovf 와 같다.
 
 - 볼륨 행: 종류별 reserved 용량. 괄호는 그 행의 reserved 에서 차지하는 비율이고, reserved 열의 괄호만 size 대비 비율이다.
 - `allocated` 행: 바로 윗줄 가운데 실제로 할당된 용량과 비율. 할당이 없는 볼륨에는 나오지 않는다.

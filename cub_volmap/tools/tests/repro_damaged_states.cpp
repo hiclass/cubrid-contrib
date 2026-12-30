@@ -767,6 +767,8 @@ namespace
 	/* tracker + two system overflow files, one heap, one user overflow file */
 	CHECK (std::sscanf (out[static_cast<size_t> (head) + 1].c_str (), " files %d %d %d", &catsys, &data, &ovf) == 3);
 	CHECK (catsys == 3 && data == 1 && ovf == 1);
+	/* on the cat/sys line they keep the OOS/OVF colours, the tracker has the red of cat/sys */
+	CHECK (simple != 0 || lineWith (out, {"cat/sys", "\033[31m⠤", "\033[38;5;172m⠤", "\033[38;5;215m⠤"}) > 0);
       }
     std::printf ("PASS overflow files of system tables are counted as cat/sys\n");
   }

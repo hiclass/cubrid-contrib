@@ -234,6 +234,7 @@ namespace cub_volmap
       long res[LaneCount] = {0};
       long use[LaneCount] = {0};
       int file[LaneCount];
+      long sysOvf = 0;		/* the part of res[CatSys] in overflow and OOS files */
       bool meta = false;
 
       LaneCell ()
@@ -252,6 +253,7 @@ namespace cub_volmap
 	  c.res[l] = cell.npagesCell;
 	  c.use[l] = cell.nalloc;
 	  c.file[l] = cell.maj;
+	  c.sysOvf = files[cell.maj].systemOvf ? cell.npagesCell : 0;
 	}
       else if (cell.state == '_')
 	{
@@ -283,6 +285,7 @@ namespace cub_volmap
 	      c.res[l] += kSectNPages;
 	      c.use[l] += r.alloc[sid];
 	      c.file[l] = c.file[l] < 0 ? o : c.file[l];
+	      c.sysOvf += files[o].systemOvf ? kSectNPages : 0;
 	    }
 	  else if (st.trusted && st.vol->isSystemSector (static_cast<DKNSECTS> (s)))
 	    {
@@ -992,7 +995,8 @@ namespace cub_volmap
 		    continue;
 		  }
 		taken = true;
-		const std::string mark = opts_.color ? std::string (cellBackground (cell)) + kLaneTones[l][laneTone[l]] + g + ansi::kReset
+		const int hue = l == CatSys && lc.sysOvf > lc.res[l] - lc.sysOvf ? static_cast<int> (Ovf) : l;
+		const std::string mark = opts_.color ? std::string (cellBackground (cell)) + kLaneTones[hue][laneTone[l]] + g + ansi::kReset
 					 : std::string (g);
 		const int row = static_cast<int> (out.lineCells.size ());
 		if (lay.merged && l == Ovf)

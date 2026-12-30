@@ -182,10 +182,6 @@ namespace cub_volmap
 	return {37, false};
       }
     const FILE_TYPE ftype = files[ownerIdx].ftype;
-    if (files[ownerIdx].systemOvf)
-      {
-	return {tone ? 91 : 31, false};
-      }
     if (FileTypeInfo::objectRole (ftype) == 2)
       {
 	return {tone ? 172 : 215, true};
@@ -235,7 +231,7 @@ namespace cub_volmap
       }
     const FILE_TYPE ftype = files[cell.maj].ftype;
     const int kind = FileTypeInfo::kindIndex (ftype);
-    const char c = files[cell.maj].systemOvf ? 's' : (FileTypeInfo::objectRole (ftype) == 2) ? 'o' : (kind >= 0 && kind < 5) ? "dicst"[kind] : 't';
+    const char c = (FileTypeInfo::objectRole (ftype) == 2) ? 'o' : (kind >= 0 && kind < 5) ? "dicst"[kind] : 't';
     return cell.tone ? static_cast<char> (c - 'a' + 'A') : c;
   }
 
