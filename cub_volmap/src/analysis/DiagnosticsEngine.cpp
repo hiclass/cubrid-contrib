@@ -389,7 +389,8 @@ namespace cub_volmap
 	}
       const FileEntry &fe = files[u.fileIdx];
       /* Exclude files with no remaining matched sectors to avoid duplicating stale_file_entry. */
-      if (fe.isTombstone () || fe.sectorsSeen == 0)
+      if (fe.isTombstone () || fe.sectorsSeen == 0 || fe.vfid.volid != u.vfid.volid
+	  || fe.vfid.fileid != u.vfid.fileid)
 	{
 	  return false;
 	}

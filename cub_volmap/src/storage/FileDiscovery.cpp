@@ -300,14 +300,15 @@ namespace cub_volmap
       {
 	return;
       }
+    const VFID vfid = files_.writeAt (fileIdx).vfid;
     char key[64];
-    std::snprintf (key, sizeof (key), "%d:%ld:%d", static_cast<int> (sv.volId ()),
-		   static_cast<long> (sect), fileIdx);
+    std::snprintf (key, sizeof (key), "%d:%ld:%d:%d", static_cast<int> (sv.volId ()), static_cast<long> (sect),
+		   static_cast<int> (vfid.volid), static_cast<int> (vfid.fileid));
     if (!writeUnreservedSeen_.insert (key).second)
       {
 	return;
       }
-    writeUnreservedSects_.push_back (UnreservedSectorClaim{sv.volId (), sect, fileIdx});
+    writeUnreservedSects_.push_back (UnreservedSectorClaim{sv.volId (), sect, fileIdx, vfid});
   }
 
   void FileDiscovery::publishDupStats ()

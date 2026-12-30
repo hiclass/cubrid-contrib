@@ -40,6 +40,7 @@ namespace cub_volmap
     INT16 volid = -1;
     DKNSECTS sectid = -1;
     int fileIdx = -1;
+    VFID vfid{ -1, -1 };	/* the entry at fileIdx can hold another file later */
   };
 
   struct DiagnosticReport
