@@ -31,6 +31,7 @@ namespace cub_volmap
     int fileIdx = -1;
     long firstSect = 0;
     int sectCount = 0;
+    VFID vfid{ -1, -1 };
   };
 
   struct FileListGeometry

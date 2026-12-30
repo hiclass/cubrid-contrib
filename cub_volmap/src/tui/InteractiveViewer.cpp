@@ -221,11 +221,7 @@ namespace cub_volmap
 	VFID keepVfid{ -1, -1 };
 	if (fvCacheValid_ && fvSel_ >= 0 && fvSel_ < fileList_.count ())
 	  {
-	    const int kfi = fileList_.row (fvSel_).fileIdx;
-	    if (kfi >= 0 && kfi < files_.count ())
-	      {
-		keepVfid = files_[kfi].vfid;
-	      }
+	    keepVfid = fileList_.row (fvSel_).vfid;	/* the entry index may belong to another file by now */
 	  }
 	fileList_.rebuild (vol, files_);
 	if (keepVfid.volid >= 0)

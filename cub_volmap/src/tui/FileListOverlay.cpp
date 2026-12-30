@@ -66,7 +66,7 @@ namespace cub_volmap
 	  }
 	if (fileToRow_[static_cast<size_t> (ow)] == 0)
 	  {
-	    rows_.push_back (FileListRow{ow, static_cast<long> (s), 1});
+	    rows_.push_back (FileListRow{ow, static_cast<long> (s), 1, files[ow].vfid});
 	    fileToRow_[static_cast<size_t> (ow)] = static_cast<int> (rows_.size ());
 	  }
 	else
