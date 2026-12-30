@@ -115,14 +115,14 @@ namespace cub_volmap
     constexpr int kMaxChainHops = kMaxVolId + 1;
 
     bool dryWalkReachesTarget (const std::string &startPath, const VolumeChainHeader &startHdr,
-			       const std::string &baseDir, const std::string &targetPath)
+			       const std::string &baseDir, const std::string &targetPath, bool targetRelocated)
     {
       if (sameInodeOrPath (startPath, targetPath))
 	{
 	  return true;
 	}
       std::string base;
-      const bool relocated = DatabaseConfig::isRelocated (startPath, startHdr.volFullname, base);
+      const bool relocated = DatabaseConfig::isRelocated (startPath, startHdr.volFullname, base) || targetRelocated;
       VolumeChainHeader cur = startHdr;
       std::vector<INT16> seen;
       if (cur.valid)
@@ -455,7 +455,7 @@ namespace cub_volmap
 		cand0 = (baseDir_ == "/") ? ("/" + nm) : (baseDir_ + "/" + nm);
 		VolumeChainHeader cand0Hdr;
 		if (VolumeLayoutDetector::readChainHeaderFromFile (cand0, cand0Hdr) && cand0Hdr.valid
-		    && cand0Hdr.volid == 0 && dryWalkReachesTarget (cand0, cand0Hdr, baseDir_, resolved.path))
+		    && cand0Hdr.volid == 0 && dryWalkReachesTarget (cand0, cand0Hdr, baseDir_, resolved.path, relocated_))
 		  {
 		    startPath = cand0;
 		    startHdr = std::move (cand0Hdr);
