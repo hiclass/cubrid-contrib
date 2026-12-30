@@ -38,6 +38,10 @@
 
 #include "ctv.h"
 
+#ifndef CTV_VERSION
+#define CTV_VERSION "dev"	/* build.sh sets it */
+#endif
+
 /* ------------------------------------------------------------------- main */
 
 static void
@@ -80,6 +84,7 @@ print_usage (void)
 	    "                       moment, as JSON (snapshot only; not replayable)\n"
 	    "      --ko | --en      message language (default: LC_ALL, LC_MESSAGES,\n"
 	    "                       LANG); Korean only on a UTF-8 locale\n"
+	    "      --version        print the version\n"
 	    "  -h, --help           show this help\n",
 	    "사용법: cub_ctv [옵션] [<DB명> | <pid> | --pid N]\n"
 	    "\n"
@@ -117,6 +122,7 @@ print_usage (void)
 	    "                       전부를 JSON 으로 (스냅샷 전용, 재생 불가)\n"
 	    "      --ko | --en      메시지 언어 (기본: LC_ALL, LC_MESSAGES, LANG);\n"
 	    "                       한국어는 UTF-8 로캘에서만\n"
+	    "      --version        버전 표시\n"
 	    "  -h, --help           이 도움말\n"), stdout);
 }
 
@@ -270,7 +276,7 @@ opt_flag (const char *arg, OPTS * o, int *help)
     int *dst;			/* NULL: accepted, no effect */
     int val;
   } flags[] = {
-    {"-h", help, 1}, {"--help", help, 1},
+    {"-h", help, 1}, {"--help", help, 1}, {"--version", &o->version, 1},
     {"-i", &o->live, 1}, {"--interactive", &o->live, 1},
     {"--live", &o->live, 1},	/* former name */
     {"-l", &o->list, 1}, {"--list", &o->list, 1},
@@ -452,6 +458,11 @@ parse_args (int argc, char **argv, OPTS * o)
   if (pid_opt && o->pid <= 0)
     {
       die ("--pid needs a positive pid", "--pid 에는 양수 pid 가 필요합니다", NULL);
+    }
+  if (o->version && !help)
+    {
+      puts ("cub_ctv " CTV_VERSION);
+      exit (0);
     }
   args_words (o, word, nword);
   args_help (argc, argv, o, help);

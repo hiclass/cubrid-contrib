@@ -510,7 +510,7 @@ typedef struct
 typedef struct
 {
   const char *target, *dump, *record, *replay, *detail_filter;
-  int live, trans, json, hz, plain;
+  int live, trans, json, hz, plain, version;
   double interval, replay_speed;
   int list;
   int pid;			/* --pid N: that cub_server only (0: none) */

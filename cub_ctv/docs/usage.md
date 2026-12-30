@@ -13,6 +13,7 @@ cub_ctv [옵션] [<db-name> | <pid> | --pid N]
 
   -h, --help            도움말 (--ko/--en 위치와 무관하게 언어 반영). 인자가 없으면(--ko/--en 만 있어도) 도움말,
                         다른 옵션만 있고 대상이 없으면 "대상 없음" 오류(종료 코드 1)
+      --version         버전 표시 (`cub_ctv <버전>`; 릴리스가 아닌 빌드는 `cub_ctv dev`)
   -l, --list            실행 중인 cub_server 목록 (pid, db)
       --pid N           pid N 의 cub_server 만 대상으로 (아니면 오류). 그냥 준 대상은 DB 이름 우선, 없으면 pid
   -i, --interactive     라이브 모드: 100Hz 샘플링. tty = 풀스크린 제자리 갱신, 파이프 = 스크롤.

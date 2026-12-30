@@ -1,0 +1,108 @@
+# cub_ctv: build and server-free tests on pull requests, a DRAFT GitHub Release on tags.
+#
+#   pull request touching cub_ctv/   build, checks, tests (artifact kept 7 days)
+#   push of tag cub_ctv-v<X.Y[.Z]>   the same, then a draft release with the binary, the
+#                                    tarball, their .sha256 and generated notes; fill in
+#                                    "Changes" and publish by hand
+#   workflow_dispatch                the same for a given version, no release
+name: cub_ctv release
+
+on:
+  push:
+    tags:
+      - 'cub_ctv-v*'
+  pull_request:
+    paths:
+      - 'cub_ctv/**'
+      - '.github/workflows/cub_ctv-release.yml'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to build (e.g. 0.1). Packages only; no release is created.'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and test (gcc + musl, static)
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+    env:
+      CTV_CACHE_DIR: /tmp/cub_ctv-toolchain
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Determine version
+        id: ver
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          case "$GITHUB_EVENT_NAME" in
+            push) v=${GITHUB_REF_NAME#cub_ctv-v} ;;
+            workflow_dispatch) v=$INPUT_VERSION ;;
+            *) v=0.0.0-pr$PR_NUMBER ;;
+          esac
+          if ! [[ "$v" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::bad version"; exit 1
+          fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@v4
+        with:
+          path: ${{ env.CTV_CACHE_DIR }}
+          key: cub_ctv-musl-${{ runner.os }}-${{ hashFiles('cub_ctv/tools/release.sh') }}
+
+      - name: Build, check and package
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+          CTV_CFLAGS: -Werror
+        run: sh cub_ctv/tools/release.sh "$VERSION"
+
+      - name: Tests that need no server, with the release binary
+        run: |
+          sudo sysctl -w kernel.yama.ptrace_scope=0   # t39 reads a stand-in server
+          export CUB_CTV_TOOL="$PWD/cub_ctv/dist/cub_ctv"
+          for t in t5_replay t13_verdict t39_text_paths; do
+            echo "== $t"
+            bash "cub_ctv/tests/$t.sh"
+          done
+
+      - name: Run in a CentOS 6 userspace (the kernel is the runner's)
+        run: docker run --rm -v "$PWD/cub_ctv/dist:/dist:ro" centos:6 /dist/cub_ctv --version
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cub_ctv-${{ steps.ver.outputs.version }}
+          path: cub_ctv/dist/
+          retention-days: ${{ github.event_name == 'pull_request' && 7 || 30 }}
+          if-no-files-found: error
+
+  release:
+    name: Create draft GitHub Release
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: cub_ctv-${{ needs.build.outputs.version }}
+          path: dist
+
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          pre=
+          case "$VERSION" in *-*) pre=--prerelease ;; esac
+          gh release create "$GITHUB_REF_NAME" --draft $pre --verify-tag \
+            --title "cub_ctv $VERSION" --notes-file "dist/RELEASE_NOTES-$VERSION.md" \
+            dist/cub_ctv dist/cub_ctv.sha256 dist/*.tar.gz dist/*.tar.gz.sha256

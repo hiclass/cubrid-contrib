@@ -48,6 +48,9 @@
 요구: gcc 와 musl-gcc(권장) 또는 glibc-static. 외부 라이브러리 없음. musl 로 빌드한 바이너리는 커널 2.6.32(CentOS 6)
 이상에서, glibc 정적 바이너리는 커널 3.2 이상에서 실행된다. musl 설치와 그 밖의 빌드 인자는 `docs/build.md`.
 
+빌드하지 않고 쓰려면 [Releases](https://github.com/CUBRID/cubrid-contrib/releases) 의 `cub_ctv-v<버전>` 항목에서 `cub_ctv` 를
+받는다(musl 정적 바이너리 1개, SHA-256 파일 함께 제공). 항목이 없으면 아직 공개된 릴리스가 없는 것이다. 릴리스 만드는 절차는 `docs/build.md`.
+
 ## 2. 사용
 
 ```bash
@@ -69,6 +72,7 @@ cub_ctv --replay f.rec --detail LOG      # 보기 옵션은 기록 때와 달라
 cub_ctv demodb --dump f.json             # 디테일 덤프: 이 순간 읽을 수 있는 정보 전부 (재생 불가)
 cub_ctv demodb --ko | --en               # 메시지 언어 (기본: LC_ALL/LC_MESSAGES/LANG 자동, 한국어는 UTF-8 로캘 전용)
 cub_ctv --help                           # 옵션 도움말
+cub_ctv --version                        # 버전 (릴리스가 아닌 빌드는 dev)
 tests/t9_quick_trace.sh demodb           # 이 서버에서 추적이 되는지 15초 확인 (부하+화면+판정)
 ```
 
