@@ -332,6 +332,159 @@ namespace cub_volmap
       };
       return one (from) + ".." + one (to) + " MB";
     }
+
+    /* One kind of the table under the maps. */
+    struct KindColumn
+    {
+      std::string head;
+      std::string tones;
+      std::string letters;		/* KindStat letters summed here; '#' volume header and sector table, '?' no owner */
+      std::vector<int64_t> reserved;
+      std::vector<int64_t> allocated;
+      int64_t sum = 0;
+      int64_t used = 0;
+      bool any = false;			/* some volume has space of this kind, even if not counted in the sums */
+      int files = 0;
+    };
+    using TableRows = std::vector<std::vector<std::string>>;
+
+    void addToColumns (std::vector<KindColumn> &cols, char letter, int64_t bytes, int64_t allocBytes, bool trusted)
+    {
+      for (KindColumn &c : cols)
+	{
+	  if (c.letters.find (letter) != std::string::npos)
+	    {
+	      c.reserved.back () += bytes;
+	      c.allocated.back () += allocBytes;
+	      c.used += trusted ? allocBytes : 0;
+	      c.sum += trusted ? bytes : 0;
+	      c.any = c.any || bytes > 0;
+	    }
+	}
+    }
+
+    std::string valueShare (int64_t part, int64_t whole)
+    {
+      if (part <= 0 || whole <= 0)
+	{
+	  return mb (part);
+	}
+      const double p = 100.0 * static_cast<double> (part) / static_cast<double> (whole);
+      char b[16];
+      std::snprintf (b, sizeof (b), "%.0f", p);
+      return mb (part) + " (" + (p < 0.5 ? "<1" : b) + "%)";
+    }
+
+    /* Reserved: a kind's share of the row, the sum's share of the file size; below it how much of that is allocated. */
+    void addPair (TableRows &rows, const std::vector<KindColumn> &cols, const std::string &label, const std::string &sum,
+		  int64_t size, bool trusted, const std::function<int64_t (const KindColumn &)> &res,
+		  const std::function<int64_t (const KindColumn &)> &used)
+    {
+      std::vector<std::string> top = {label}, below = {" allocated"};
+      int64_t all = 0, allUsed = 0;
+      for (const KindColumn &c : cols)
+	{
+	  all += res (c);
+	  allUsed += used (c);
+	}
+      for (const KindColumn &c : cols)
+	{
+	  /* Without a usable sector table the used size is known, but not what it is a share of. */
+	  top.push_back (!trusted && res (c) > 0 ? "?" : c.letters == "#" ? mb (res (c)) : valueShare (res (c), all));
+	  below.push_back (used (c) > 0 ? valueShare (used (c), trusted ? res (c) : 0) : "");
+	}
+      top.insert (top.end (), {sum, mb (size)});
+      below.insert (below.end (), {valueShare (allUsed, trusted ? all : 0), ""});
+      rows.push_back (top);
+      if (allUsed > 0)
+	{
+	  rows.push_back (below);
+	}
+    }
+
+    /* Line up the figures and the shares separately, so "(8%)" and "(100%)" do not shift the figure. */
+    void alignShares (TableRows &rows)
+    {
+      for (size_t i = 1; i < rows[0].size (); i++)
+	{
+	  size_t shareW = 0;
+	  for (size_t n = 2; n < rows.size (); n++)
+	    {
+	      const size_t at = rows[n][i].find (" (");
+	      shareW = std::max (shareW, at == std::string::npos ? 0 : rows[n][i].size () - at);
+	    }
+	  for (size_t n = 2; n < rows.size (); n++)
+	    {
+	      std::string &cell = rows[n][i];
+	      const size_t at = std::min (cell.find (" ("), cell.size ());
+	      cell.insert (at, shareW - (cell.size () - at), ' ');
+	    }
+	}
+    }
+
+    struct ColumnFit
+    {
+      std::vector<size_t> w;		/* content width */
+      std::vector<size_t> gap;		/* blanks before the column */
+      size_t need = 1;			/* columns of the whole table; one blank at both ends */
+    };
+
+    ColumnFit fitColumns (const TableRows &rows, const std::vector<KindColumn> &cols, size_t tableW)
+    {
+      ColumnFit f;
+      f.w.assign (rows[0].size (), 0);
+      f.gap.assign (rows[0].size (), 2);
+      f.gap[0] = 1;
+      for (size_t i = 0; i < f.w.size (); i++)
+	{
+	  for (const auto &r : rows)
+	    {
+	      f.w[i] = std::max (f.w[i], r[i].size ());
+	    }
+	  f.need += f.w[i] + f.gap[i];
+	}
+      /* When it is tight, the gaps give way first where that costs no colour sample. */
+      const size_t last = f.w.size () - 1;
+      const auto tighten = [&f, tableW] (size_t i)
+      {
+	if (f.need > tableW && f.gap[i] > 1)
+	  {
+	    f.gap[i]--;
+	    f.need--;
+	  }
+      };
+      tighten (last - 1);
+      tighten (last);
+      for (size_t i = 1; i + 1 < last; i++)
+	{
+	  if (cols[i - 1].tones.empty () || f.w[i] + 1 >= cols[i - 1].head.size () + 4)
+	    {
+	      tighten (i);
+	    }
+	}
+      /* The columns stay together at the right; only a little more air when there is room. */
+      for (int round = 0; round < 2 && f.need + f.w.size () - 1 <= tableW; round++)
+	{
+	  for (size_t i = 1; i < f.w.size (); i++)
+	    {
+	      f.gap[i]++;
+	      f.need++;
+	    }
+	}
+      f.gap[0] += tableW > f.need ? tableW - f.need : 0;
+      return f;
+    }
+
+    /* Colour samples stand before the headings when every kind column has room for one. */
+    bool samplesFit (const std::vector<KindColumn> &cols, const ColumnFit &fit)
+    {
+      bool all = true;
+      for (size_t i = 0; i < cols.size (); i++)
+	{
+	  all = all && (cols[i].tones.empty () || fit.w[i + 1] + fit.gap[i + 1] >= cols[i].head.size () + 4);
+	}
+      return all;
+    }
   } // namespace
 
   BatchReporter::BatchReporter (const Options &opts, VolumeRepository &vols, FileRegistry &files,
@@ -973,81 +1126,53 @@ namespace cub_volmap
     return lay.inner + 4;
   }
 
-  /* Reserved and allocated space of every volume by kind, under either map. */
-  void BatchReporter::printKindTable (FILE *fp, const std::vector<VolumeStat> &stats, int tableWidth) const
+  /* Reserved space of every volume by kind, and per kind over all volumes. */
+  struct BatchReporter::KindTable
   {
-    const char *const bold = opts_.color ? ansi::kBold : "";
-    const char *const reset = opts_.color ? ansi::kReset : "";
-    const char *const edge = opts_.color ? "\033[38;5;240m" : "";
+    std::vector<KindColumn> cols;
+    std::vector<int64_t> rowSum;	/* reserved, by volume */
+    int64_t reserved = 0;		/* volumes with a usable sector table only, as ALLSIZE */
     int64_t allSize = 0;
-    for (const VolumeStat &st : stats)
-      {
-	allSize += st.trusted ? st.sizeBytes () : 0;
-      }
-    /* Reserved space of every volume by kind; the last rows are per kind over all volumes. */
-    struct Column
-    {
-      std::string head;
-      std::string tones;
-      std::string letters;		/* KindStat letters summed here; '#' volume header and sector table, '?' no owner */
-      std::vector<int64_t> reserved;
-      std::vector<int64_t> allocated;
-      int64_t sum = 0;
-      int64_t used = 0;
-      bool any = false;			/* some volume has space of this kind, even if not counted in the sums */
-      int files = 0;
-    };
-    std::vector<Column> cols;
+  };
+
+  BatchReporter::KindTable BatchReporter::collectKinds (const std::vector<VolumeStat> &stats) const
+  {
+    KindTable t;
     static const char *const defs[][2] = {{"meta", "#"}, {"cat/sys", "cs"}, {"data", "d"}, {"oos/ovf", "o"},
       {"index", "i"}, {"temp", "t"}, {"unknown", "?"}};
     for (const auto &d : defs)
       {
-	Column c;
+	KindColumn c;
 	c.head = d[0];
 	c.letters = d[1];
-	cols.push_back (c);
+	t.cols.push_back (c);
       }
-    const auto add = [&] (char letter, int64_t bytes, int64_t allocBytes, bool trusted)
-    {
-      for (Column &c : cols)
-	{
-	  if (c.letters.find (letter) != std::string::npos)
-	    {
-	      c.reserved.back () += bytes;
-	      c.allocated.back () += allocBytes;
-	      c.used += trusted ? allocBytes : 0;
-	      c.sum += trusted ? bytes : 0;
-	      c.any = c.any || bytes > 0;
-	    }
-	}
-    };
-    std::vector<int64_t> rowSum;
-    int64_t reserved = 0;
     for (const VolumeStat &st : stats)
       {
-	for (Column &c : cols)
+	t.allSize += st.trusted ? st.sizeBytes () : 0;
+	for (KindColumn &c : t.cols)
 	  {
 	    c.reserved.push_back (0);
 	    c.allocated.push_back (0);
 	  }
 	for (const KindStat &k : kindStats ({st}))
 	  {
-	    add (k.letter, k.reserved, k.used, st.trusted);
+	    addToColumns (t.cols, k.letter, k.reserved, k.used, st.trusted);
 	  }
-	add ('#', st.trusted ? st.meta * st.sectorBytes () : 0, 0, st.trusted);
-	add ('?', (st.unknown + (st.trusted ? 0 : st.meta)) * st.sectorBytes (), 0, st.trusted);
+	addToColumns (t.cols, '#', st.trusted ? st.meta * st.sectorBytes () : 0, 0, st.trusted);
+	addToColumns (t.cols, '?', (st.unknown + (st.trusted ? 0 : st.meta)) * st.sectorBytes (), 0, st.trusted);
 	int64_t sum = 0;
-	for (const Column &c : cols)
+	for (const KindColumn &c : t.cols)
 	  {
 	    sum += c.reserved.back ();
 	  }
-	rowSum.push_back (sum);
-	reserved += st.trusted ? sum : 0;
+	t.rowSum.push_back (sum);
+	t.reserved += st.trusted ? sum : 0;
       }
     /* A file can span volumes, so files are counted once over all of them. */
     for (const KindStat &k : kindStats (stats))
       {
-	for (Column &c : cols)
+	for (KindColumn &c : t.cols)
 	  {
 	    if (c.letters.find (k.letter) != std::string::npos)
 	      {
@@ -1059,136 +1184,53 @@ namespace cub_volmap
 	      }
 	  }
       }
-    cols.erase (std::remove_if (cols.begin (), cols.end (), [] (const Column &c) { return !c.any; }), cols.end ());
+    t.cols.erase (std::remove_if (t.cols.begin (), t.cols.end (), [] (const KindColumn &c) { return !c.any; }), t.cols.end ());
+    return t;
+  }
 
-    const auto valueShare = [] (int64_t part, int64_t whole)
-    {
-      if (part <= 0 || whole <= 0)
-	{
-	  return mb (part);
-	}
-      const double p = 100.0 * static_cast<double> (part) / static_cast<double> (whole);
-      char b[16];
-      std::snprintf (b, sizeof (b), "%.0f", p);
-      return mb (part) + " (" + (p < 0.5 ? "<1" : b) + "%)";
-    };
+  /* Reserved and allocated space of every volume by kind, under either map. */
+  void BatchReporter::printKindTable (FILE *fp, const std::vector<VolumeStat> &stats, int tableWidth) const
+  {
+    const char *const bold = opts_.color ? ansi::kBold : "";
+    const char *const reset = opts_.color ? ansi::kReset : "";
+    const char *const edge = opts_.color ? "\033[38;5;240m" : "";
+    const KindTable t = collectKinds (stats);
+    const std::vector<KindColumn> &cols = t.cols;
+
     /* rows[0] and rows[1] are the heading; every row has a label, one cell per column, reserved and size. */
-    std::vector<std::vector<std::string>> rows = {{"MB"}, {"files"}};
-    for (const Column &c : cols)
+    TableRows rows = {{"MB"}, {"files"}};
+    for (const KindColumn &c : cols)
       {
 	rows[0].push_back (c.head);
 	rows[1].push_back (c.files > 0 ? std::to_string (c.files) : "");
       }
     rows[0].insert (rows[0].end (), {"reserved", "size"});
     rows[1].insert (rows[1].end (), {"", ""});
-    /* Reserved: a kind's share of the row, the sum's share of the file size; below it how much of that is allocated. */
-    const auto addPair = [&] (const std::string &label, const std::string &sum, int64_t size, bool trusted,
-			      const std::function<int64_t (const Column &)> &res, const std::function<int64_t (const Column &)> &used)
-    {
-      std::vector<std::string> top = {label}, below = {" allocated"};
-      int64_t all = 0, allUsed = 0;
-      for (const Column &c : cols)
-	{
-	  all += res (c);
-	  allUsed += used (c);
-	}
-      for (const Column &c : cols)
-	{
-	  /* Without a usable sector table the used size is known, but not what it is a share of. */
-	  top.push_back (!trusted && res (c) > 0 ? "?" : c.letters == "#" ? mb (res (c)) : valueShare (res (c), all));
-	  below.push_back (used (c) > 0 ? valueShare (used (c), trusted ? res (c) : 0) : "");
-	}
-      top.insert (top.end (), {sum, mb (size)});
-      below.insert (below.end (), {valueShare (allUsed, trusted ? all : 0), ""});
-      rows.push_back (top);
-      if (allUsed > 0)
-	{
-	  rows.push_back (below);
-	}
-    };
     for (size_t v = 0; v < stats.size (); v++)
       {
-	addPair (volumeLabel (stats[v]), stats[v].trusted ? valueShare (rowSum[v], stats[v].sizeBytes ()) : "?",
-		 stats[v].sizeBytes (), stats[v].trusted, [v] (const Column &c) { return c.reserved[v]; },
-		 [v] (const Column &c) { return c.allocated[v]; });
+	addPair (rows, cols, volumeLabel (stats[v]),
+		 stats[v].trusted ? valueShare (t.rowSum[v], stats[v].sizeBytes ()) : "?", stats[v].sizeBytes (),
+		 stats[v].trusted, [v] (const KindColumn &c) { return c.reserved[v]; },
+		 [v] (const KindColumn &c) { return c.allocated[v]; });
       }
     const size_t totalRow = rows.size ();
-    if (allSize > 0)	/* no usable sector table at all: nothing was added up */
+    if (t.allSize > 0)	/* no usable sector table at all: nothing was added up */
       {
-	addPair ("total", valueShare (reserved, allSize), allSize, true, [] (const Column &c) { return c.sum; },
-		 [] (const Column &c) { return c.used; });
+	addPair (rows, cols, "total", valueShare (t.reserved, t.allSize), t.allSize, true,
+		 [] (const KindColumn &c) { return c.sum; }, [] (const KindColumn &c) { return c.used; });
       }
+    alignShares (rows);
 
-    /* Line up the figures and the shares separately, so "(8%)" and "(100%)" do not shift the figure. */
-    for (size_t i = 1; i < rows[0].size (); i++)
-      {
-	size_t shareW = 0;
-	for (size_t n = 2; n < rows.size (); n++)
-	  {
-	    const size_t at = rows[n][i].find (" (");
-	    shareW = std::max (shareW, at == std::string::npos ? 0 : rows[n][i].size () - at);
-	  }
-	for (size_t n = 2; n < rows.size (); n++)
-	  {
-	    std::string &cell = rows[n][i];
-	    const size_t at = std::min (cell.find (" ("), cell.size ());
-	    cell.insert (at, shareW - (cell.size () - at), ' ');
-	  }
-      }
-
-    /* Content width and the gap before each column; one blank at both ends of the table. */
-    std::vector<size_t> w (rows[0].size (), 0), gap (rows[0].size (), 2);
-    gap[0] = 1;
-    size_t need = 1;
-    for (size_t i = 0; i < w.size (); i++)
-      {
-	for (const auto &r : rows)
-	  {
-	    w[i] = std::max (w[i], r[i].size ());
-	  }
-	need += w[i] + gap[i];
-      }
     const size_t tableW = static_cast<size_t> (tableWidth);
-    /* When it is tight, the gaps give way first where that costs no colour sample. */
-    const size_t last = w.size () - 1;
-    const auto tighten = [&] (size_t i)
-    {
-      if (need > tableW && gap[i] > 1)
-	{
-	  gap[i]--;
-	  need--;
-	}
-    };
-    tighten (last - 1);
-    tighten (last);
-    for (size_t i = 1; i + 1 < last; i++)
-      {
-	if (cols[i - 1].tones.empty () || w[i] + 1 >= cols[i - 1].head.size () + 4)
-	  {
-	    tighten (i);
-	  }
-      }
-    /* The columns stay together at the right; only a little more air when there is room. */
-    for (int round = 0; round < 2 && need + w.size () - 1 <= tableW; round++)
-      {
-	for (size_t i = 1; i < w.size (); i++)
-	  {
-	    gap[i]++;
-	    need++;
-	  }
-      }
-    gap[0] += tableW > need ? tableW - need : 0;
+    const ColumnFit fit = fitColumns (rows, cols, tableW);
+    const std::vector<size_t> &w = fit.w;
+    const std::vector<size_t> &gap = fit.gap;
     std::string rule;
-    for (size_t i = 0; i < std::max (tableW, need); i++)
+    for (size_t i = 0; i < std::max (tableW, fit.need); i++)
       {
 	rule += "─";
       }
-    /* Colour samples stand before the headings when every kind column has room for one. */
-    bool samples = opts_.color;
-    for (size_t i = 0; i < cols.size (); i++)
-      {
-	samples = samples && (cols[i].tones.empty () || w[i + 1] + gap[i + 1] >= cols[i].head.size () + 4);
-      }
+    const bool samples = opts_.color && samplesFit (cols, fit);
     std::fprintf (fp, "\n");
     for (size_t n = 0; n < rows.size (); n++)
       {

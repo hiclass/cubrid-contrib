@@ -107,6 +107,8 @@ namespace cub_volmap
       std::string laneName (int l, bool first, const LaneLayout &lay) const;
       std::vector<std::string> laneRows (const VolumeStat &st, const LaneLayout &lay, const VolumeLanes &v) const;
       int printLanes (FILE *fp, const std::vector<VolumeStat> &stats, bool sameFmt);
+      struct KindTable;
+      KindTable collectKinds (const std::vector<VolumeStat> &stats) const;
       void printKindTable (FILE *fp, const std::vector<VolumeStat> &stats, int tableWidth) const;
       void printFindings (FILE *fp, const DiagnosticReport &report) const;
 
