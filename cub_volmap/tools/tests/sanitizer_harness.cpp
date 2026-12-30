@@ -19,6 +19,7 @@
  * Built only by tools/check-sanitizers.sh (not part of the production cub_volmap binary).
  */
 
+#include "scratch_dir.hpp"
 #include "analysis/DiagnosticsEngine.hpp"
 #include "analysis/FragmentationAnalyzer.hpp"
 #include "core/DatabaseConfig.hpp"
@@ -67,12 +68,6 @@ using namespace cub_volmap;
 
 namespace
 {
-  void rmTree (const std::string &dir)
-  {
-    const std::string cmd = "rm -rf \"" + dir + "\"";
-    (void) std::system (cmd.c_str ());
-  }
-
   std::string makeTmpDir (const char *tag)
   {
     const char *base = std::getenv ("TMPDIR");
@@ -216,7 +211,7 @@ namespace
     long del = 0, dead = 0;
     insp.countPageDeadStats (repo.at (0), pgBuf.data (), del, dead);
 
-    rmTree (dir);
+    removeTree (dir);
     std::printf ("  ok   corrupt SPAGE_HEADER bounds + 90-byte className (%zuB)\n", longName.size ());
   }
 
@@ -294,7 +289,7 @@ namespace
     const DiagnosticReport rep = DiagnosticsEngine::evaluate (opts, repo, files, bm, insp);
     CHECK (!rep.findings.empty ());
 
-    rmTree (dir);
+    removeTree (dir);
     std::printf ("  ok   cyclic extdata loop termination + stab_npages==0 + long skipped JSON\n");
   }
 
@@ -493,7 +488,7 @@ namespace
       ::close (savedIn);
     }
 
-    rmTree (dir);
+    removeTree (dir);
 
     /* 3. Optional live DB memory/UI rendering pass. */
     if (!dbArg.empty ())
@@ -614,7 +609,7 @@ namespace
     CHECK (dupRepo.skipped ().size () == 1);
     CHECK (dupRepo.skipped ()[0].cause == SkipCause::Damaged);
 
-    rmTree (dir);
+    removeTree (dir);
 
     /* 4. jsonEscape validates UTF-8 and escapes 0x7F / lone invalid bytes. */
     const std::string esc = FormatUtil::jsonEscape (std::string ("한글\x7f") + "\xc3");
@@ -662,7 +657,7 @@ namespace
 	    }
 	}
       CHECK (foundF0);
-      rmTree (pdir);
+      removeTree (pdir);
     }
 
     /* 6. DiagnosticsEngine::evaluate separates skipped sweep (note) from unowned sectors (finding). */
@@ -731,7 +726,7 @@ namespace
 	CHECK (ffiles2.count () == 1);
       }
 
-      rmTree (sdir);
+      removeTree (sdir);
     }
 
     std::printf ("  ok   sys-sector tail '_', _lgat fixed-magic parse, vinf mismatch & dup, jsonEscape, frag peers, sweep note\n");
@@ -783,7 +778,7 @@ namespace
 	  CHECK (fds[static_cast<size_t> (i)] == fds[0]);
 	}
     }
-    rmTree (dir);
+    removeTree (dir);
     std::printf ("  ok   FdCache pinned 8-thread concurrent open\n");
   }
 
@@ -929,7 +924,7 @@ namespace
     workers.stop ();
     if (!dirToClean.empty ())
       {
-	rmTree (dirToClean);
+	removeTree (dirToClean);
       }
     std::printf ("  ok   WorkerPool 3-thread UI + Worker A (progressive/refresh/residency) + Worker B\n");
   }

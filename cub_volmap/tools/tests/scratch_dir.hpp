@@ -6,7 +6,9 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <ftw.h>
 #include <string>
+#include <sys/stat.h>
 #include <unistd.h>
 
 inline std::string &scratchDirPath ()
@@ -21,11 +23,18 @@ inline pid_t &scratchDirOwner ()
   return pid;
 }
 
+/* No shell: $TMPDIR can hold any character. Symbolic links are removed, not followed. */
+inline void removeTree (const std::string &dir)
+{
+  (void) ::nftw (dir.c_str (), [] (const char *p, const struct stat *, int, struct FTW *) { return ::remove (p); }, 16,
+		 FTW_DEPTH | FTW_PHYS);
+}
+
 inline void removeScratchDir ()
 {
   if (::getpid () == scratchDirOwner ())	/* not in a forked child */
     {
-      (void) !std::system (("rm -rf '" + scratchDirPath () + "'").c_str ());
+      removeTree (scratchDirPath ());
     }
 }
 
