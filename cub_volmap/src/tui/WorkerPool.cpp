@@ -142,6 +142,7 @@ namespace cub_volmap
   void WorkerPool::resetShadowWrites () noexcept
   {
     discovery_.files ().useReadAsWrite ();
+    discovery_.dropTrackerBack ();
     discovery_.invalidateTrackerCache ();
     for (int vi = 0; vi < vols_.count (); vi++)
       {
@@ -151,6 +152,7 @@ namespace cub_volmap
 
   void WorkerPool::commitAllShadows () noexcept
   {
+    discovery_.publishTrackerBack ();
     discovery_.files ().commitShadow ();
     for (int vi = 0; vi < vols_.count (); vi++)
       {

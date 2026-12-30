@@ -70,6 +70,9 @@ namespace cub_volmap
       int trackerState () const noexcept { return trackerState_.load (std::memory_order_acquire); } // 0 not tried, 1 read, -1 unreadable
       bool noTracker () const noexcept { return noTracker_; }
       const std::string &trackerWhy () const noexcept { return trackerWhy_; }
+      /* A refresh into the shadow found the tracker again: told when the shadow is shown, or forgotten. */
+      void publishTrackerBack ();
+      void dropTrackerBack () noexcept { trackerBack_ = false; }
       int filesTracked () const noexcept { return filesTracked_.load (std::memory_order_relaxed); }
       long probeSectors () const noexcept { return probeSectors_.load (std::memory_order_relaxed); }
       long sweepLeft () const noexcept { return sweepLeft_.load (std::memory_order_relaxed); }
@@ -231,7 +234,9 @@ namespace cub_volmap
       bool noTracker_ = false;
       bool fullSweep_ = false;
 
+      bool trackerRead () const noexcept { return trackerState () == 1 || trackerBack_; }
       std::atomic<int> trackerState_{0};
+      bool trackerBack_ = false;	/* read again by a refresh that is not shown yet */
       std::string trackerWhy_;
       VPID trackerFirst_{-1, -1};
       std::atomic<int> filesTracked_{0};

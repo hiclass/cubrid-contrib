@@ -332,6 +332,13 @@ namespace cub_volmap
     lastIoFailErrno_ = err;
   }
 
+  /* The old bytes of a file header can stay in a page that was given to another use. */
+  static bool isPlainTablePage (const char *iopage, PAGEID pageid, INT16 volid)
+  {
+    const auto *pr = reinterpret_cast<const FILEIO_PAGE_RESERVED *> (iopage);
+    return pr->ptype == PAGE_FTAB && pr->pageid == pageid && pr->volid == volid && (pr->pflag & 0x3) == 0;
+  }
+
   bool FileDiscovery::readFileHeader (Volume *vol, PAGEID pageid, int wantType, char *iopage)
   {
     const long writePages = (vol != nullptr) ? static_cast<long> (vol->writeNSectTotal ()) * kSectNPages : 0;
@@ -341,7 +348,8 @@ namespace cub_volmap
 	return false;
       }
     const auto *fhead = reinterpret_cast<const FILE_HEADER *> (iopage + userAreaOffset ());
-    if (fhead->self.fileid != pageid || fhead->self.volid != vol->volId ())
+    if (!isPlainTablePage (iopage, pageid, vol->volId ()) || fhead->self.fileid != pageid
+	|| fhead->self.volid != vol->volId ())
       {
 	return false;
       }
@@ -609,6 +617,7 @@ namespace cub_volmap
 	if ((prvArea.pflag & 0x3) != 0)
 	  {
 	    vol.recordTdePage (s, pg);
+	    continue;
 	  }
 	if (prvArea.ptype != PAGE_FTAB || prvArea.pageid != pageid || prvArea.volid != vol.volId ())
 	  {
@@ -1830,6 +1839,17 @@ namespace cub_volmap
       }
   }
 
+  void FileDiscovery::publishTrackerBack ()
+  {
+    if (trackerBack_)
+      {
+	trackerBack_ = false;
+	trackerWhy_.clear ();
+	filesTracked_.store (countTracked (files_), std::memory_order_relaxed);
+	trackerState_.store (1, std::memory_order_release);
+      }
+  }
+
   /* false when stopped. */
   bool FileDiscovery::refreshTracker (RefreshPass &rp)
   {
@@ -1859,9 +1879,7 @@ namespace cub_volmap
 		rfWalked_ += reg;
 	      }
 	    trackerFirst_ = retryFirst;
-	    trackerWhy_.clear ();
-	    filesTracked_.store (countTracked (files_), std::memory_order_relaxed);
-	    trackerState_.store (1, std::memory_order_release);
+	    trackerBack_ = true;
 	  }
       }
     return true;
@@ -1890,7 +1908,7 @@ namespace cub_volmap
   /* Same rule as a fresh open: a file is listed when the tracker has it or it owns a sector. */
   bool FileDiscovery::isGone (const FileEntry &f) const noexcept
   {
-    return f.sectorsSeen == 0 && f.nSectorTotal > 0 && !(trackerState () == 1 && f.tracked != 0);
+    return f.sectorsSeen == 0 && f.nSectorTotal > 0 && !(trackerRead () && f.tracked != 0);
   }
 
   void FileDiscovery::reapplySects (RefreshPass &rp, FileEntry &f, int fi, bool invalidateIfEmpty, bool onlySkippedVols)
@@ -1970,7 +1988,7 @@ namespace cub_volmap
       {
 	return false;
       }
-    if (!vol.write ().stab[static_cast<size_t> (hdrSect)] && !(trackerState () == 1 && f.tracked != 0))
+    if (!vol.write ().stab[static_cast<size_t> (hdrSect)] && !(trackerRead () && f.tracked != 0))
       {
 	return true;
       }
@@ -2008,7 +2026,7 @@ namespace cub_volmap
       }
     clearSkippedOwners (rp, fi);
     const bool justTracked
-	= (rfTrackerWalked_ && trackerState () == 1 && f.trkSeen == trkGen_ && f.tracked != 0);
+	= (rfTrackerWalked_ && trackerRead () && f.trkSeen == trkGen_ && f.tracked != 0);
     const unsigned char savedTracked = f.tracked;
     const unsigned savedTrkSeen = f.trkSeen;
     f.fillFromHeader (*fhead, vol.storageFormat ());
@@ -2040,7 +2058,8 @@ namespace cub_volmap
 	return;
       }
     const auto *fhead = reinterpret_cast<const FILE_HEADER *> (rp.iopage.data () + userAreaOffset ());
-    if (fhead->self.fileid != f.vfid.fileid || fhead->self.volid != f.vfid.volid)
+    if (!isPlainTablePage (rp.iopage.data (), f.vfid.fileid, f.vfid.volid) || fhead->self.fileid != f.vfid.fileid
+	|| fhead->self.volid != f.vfid.volid)
       {
 	invalidateFile (rp, fi);
 	return;
@@ -2125,7 +2144,7 @@ namespace cub_volmap
      * after its sectors went to another file. */
     std::vector<int> order (static_cast<size_t> (rp.existingCount));
     std::iota (order.begin (), order.end (), 0);
-    const bool byTracker = (trackerState () == 1);
+    const bool byTracker = trackerRead ();
     if (byTracker)
       {
 	const FileRegistry &files = files_;	/* the const accessor does not mark entries dirty */
@@ -2297,6 +2316,7 @@ namespace cub_volmap
     rfCached_ = 0;
     rfWalked_ = 0;
     rfTrackerWalked_ = false;
+    trackerBack_ = false;
     rp.existingCount = files_.writeCount ();
     if (!refreshTracker (rp) || !refreshFiles (rp) || !sweepClearedOwners (rp))
       {
@@ -2314,6 +2334,10 @@ namespace cub_volmap
     publishDupStats ();
     publishIoFail (rp.ioFailVol, rp.ioFailErrno);
     captureRefreshSnap (rp.anySkipped || rp.anyIoErr || rp.trackerFailed);
+    if (!files_.isShadowActive ())
+      {
+	publishTrackerBack ();
+      }
     return true;
   }
 } // namespace cub_volmap
