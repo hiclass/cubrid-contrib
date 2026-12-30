@@ -60,6 +60,9 @@ namespace
   std::map<ino_t, std::set<off_t>> gAhead;	/* sectors read ahead and not returned yet */
   std::pair<ino_t, off_t> gLastRead{0, -1};
 
+  std::set<ino_t> gReadInodes;		/* files a page was read from */
+  std::set<ino_t> gReturnedInodes;	/* files told to give pages back */
+
   void fail (const char *msg, ino_t ino, off_t sect)
   {
     if (gFailures++ < 10)
@@ -101,6 +104,7 @@ extern "C" ssize_t pread (int fd, void *buf, size_t n, off_t off)
 	  fail ("a sector was read before the one before it was returned", ino, *ahead.begin ());
 	}
       gLastRead = {ino, sect};
+      gReadInodes.insert (ino);
       countOp ();
     }
   return syscall (SYS_pread64, fd, buf, n, off);
@@ -128,6 +132,7 @@ extern "C" int posix_fadvise (int fd, off_t off, off_t, int advice)
       else if (advice == POSIX_FADV_DONTNEED)
 	{
 	  gGivenBack++;
+	  gReturnedInodes.insert (ino);
 	  /* Sector 0 holds only system pages at its start, so it is returned without being read. */
 	  if (gAhead[ino].erase (sect) == 0 && sect != 0 && gLastRead != std::make_pair (ino, sect))
 	    {
@@ -214,24 +219,64 @@ namespace
     close (fd);
   }
 
+  /* A page of a file table, alone or behind the file header; next is the page after it. */
+  void writeTablePage (const std::string &path, INT16 volid, PAGEID pageid, bool header, VPID next)
+  {
+    const int prv = userAreaOffset ();
+    std::vector<char> page (kPgSz, 0);
+    auto *pr = reinterpret_cast<FILEIO_PAGE_RESERVED *> (page.data ());
+    pr->pageid = pageid;
+    pr->volid = volid;
+    pr->ptype = PAGE_FTAB;
+    int at = prv;
+    if (header)
+      {
+	auto *fh = reinterpret_cast<FILE_HEADER *> (page.data () + prv);
+	fh->type = FILE_HEAP;
+	fh->self = {pageid, volid};
+	fh->n_sector_total = 1;
+	fh->n_page_total = 1;
+	fh->offset_to_partial_ftab = sizeof (FILE_HEADER);
+	fh->offset_to_full_ftab = -1;
+	fh->offset_to_user_page_ftab = -1;
+	at += static_cast<int> (sizeof (FILE_HEADER));
+      }
+    auto *ext = reinterpret_cast<FILE_EXTENSIBLE_DATA *> (page.data () + at);
+    ext->max_size = 64;
+    ext->size_of_item = static_cast<INT16> (sizeof (FILE_PARTIAL_SECTOR));
+    ext->vpid_next = next;
+    const int fd = open (path.c_str (), O_RDWR);
+    put (fd, page.data (), kPgSz, static_cast<off_t> (pageid) * kPgSz);
+    close (fd);
+  }
+
+  ino_t inodeOf (const std::string &path)
+  {
+    struct stat st{};
+    return (stat (path.c_str (), &st) == 0) ? st.st_ino : 0;
+  }
+
   struct Scan
   {
     VolumeRepository vols;
     FileRegistry files;
     FileDiscovery disc;
 
-    explicit Scan (const std::string &vinf) : disc (vols, files, true, true)
+    explicit Scan (const std::string &vinf, int nvol = 2, bool pinned = true) : disc (vols, files, true, true)
     {
       Options opts;
       opts.dbArg = vinf;
       opts.noTracker = true;
       opts.fullSweep = true;
-      if (!vols.resolveAndOpen (opts) || vols.count () != 2)
+      if (!vols.resolveAndOpen (opts) || vols.count () != nvol)
 	{
 	  std::fprintf (stderr, "cannot open the test volumes\n");
 	  std::exit (2);
 	}
-      vols.pinAllFds ();
+      if (pinned)
+	{
+	  vols.pinAllFds ();
+	}
       gStop.store (false);
       disc.setStopFlag (&gStop);
       disc.beginProgressive ();
@@ -321,6 +366,38 @@ int main ()
     Scan scan (vinf);
     (void) scan.step (5, true, true);
     check (gAsked == 0 && gGivenBack == 5, "without read-ahead each sector is returned after its read");
+  }
+
+  /* Without the worker threads only two volumes stay open. Reading the table of a file of vol 0 opens
+   * the other two and closes vol 0 in the middle of its sector. */
+  {
+    const std::string b3 = makeScratchDir ("prefetch3") + "/pfdb";
+    writeVol (b3, 0, 8);
+    writeVol (b3 + "_x001", 1, 2);
+    writeVol (b3 + "_x002", 2, 2);
+    writeLog (b3 + "_lgat");
+    writeTablePage (b3, 0, 2 * kSectNPages, true, {70, 1});
+    writeTablePage (b3 + "_x001", 1, 70, false, {71, 2});
+    writeTablePage (b3 + "_x002", 2, 71, false, {-1, -1});
+    FILE *f3 = std::fopen ((b3 + "_vinf").c_str (), "w");
+    std::fprintf (f3, "-2 %s_lgat\n0 %s\n1 %s_x001\n2 %s_x002\n", b3.c_str (), b3.c_str (), b3.c_str (), b3.c_str ());
+    std::fclose (f3);
+    Scan scan (b3 + "_vinf", 3, false);
+    gReadInodes.clear ();
+    gReturnedInodes.clear ();
+    (void) scan.step (7, true, false);	/* the sectors of vol 0 only */
+    check (gReadInodes.count (inodeOf (b3 + "_x002")) == 1, "the table chain reaches the third volume");
+    check (gReturnedInodes == std::set<ino_t>{inodeOf (b3)}, "pages are given back to the volume they were read from");
+  }
+  {
+    Scan scan (vinf);
+    scan.disc.setPreferredVolume (5);	/* the list became shorter than the viewer's position */
+    bool done = false;
+    for (int guard = 0; guard < 50 && !done; guard++)
+      {
+	done = scan.step (192, true, false);
+      }
+    check (done, "the scan ends although the preferred volume is gone");
   }
 
   if (gFailures > 0)

@@ -103,14 +103,21 @@ namespace cub_volmap
 	}
     }
 
+    int adviceFd (Volume &vol, bool canFadvise)
+    {
+      return canFadvise ? (vol.isTempPurpose () ? vol.rawFd () : vol.fd ()) : -1;
+    }
+
     /* Pages of one volume read ahead of a probe. What was not in the page cache before goes back
-     * right after the sector is read; the destructor returns what was asked for but not read. */
+     * right after the sector is read; the destructor returns what was asked for but not read.
+     * The descriptor is looked up each time: a probe can open other volumes and close this one. */
     class ColdPrefetch
     {
       public:
-	/* len bytes at the start of each sector; fd < 0 does nothing. */
-	ColdPrefetch (int fd, int ioPageSize, size_t len)
-	  : fd_ (fd), sectBytes_ (static_cast<off_t> (kSectNPages) * ioPageSize), len_ (len)
+	/* len bytes at the start of each sector. */
+	ColdPrefetch (Volume &vol, bool canFadvise, size_t len)
+	  : vol_ (vol), canFadvise_ (canFadvise),
+	    sectBytes_ (static_cast<off_t> (kSectNPages) * vol.ioPageSize ()), len_ (len)
 	{
 	}
 
@@ -118,31 +125,31 @@ namespace cub_volmap
 	{
 	  for (const auto &kv : asked_)
 	    {
-	      returnColdPages (fd_, kv.second);
+	      returnColdPages (fd (), kv.second);
 	    }
 	}
 
 	ColdPrefetch (const ColdPrefetch &) = delete;
 	ColdPrefetch &operator= (const ColdPrefetch &) = delete;
 
-	bool usable () const noexcept { return fd_ >= 0; }
+	bool usable () const { return fd () >= 0; }
 
 	void ask (DKNSECTS sect)
 	{
 	  const off_t off = static_cast<off_t> (sect) * sectBytes_;
 	  ColdRangeSnap snap;
-	  if (snapshotColdPages (fd_, off, len_, snap))
+	  if (snapshotColdPages (fd (), off, len_, snap))
 	    {
 	      asked_[sect] = std::move (snap);
-	      (void) posix_fadvise (fd_, off, static_cast<off_t> (len_), POSIX_FADV_WILLNEED);
+	      (void) posix_fadvise (fd (), off, static_cast<off_t> (len_), POSIX_FADV_WILLNEED);
 	    }
 	}
 
 	/* A sector that was not read ahead is looked at just before its read. */
 	void beforeRead (DKNSECTS sect)
 	{
-	  haveLocal_ = (usable () && asked_.find (sect) == asked_.end ()
-			&& snapshotColdPages (fd_, static_cast<off_t> (sect) * sectBytes_, len_, local_));
+	  haveLocal_ = (asked_.find (sect) == asked_.end ()
+			&& snapshotColdPages (fd (), static_cast<off_t> (sect) * sectBytes_, len_, local_));
 	}
 
 	void afterRead (DKNSECTS sect)
@@ -150,28 +157,26 @@ namespace cub_volmap
 	  const auto it = asked_.find (sect);
 	  if (it != asked_.end ())
 	    {
-	      returnColdPages (fd_, it->second);
+	      returnColdPages (fd (), it->second);
 	      asked_.erase (it);
 	    }
 	  else if (haveLocal_)
 	    {
-	      returnColdPages (fd_, local_);
+	      returnColdPages (fd (), local_);
 	    }
 	}
 
       private:
-	const int fd_;
+	int fd () const { return adviceFd (vol_, canFadvise_); }
+
+	Volume &vol_;
+	const bool canFadvise_;
 	const off_t sectBytes_;
 	const size_t len_;
 	std::unordered_map<DKNSECTS, ColdRangeSnap> asked_;
 	ColdRangeSnap local_;
 	bool haveLocal_ = false;
     };
-
-    int adviceFd (Volume &vol, bool canFadvise)
-    {
-      return canFadvise ? (vol.isTempPurpose () ? vol.rawFd () : vol.fd ()) : -1;
-    }
 
     /* First pass: runs of unowned sectors from pos on, at most n of them. */
     void askFirstPages (const Volume &vol, DKNSECTS pos, long n, ColdPrefetch &cold)
@@ -1428,7 +1433,11 @@ namespace cub_volmap
 
   int FileDiscovery::scanOrder (int oi) const noexcept
   {
-    const int pref = scanPref_.load (std::memory_order_relaxed);
+    int pref = scanPref_.load (std::memory_order_relaxed);
+    if (pref < 0 || pref >= vols_.count ())
+      {
+	pref = 0;	/* the list can be shorter than when the viewer set it */
+      }
     if (oi == 0)
       {
 	return pref;
@@ -1516,7 +1525,7 @@ namespace cub_volmap
 	  }
 	const auto &w = vol.write ();
 	const bool canFadvise = vol.mincoreTrusted ();
-	ColdPrefetch cold (adviceFd (vol, canFadvise), vol.ioPageSize (), static_cast<size_t> (vol.ioPageSize ()));
+	ColdPrefetch cold (vol, canFadvise, static_cast<size_t> (vol.ioPageSize ()));
 	askFirstPages (vol, pos, (sl.ioBusy || !canFadvise) ? 0L : std::min (sl.budget, 32L), cold);
 
 	while (pos < vol.nSectTotal () && sl.budget > 0)
@@ -1626,7 +1635,7 @@ namespace cub_volmap
 	  }
 	const auto &w = vol.write ();
 	const bool canFadvise = vol.mincoreTrusted ();
-	ColdPrefetch cold (adviceFd (vol, canFadvise), vol.ioPageSize (),
+	ColdPrefetch cold (vol, canFadvise,
 			   static_cast<size_t> (kSectNPages) * static_cast<size_t> (vol.ioPageSize ()));
 	askSectors (vol, pos, (sl.ioBusy || !canFadvise) ? 0L : std::min (sl.budget, 2L), cold);
 
