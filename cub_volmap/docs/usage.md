@@ -52,10 +52,11 @@ cub_volmap [옵션] <database-name | vinf-path | volume-file>
 > `--format=json`·`--check`·`--warn-idle` 을 `-i` 와 함께 주면 오류를 출력하고 종료코드 1 로 종료한다(`-i --deep` 은 L0 del/dead 집계를 위해 허용).
 
 ```
-  -V, --volume=N[,N]   지정 볼륨만 출력. 볼륨별 소견(findings, `file_sector_not_reserved` 포함)과 --check/--warn-idle 종료코드, 범위 밖 버전·미지원 저장 형식 경고(`WARNING`/`warning:`/`notes[]`/`-i` 배너)·종료코드 3 도 지정 볼륨 기준
+  -V, --volume=N[,N]   지정 볼륨만 출력. 볼륨별 소견(findings, `file_sector_not_reserved` 포함)과 --check/--warn-idle 종료코드, 범위 밖 버전·미지원 저장 형식 경고(`WARNING`/`warning:`/`-i` 배너)·종료코드 3 도 지정 볼륨 기준
                        (전역 탐색 소견인 file_limit_exceeded 는 DB 전체에 범위 밖 버전 볼륨이 있으면 -V 와 무관하게 건너뜀.
                        미지원 버전·저장 형식 볼륨이 하나라도 있으면 -V 와 무관하게 소유자 소견 4종 — unknown_owner_sectors · file_sector_not_reserved ·
-                       stale_file_entry · duplicate_sector_owner — 을 모든 볼륨에서 건너뜀).
+                       stale_file_entry · duplicate_sector_owner — 을 모든 볼륨에서 건너뛰고, 그 이유인 `notes[]` 항목은
+                       지정하지 않은 볼륨의 것이라도 남긴다. 이때 종료코드는 3 으로 바뀌지 않는다).
                        숫자가 아니거나 존재하지 않는 volid 를 주면 오류 메시지와 함께 종료코드 1
   -f, --full           1칸=1페이지(16KB), 줄 수 무제한
       --simple         상자 안을 종류별로 나누지 않고 한 지도로 그린다. 기본은 종류별로 줄을 나누며(`meta`, `cat/sys`, `data`, `oos/ovf`,
@@ -125,7 +126,7 @@ JSON(`server`·`maintenance`·`disk`)에 적히고, 인터랙티브에서는 2�
 | 유틸리티 실행 중 (`backupdb`·`restoredb`·`checkdb`·`compactdb`·`vacuumdb`·`loaddb`·`unloaddb`·`addvoldb`·`optimizedb`·`copydb`·`deletedb`·`renamedb`·`diagdb`) | `cubrid`/`cub_admin <유틸> … <db>` 명령줄(각 유틸리티가 값을 받는 옵션의 인자만 건너뛰고 위치 인자가 DB 이름과 정확히 일치하거나 `<db>@<host>` 형태일 때만 매칭 — 예: `loaddb -u demodb otherdb` 오탐 방지, `compactdb -d demodb`·`restoredb -p demodb`·`checkdb demodb@localhost` 감지). 어느 계정이든 읽을 수 있다. 엔진은 "백업 중"을 메모리에만 두고 로그 헤더에 적지 않으므로 이 프로세스가 서버 밖의 유일한 표시다 | `gateActive` 일 때 헤더에 `⏸ backupdb running (pid, 경과) - scan/refresh paused, r = continue` 를 띄우고 초기 스캔과 자동 새로고침을 멈춘다. `r` 을 누르면 그 실행이 끝날 때까지 무시하고 계속한다. 끝나면 1초 안에 알아채고 스스로 재개한다 |
 | 서버 마스터 미등록 | `cub_server <db>` 프로세스는 있는데 해당 서버의 네임스페이스 `/proc/<pid>/net/unix` 에 `NSpid` 기준 `cubrid_tcp_setup_server<nspid>` 가 없다. 서버는 `boot_restart_server`(재시작 복구 포함)를 마친 뒤에야 `css_init` 으로 마스터에 등록하고 이 소켓을 열며, 파일은 지워지지만 이름은 서버가 사는 동안 소켓 표에 남는다. **11.1 이상만** — 그 전 릴리스는 이 소켓 이름이 임시 난수(CBRD-23914 이전)라 등록을 볼 수 없다. 로그의 릴리스가 11.1 미만이면 이 판정을 쓰지 않고 `running, unverified` 로 적으며 멈추지 않는다(`/proc/<pid>/status` 또는 `/proc/<pid>/net/unix` 를 읽을 수 없는 환경에서도 `running_unverified` 로 처리해 오탐 일시정지를 막는다) | `gateActive` 일 때만 `⏸ cub_server not registered with cub_master (recovering, or master not running)` 로 멈춘다 (마스터 없이 뜬 고아 서버도 동일) |
 | 서버가 DB 를 열고 있는가 | 액티브 로그(`_lgat`)의 fcntl 쓰기 락을 `F_GETLK` 로 본다 — 락을 잡지 않고 보유자 pid 만 돌려준다. 보유자가 `cub_server` 면 그 서버를 귀속한다. 잠겨 있지 않거나(`file_lock=no`) `_lgat` 을 열지 못했으면 `/proc/<pid>/fd` 의 장치·inode 가 연 `_lgat` 또는 영구 볼륨과 같은 `cub_server` 만 귀속하고, 이름만 같은 서버는 귀속하지 않는다. 권한 부족(`EACCES`/`EPERM`)으로 대조할 수 없으면 `not_running` 대신 `unknown` 이다. 모든 릴리스가 로그 초기화 때(복구보다 먼저) 락을 잡으므로 기동·복구·실행 중 어느 단계인지는 가리지 않는다 | `server:` 줄과 JSON `log_lock_pid` |
-| 서버 상태 | `process:` 줄(대화형 볼륨 줄에서는 `server:`)의 상태는 `running`(등록 확인) / `not_registered`(마스터 미등록 — 복구 중이거나 마스터 미실행) / `running_unverified`(릴리스가 11.1 미만이거나 알 수 없음, 또는 `/proc/<pid>/status`·`/proc/<pid>/net/unix` 읽기 불가) / `not_running` / `unknown`(`/proc` 읽기 불가 또는 비-root 환경의 `hidepid=1`/`2`·권한 제한으로 `cub_server` 미발견 또는 `/proc/<pid>/fd` 대조 불가 시). 프로세스가 없을 때는 로그 헤더의 `is_shutdown` 으로 정상 종료와 복구 전을 덧붙인다 | `server:` 줄, JSON `server.state`·`server.state_detail` |
+| 서버 상태 | `process:` 줄(대화형 볼륨 줄에서는 `server:`)의 상태는 `running`(등록 확인) / `not_registered`(마스터 미등록 — 복구 중이거나 마스터 미실행) / `running_unverified`(릴리스가 11.1 미만이거나 알 수 없음, 또는 `/proc/<pid>/status`·`/proc/<pid>/net/unix` 읽기 불가) / `not_running` / `unknown`(`/proc` 읽기 불가 또는 비-root 환경의 `hidepid=1`/`2`·권한 제한으로 `cub_server` 미발견 또는 `/proc/<pid>/fd` 대조 불가 시, 또는 `_lgat` 을 잠근 프로세스를 식별하지 못했을 때). 프로세스가 없을 때는 로그 헤더의 `is_shutdown` 으로 정상 종료와 복구 전을 덧붙인다 | `server:` 줄, JSON `server.state`·`server.state_detail` |
 | 디스크 혼잡 | `-V` 로 선택한 첫 볼륨(미지정 시 볼륨 0)이 놓인 블록 장치의 `/proc/diskstats`(누구나 읽음; `realpath()` + 최상위 마운트 판별): 1초 간격 표본으로 busy%(요청이 걸려 있던 시간 비율)·처리량. 서버 자신의 I/O 는 `/proc/<cub_server pid>/io` 를 읽을 수 있는 계정(소유자·root)에서만. 읽기 오류 시 혼잡 상태를 초기화하며 일시 오류는 다음 주기에 자동 복구한다 | `isBusy()` 는 `/proc/<pid>/io` 판독 가능 시 **서버 I/O ≥ `10 MB/s`** 기준(미판독+서버 실행 중일 때만 장치 `util ≥ 80%` 폴백, 서버 미실행 시 `false`). busy 시 헤더에 `disk sdb busy 97%`(블록 장치 미확인 시 `server X.X MB/s busy`)를 띄우고 점진 스캔 슬라이스를 `1024`→`128` 섹터(프리페치 0, `--io-limit` 적용, 200ms 쉼)로 줄이며 자동 새로고침 틱도 양보한다 |
 
 이 신호들은 정보일 뿐 인증된 것이 아니다. 같은 호스트의 어느 계정이든 `cub_server <db>` 같은 명령줄이나 그 소켓 이름을 흉내 낼 수 있고, 그러면 표시와 멈춤이 따라간다(`r` 로 넘어가면 된다). 메모리나 파일에는 영향이 없다.
@@ -250,7 +251,7 @@ FINDINGS
 |---|---|
 | tde_encrypted_pages | TDE 암호 페이지 존재(표본 수) — 키 없이 내용 해석 불가 |
 | sweep_skipped | 소유자 미상 섹터가 256개를 넘어 pass-1 스윕을 생략함 — `--full-sweep` 재실행 안내 (종료 코드 비반영) |
-| unsupported_volume_version | `-V` 로 선택된 볼륨 중 지원 범위 밖 버전을 근접 스펙으로 연 경우(`detected_version`·`applied_spec`·`message` 기록, 종료코드 `3`) |
+| unsupported_volume_version | 지원 범위 밖 버전을 근접 스펙으로 연 볼륨이 있는 경우. `-V` 로 선택한 볼륨에 없으면 선택하지 않은 볼륨의 것을 소유자 소견을 건너뛴 이유로 적고 종료코드는 바꾸지 않는다(`detected_version`·`applied_spec`·`message` 기록, 선택된 볼륨이면 종료코드 `3`) |
 | storage_format_unsupported | 저장 형식이 `0`~`VOLMAP_MAX_STORAGE_FORMAT` 밖(더 새 형식이거나 음수로 손상)인 볼륨을 지원하는 최신 형식으로 표시함(`storage_format`·`read_as` 기록, 종료코드 `3`). `-V` 로 가린 볼륨이면 소유자 소견을 건너뛴 이유로 note 만 내고 종료코드는 바꾸지 않음 |
 | storage_format_mixed | 선택된 볼륨들의 `storage_format` 값이 서로 다름 (종료 코드 비반영) |
 | findings_while_server_running | 서버가 실행 중이거나 실행 여부를 확인하지 못한 상태(`server.state` 가 `not_running` 이 아님)에서 `unknown_owner_sectors`·`file_sector_not_reserved`·`stale_file_entry`·`duplicate_sector_owner` 가 나왔을 때의 안내(`server_state`·`findings`). 시차로도 생길 수 있으니 서버를 멈춘 뒤 다시 확인한다. 소견과 종료 코드는 바꾸지 않는다 |
@@ -321,10 +322,10 @@ JSON 최상위에는 정수 필드 `"schema_version": 1` 이 포함된다.
 | `"running_unverified"` | `cub_server` PID 를 확인했으나 릴리스가 11.1 미만이거나 알 수 없음, 또는 `/proc/<pid>/status`·`/proc/<pid>/net/unix` 를 읽을 수 없음 | `"registration with cub_master is unverified (release unknown or <11.1, or /proc/<pid>/net/unix unreadable)"` |
 | `"not_registered"` | `cub_server` PID 를 확인했으나(11.1+) `/proc/<pid>/net/unix` 에 등록 소켓이 없음 (기동·복구 중이거나 마스터 미실행) | `"not registered with cub_master (recovering, or master not running)"` |
 | `"not_running"` | 연 파일(`_lgat`·영구 볼륨)을 쓰고 있는 `cub_server` 가 없음. 이름만 같은 서버(다른 디렉터리의 DB, 사본을 뜬 원본)는 여기에 든다 | 정상 종료 시 `null`, 비정상 종료(`is_shutdown == 0`) 시 `"not shut down cleanly: restart recovery has not run (or runs elsewhere)"` |
-| `"unknown"` | `/proc` 을 읽을 수 없음 / 같은 이름의 `cub_server` 가 있으나 권한이 없어 어떤 파일을 열었는지 확인하지 못함(`hidepid` 포함) / `_lgat` 이 잠겨 있으나 보유 프로세스가 이 PID 네임스페이스에서 보이지 않음(`log_lock_pid` 는 `-1`) | `"/proc not readable"` / `"/proc hidepid or permission restricted"` / `"the active log is locked by a process that is not visible from here"` |
+| `"unknown"` | `/proc` 을 읽을 수 없음 / 같은 이름의 `cub_server` 가 있으나 권한이 없어 어떤 파일을 열었는지 확인하지 못함(`hidepid` 포함) / `_lgat` 이 잠겨 있으나 보유 프로세스가 이 PID 네임스페이스에서 보이지 않음(`log_lock_pid` 는 `-1`) / `_lgat` 을 잠근 프로세스가 `cub_server` 도 이 DB 의 유틸리티로 알려진 것도 아님(예: `csql -S`, `log_lock_pid` 는 그 pid) | `"/proc not readable"` / `"/proc hidepid or permission restricted"` / `"the active log is locked by a process that is not visible from here"` / `"the active log is locked by a process that is neither cub_server nor a known utility of this database"` |
 
 - **stdout 은 JSON 문서만 담는다.** 볼륨 열기 실패·레이아웃 판별 경고·`-B` 로드 실패·`--deep` 스킵 안내 같은 진단 메시지는 stderr 로만 나간다. 라이브 서버에서 spill 볼륨이 스캔 도중 사라져도 문서는 깨지지 않는다.
-- **`-V` 는 `volumes[]`, `compaction_priority[]`, `skipped_volumes[]`, 볼륨별·파일별 `findings[]`(`file_sector_not_reserved` 는 섹터가 놓인 볼륨 기준), `unsupported_volume_version`·`storage_format_unsupported` (`notes[]`/경고/종료코드 3) 를 함께 거른다**(`files[]`, `by_kind`, 그리고 DB 전체 범위 밖 여부에 따른 전역 탐색 소견 `duplicate_sector_owner`·`file_limit_exceeded`·`stale_file_entry` 건너뜀 여부는 DB 전체 기준). 지정한 volid 가 DB 에 존재하지 않으면 오류를 출력하고 종료코드 1 로 종료한다.
+- **`-V` 는 `volumes[]`, `compaction_priority[]`, `skipped_volumes[]`, 볼륨별·파일별 `findings[]`(`file_sector_not_reserved` 는 섹터가 놓인 볼륨 기준), `unsupported_volume_version`·`storage_format_unsupported` 의 경고와 종료코드 3 을 함께 거른다**(두 `notes[]` 항목은 소유자 소견을 건너뛴 이유이므로 선택하지 않은 볼륨의 것도 남는다. `files[]`, `by_kind`, 그리고 DB 전체 범위 밖 여부에 따른 전역 탐색 소견 `duplicate_sector_owner`·`file_limit_exceeded`·`stale_file_entry` 건너뜀 여부는 DB 전체 기준). 지정한 volid 가 DB 에 존재하지 않으면 오류를 출력하고 종료코드 1 로 종료한다.
 - 클래스·인덱스 이름 등은 JSON 문자열로 이스케이프된다(따옴표·백슬래시·제어문자·`0x7F` 및 비유효 UTF-8 바이트는 `\u00XX` 로 변환, 유효 UTF-8 은 유지). 텍스트 리포트는 원래 이름 그대로다.
 
 ## 5. 활용 예

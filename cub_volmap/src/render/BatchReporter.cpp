@@ -649,6 +649,8 @@ namespace cub_volmap
 		      (vols_.hasUnsupportedSelected (opts_.volFilter)
 		       || vols_.hasUnsupportedStorageFormatSelected (opts_.volFilter))
 			? "  no findings (unsupported volume version or storage format - integrity checks skipped)"
+		      : otherUnsupported
+			? "  no findings (another volume has an unsupported version or storage format - owner checks skipped)"
 			: (hasSweepSkipped ? "  no findings (some sectors were not probed; rerun with --full-sweep)"
 					   : "  no findings - ownership fully attributed, no skew"));
       }

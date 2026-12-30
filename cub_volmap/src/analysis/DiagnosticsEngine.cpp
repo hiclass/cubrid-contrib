@@ -53,7 +53,9 @@ namespace cub_volmap
     {
       std::string unsupportedDet;
       std::string unsupportedSpec;
-      if (vols.unsupportedInfoSelected (opts.volFilter, unsupportedDet, unsupportedSpec))
+      /* A volume left out with -V is told as well: it is why the owner findings are left out. */
+      if (vols.unsupportedInfoSelected (opts.volFilter, unsupportedDet, unsupportedSpec)
+	  || vols.unsupportedInfoSelected (VolIdFilter (), unsupportedDet, unsupportedSpec))
 	{
 	  const std::string msg = VolumeLayoutDetector::unsupportedBanner (unsupportedDet, unsupportedSpec);
 	  std::string j = formatDynamic (
@@ -313,10 +315,10 @@ namespace cub_volmap
     }
 
     void reportBufmapMismatch (DiagnosticReport &report, const Volume &vol, const SectorCounts &sc, const BufferPoolSnapshot &bufmap,
-			       long sweepLeft)
+			       long sweepLeft, bool ownersKnown)
     {
       if (bufmap.isLoaded () && vol.bufmap ().available () && !vol.isTempPurpose ()
-	  && !(sweepLeft > 0 && sc.unknown > 0))
+	  && !((!ownersKnown || sweepLeft > 0) && sc.unknown > 0))
 	{
 	  const auto &bm = vol.bufmap ();
 	  const long npv = vol.totalPages ();
@@ -561,7 +563,7 @@ namespace cub_volmap
 	noteTdePages (report, vol);
 	noteDeepScan (report, vol);
 	reportFragmentation (report, vol, sc, files, inspector);
-	reportBufmapMismatch (report, vol, sc, bufmap, sweepLeft);
+	reportBufmapMismatch (report, vol, sc, bufmap, sweepLeft, ownersKnown);
 	reportCorruptPages (report, vol);
       }
 
