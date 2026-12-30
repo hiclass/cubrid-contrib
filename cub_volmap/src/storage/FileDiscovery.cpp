@@ -1906,7 +1906,8 @@ namespace cub_volmap
     const bool byTracker = (trackerState () == 1);
     if (byTracker)
       {
-	std::stable_partition (order.begin (), order.end (), [this] (int i) { return files_.writeAt (i).tracked != 0; });
+	const FileRegistry &files = files_;	/* the const accessor does not mark entries dirty */
+	std::stable_partition (order.begin (), order.end (), [&files] (int i) { return files.writeAt (i).tracked != 0; });
       }
     for (size_t oi = 0; oi < order.size (); oi++)
       {
