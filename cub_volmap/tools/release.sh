@@ -217,6 +217,9 @@ echo "== 4. release notes"
 HDR_SHA=$(awk -F= '/^COMMIT_SHA=/{print $2; exit}' "$ROOT/third_party/cubrid_headers/HEADER_SOURCE.txt")
 HDR_DATE=$(awk -F= '/^COMMIT_DATE=/{print $2; exit}' "$ROOT/third_party/cubrid_headers/HEADER_SOURCE.txt")
 HDR_ENGINE=$(awk -F= '/^ENGINE_VERSION=/{print $2; exit}' "$ROOT/third_party/cubrid_headers/HEADER_SOURCE.txt")
+HDR_NOTE="Built against vendored CUBRID develop headers: commit \`$HDR_SHA\` ($HDR_DATE, engine $HDR_ENGINE)"
+# With SRC= the binary was built from another tree: name the headers it reports.
+[ -z "${SRC:-}" ] || HDR_NOTE="Built against CUBRID headers $(printf '%s' "$VER_LINE" | sed -n 's/.*(headers: \([^;]*\);.*/\1/p')"
 SUPPORTED=$(printf '%s' "$VER_LINE" | sed -n 's/.*supported volumes: \([^)]*\)).*/\1/p')
 cat > "$NOTES" <<EOF
 # cub_volmap $VERSION
@@ -231,7 +234,7 @@ Read-only, zero-lock visualizer and inspector for CUBRID volume files.
 ## Supported volumes
 
 - CUBRID volume layouts: $SUPPORTED (out-of-range versions open best-effort with exit code 3)
-- Built against vendored CUBRID develop headers: commit \`$HDR_SHA\` ($HDR_DATE, engine $HDR_ENGINE)
+- $HDR_NOTE
 
 ## Install
 
