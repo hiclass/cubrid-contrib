@@ -537,7 +537,7 @@ namespace
     const size_t from = static_cast<size_t> (top);
     CHECK (lineWith (out, {"left out of the total"}, from) > 0);
     CHECK (lineWith (out, {"│ meta", "#"}, from) < 0);
-    CHECK (lineWith (out, {"│ dat ", " ? "}, from) > 0 && lineWith (out, {"│ unknown", " ? "}, from) > 0);
+    CHECK (lineWith (out, {"│ data ", " ? "}, from) > 0 && lineWith (out, {"│ unknown", " ? "}, from) > 0);
     const int row = lineWith (out, {" unknown 1 ", "?", " 8.0"}, from);
     CHECK (row > 0 && out[static_cast<size_t> (row)].find ('%') == std::string::npos);
     CHECK (out[static_cast<size_t> (row) + 1].find ('%') == std::string::npos);

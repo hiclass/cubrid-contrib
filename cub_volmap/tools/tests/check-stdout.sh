@@ -96,7 +96,7 @@ def kinds(b):                               # map rows per volume and kind; data
         c = l.split("\u2502")
         if len(c) == 5:
             name, row = c[1].strip() or name, 0 if c[1].strip() else row + 1
-            key = (vol, "dat" if name in ("oos/ovf", "dat/oos/ovf") else name, row)
+            key = (vol, "data" if name == "oos/ovf" else name, row)
             old = out.get(key, "").ljust(len(c[2]))
             out[key] = "".join(y if y != " " else x for x, y in zip(old, c[2].ljust(len(old)))).rstrip()
     return {k: v for k, v in out.items() if v}

@@ -211,7 +211,7 @@ namespace cub_volmap
 
     /* Lines of the default map, in the column order of the kind table. */
     enum Lane { Meta, CatSys, Data, Ovf, Index, Temp, Unknown, Unreserved, LaneCount };
-    const char *const kLaneNames[LaneCount] = {"meta", "cat/sys", "dat", "oos/ovf", "idx", "temp", "unknown", "unresv"};
+    const char *const kLaneNames[LaneCount] = {"meta", "cat/sys", "data", "oos/ovf", "index", "temp", "unknown", "unresv"};
     const char *const kLaneTones[LaneCount][2] = {{"\033[38;5;238m", "\033[38;5;238m"}, {"\033[31m", "\033[91m"},
       {"\033[34m", "\033[36m"}, {"\033[38;5;215m", "\033[38;5;172m"}, {"\033[32m", "\033[35m"},
       {"\033[33m", "\033[93m"}, {"\033[1m", "\033[1m"}, {"\033[38;5;242m", "\033[38;5;242m"}};
@@ -871,8 +871,8 @@ namespace cub_volmap
   /* Widths of the lane map, the same for every volume. */
   struct BatchReporter::LaneLayout
   {
-    bool merged = false;	/* data and OOS/OVF share a line where colour tells them apart */
-    int nameW = 7;		/* "cat/sys", or "dat/oos/ovf" when merged */
+    bool merged = false;	/* data and OOS/OVF share the line "data" where colour tells them apart */
+    int nameW = 7;		/* "cat/sys" */
     int gutter = 9;
     int numW = 5;
     int unresW = 6;
@@ -919,7 +919,6 @@ namespace cub_volmap
       {
 	lay.merged = lay.merged || (opts_.color && k.letter == 'o');
       }
-    lay.nameW = lay.merged ? 11 : 7;
     lay.gutter = lay.nameW + 2;
     const int64_t pageSize = stats.empty () ? 0 : stats[0].vol->ioPageSize ();
     lay.numW = static_cast<int> (std::max<size_t> (5, mb (static_cast<int64_t> (maxTotalPages (stats)) * pageSize).size ()));
@@ -1027,14 +1026,8 @@ namespace cub_volmap
     const char *const dim = opts_.color ? ansi::kDim : "";
     const char *const reset = opts_.color ? ansi::kReset : "";
     const bool kind = l != Meta && l < Unknown;
-    const bool both = lay.merged && l == Data;
-    const std::string plain = !first ? "" : both ? "dat/oos/ovf" : kLaneNames[l];
-    std::string name = std::string (opts_.color && kind ? kLaneTones[l][0] : dim) + plain + reset;
-    if (both && first)
-      {
-	name = std::string (kLaneTones[Data][0]) + "dat" + reset + "/" + kLaneTones[Ovf][0] + "oos/ovf" + reset;
-      }
-    return name + std::string (static_cast<size_t> (lay.nameW + 1) - plain.size (), ' ');
+    const std::string plain = first ? kLaneNames[l] : "";
+    return std::string (opts_.color && kind ? kLaneTones[l][0] : dim) + plain + reset + std::string (static_cast<size_t> (lay.nameW + 1) - plain.size (), ' ');
   }
 
   /* The rows of one volume's frame, each LAY.inner columns wide. */
