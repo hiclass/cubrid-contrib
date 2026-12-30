@@ -17,6 +17,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
+#include <functional>
 #include <string>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -292,9 +293,10 @@ namespace
     std::printf ("PASS duplicate_sector_owner and stale_file_entry only on a known storage format\n");
   }
 
-  void setNextVolume (const std::string &p, const std::string &next)
+  void setNextVolume (const std::string &file, const std::string &next, const std::string &storedName = "")
   {
-    const int fd = ::open (p.c_str (), O_RDWR);
+    const std::string &p = storedName.empty () ? file : storedName;
+    const int fd = ::open (file.c_str (), O_RDWR);
     std::vector<char> b (kPgSz);
     CHECK (::pread (fd, b.data (), kPgSz, 0) == kPgSz);
     auto *vh = reinterpret_cast<DISK_VOLUME_HEADER *> (b.data () + userAreaOffset ());
@@ -586,9 +588,328 @@ namespace
     CHECK (seen);
     std::printf ("PASS a process that becomes cub_server by exec is found\n");
   }
+
+  int withKind (const std::vector<DiagnosticItem> &items, const char *kind)
+  {
+    int n = 0;
+    for (const auto &it : items)
+      {
+	n += (it.kind == kind) ? 1 : 0;
+      }
+    return n;
+  }
+
+  DiagnosticReport judge (const Options &opts, VolumeRepository &vols, FileRegistry &files, FileDiscovery &disc)
+  {
+    long n = 0;
+    INT16 dv = -1;
+    DKNSECTS ds = -1;
+    disc.dupSectorSnapshot (n, dv, ds);
+    const auto unres = disc.unreservedSectorsSnapshot ();
+    RecordInspector ri (vols, files);
+    return DiagnosticsEngine::evaluate (opts, vols, files, BufferPoolSnapshot (), ri, 0, n, dv, ds, &unres);
+  }
+
+  void patchHeader (const std::string &p, const std::function<void (DISK_VOLUME_HEADER *)> &fn)
+  {
+    const int fd = ::open (p.c_str (), O_RDWR);
+    std::vector<char> b (kPgSz);
+    CHECK (::pread (fd, b.data (), kPgSz, 0) == kPgSz);
+    fn (reinterpret_cast<DISK_VOLUME_HEADER *> (b.data () + userAreaOffset ()));
+    CHECK (::pwrite (fd, b.data (), kPgSz, 0) == kPgSz);
+    ::close (fd);
+  }
+
+  void setStab (const std::string &p, uint64_t mask)
+  {
+    const int fd = ::open (p.c_str (), O_RDWR);
+    CHECK (::pwrite (fd, &mask, sizeof (mask), kPgSz + userAreaOffset ()) == 8);
+    ::close (fd);
+  }
+
+  void put32 (char *p, int v)
+  {
+    const uint32_t b = __builtin_bswap32 (static_cast<uint32_t> (v));
+    std::memcpy (p, &b, 4);
+  }
+
+  void put16 (char *p, int v)
+  {
+    const uint16_t b = __builtin_bswap16 (static_cast<uint16_t> (v));
+    std::memcpy (p, &b, 2);
+  }
+
+  void putOid (char *p, int pageid, int slotid, int volid)
+  {
+    put32 (p, pageid);
+    put16 (p + 4, slotid);
+    put16 (p + 6, volid);
+  }
+
+  /* A slotted page of volume 0 whose records are slots 1, 2, ... */
+  void slottedPage (const std::string &p, PAGEID pageid, PAGE_TYPE ptype, const std::vector<std::string> &recs)
+  {
+    const int prv = userAreaOffset ();
+    const int us = VolumeLayoutDetector::userAreaSize (VolumeLayout::V114Plus, kPgSz);
+    std::vector<char> b (kPgSz, 0);
+    auto *pr = reinterpret_cast<FILEIO_PAGE_RESERVED *> (b.data ());
+    pr->pageid = pageid;
+    pr->ptype = static_cast<unsigned char> (ptype);
+    reinterpret_cast<SPAGE_HEADER *> (b.data () + prv)->num_slots = static_cast<INT16> (recs.size () + 1);
+    auto *sl = reinterpret_cast<SPAGE_SLOT *> (b.data () + prv + us - sizeof (SPAGE_SLOT));
+    unsigned off = 128;
+    for (size_t i = 0; i < recs.size (); i++)
+      {
+	auto *s = sl - (i + 1);
+	s->record_type = REC_HOME;
+	s->record_length = static_cast<unsigned> (recs[i].size ());
+	s->offset_to_record = off;
+	std::memcpy (b.data () + prv + off, recs[i].data (), recs[i].size ());
+	off += static_cast<unsigned> (DB_ALIGN (recs[i].size (), 8));
+      }
+    const int fd = ::open (p.c_str (), O_RDWR);
+    CHECK (::pwrite (fd, b.data (), kPgSz, static_cast<off_t> (pageid) * kPgSz) == kPgSz);
+    ::close (fd);
+  }
+
+  std::string classInfo (int objs32, int64_t objs64)
+  {
+    std::string r (56, '\0');
+    put32 (&r[12], 77);
+    put32 (&r[16], objs32);
+    const uint64_t b = __builtin_bswap64 (static_cast<uint64_t> (objs64));
+    std::memcpy (&r[32], &b, 8);
+    return r;
+  }
+
+  void caseCatalogRecords (const std::string &dir)
+  {
+    const std::string v0 = dir + "/g0", vinf = dir + "/g_vinf";
+    Options opts;
+    setUp (v0, vinf, opts);
+    writeFileHeader (v0, 0, 64, FILE_HEAP, 100, {{0, 1, 7ULL}}, 10);
+    const OID classOid = {66, 1, 0};
+    int fd = ::open (v0.c_str (), O_RDWR);
+    CHECK (::pwrite (fd, &classOid, sizeof (classOid),
+		     static_cast<off_t> (64) * kPgSz + userAreaOffset () + offsetof (FILE_HEADER, descriptor)
+			 + offsetof (FILE_HEAP_DES, class_oid)) == static_cast<ssize_t> (sizeof (classOid)));
+    ::close (fd);
+    /* class record: 8 byte header, 18 offsets of 4 bytes, rep_dir at 80 + 8, name at 200 */
+    std::string cls (240, '\0');
+    put32 (&cls[8], 192);
+    putOid (&cls[88], 194, 1, 0);
+    cls[200] = 5;
+    cls.replace (201, 5, "t_cnt");
+    slottedPage (v0, 66, PAGE_HEAP, {cls});
+    writeFileHeader (v0, 0, 192, FILE_CATALOG, 102, {{0, 3, 0xFULL}}, 12);
+    std::string repDir (32, '\0');
+    put32 (&repDir[0], 194);
+    put16 (&repDir[8], NULL_REPRID);
+    put16 (&repDir[10], 2);
+    put32 (&repDir[16], 194);
+    put16 (&repDir[24], NULL_REPRID);
+    put16 (&repDir[26], 3);
+    /* disk representation with one attribute of the size used up to 11.3 */
+    std::string repr (56 + 80, '\0');
+    put32 (&repr[0], 9);
+    putOid (&repr[56 + 20], 66, 1, 0);
+    slottedPage (v0, 194, PAGE_CATALOG, {repDir, classInfo (0, 5000000000LL), classInfo (777, 0), repr});
+    writeTrackerPage (v0, 0, 129, {{64, 0, FILE_HEAP, 0, {0}}, {192, 0, FILE_CATALOG, 0, {0}}}, 50, 0, -1);
+    setFormat (v0, 4);
+    VolumeRepository vols;
+    FileRegistry files;
+    FileDiscovery disc (vols, files, false, false);
+    CHECK (vols.resolveAndOpen (opts) && disc.discoverAll ());
+    RecordInspector ri (vols, files);
+    CHECK (ri.describeSlot (vols.at (0), 194, 1).find ("repr directory of t_cnt") != std::string::npos);
+    CHECK (ri.describeSlot (vols.at (0), 194, 2).find ("objects 5000000000") != std::string::npos);
+    CHECK (ri.describeSlot (vols.at (0), 194, 3).find ("objects 777") != std::string::npos);
+    CHECK (ri.describeSlot (vols.at (0), 194, 4).find ("disk representation #9 of t_cnt") != std::string::npos);
+    std::printf ("PASS catalog records: 64-bit and 32-bit object counts, 80 byte attribute\n");
+  }
+
+  /* A file loses its only sector and a new file takes its place in the list during one refresh. */
+  void caseReusedEntry (const std::string &dir)
+  {
+    const std::string v0 = dir + "/r0", vinf = dir + "/r_vinf";
+    Options opts;
+    setUp (v0, vinf, opts);
+    setStab (v0, 0x37);
+    writeFileHeader (v0, 0, 320, FILE_HEAP, 102, {{0, 4, 1ULL}}, 12);
+    VolumeRepository vols;
+    FileRegistry files;
+    FileDiscovery disc (vols, files, true, false);
+    CHECK (vols.resolveAndOpen (opts) && disc.discoverAll ());
+    const int old = files.find (0, 320);
+    CHECK (old >= 0);
+    setStab (v0, 0x2F);
+    writeFileHeader (v0, 0, 192, FILE_HEAP, 103, {{0, 3, 1ULL}}, 60);
+    CHECK (disc.refresh ());
+    CHECK (files.find (0, 192) == old);
+    CHECK (withKind (judge (opts, vols, files, disc).findings, "file_sector_not_reserved") == 0);
+    std::printf ("PASS a claim of a removed file is not charged to the file that took its entry\n");
+  }
+
+  void caseMixedFormat (const std::string &dir)
+  {
+    const std::string v0 = dir + "/x0", v1 = dir + "/x1", vinf = dir + "/x_vinf";
+    Options opts;
+    setUp (v0, vinf, opts);
+    writeVol (v1, 1, 8, 0x07, 64);
+    writeFileHeader (v0, 0, 192, static_cast<FILE_TYPE> (FILE_LAST), 102, {{0, 3, 1ULL}, {1, 1, 1ULL}}, 12);
+    setFormat (v0, 5);
+    setFormat (v1, 4);
+    FILE *fp = std::fopen (vinf.c_str (), "a");
+    std::fprintf (fp, "1 %s\n", v1.c_str ());
+    std::fclose (fp);
+    for (int only1 = 0; only1 <= 1; only1++)
+      {
+	if (only1)
+	  {
+	    opts.volFilter.enable ();
+	    opts.volFilter.select (1);
+	  }
+	VolumeRepository vols;
+	FileRegistry files;
+	FileDiscovery disc (vols, files, false, true);
+	CHECK (vols.resolveAndOpen (opts) && disc.discoverAll ());
+	const DiagnosticReport rep = judge (opts, vols, files, disc);
+	CHECK (rep.findings.empty ());
+	CHECK (withKind (rep.notes, "storage_format_unsupported") == 1);
+      }
+    std::printf ("PASS no ownership finding when another volume has an unknown storage format\n");
+  }
+
+  void caseNegativeFormat (const std::string &dir)
+  {
+    const std::string v0 = dir + "/n0", vinf = dir + "/n_vinf";
+    Options opts;
+    setUp (v0, vinf, opts);
+    setFormat (v0, -1);
+    VolumeRepository vols;
+    FileRegistry files;
+    FileDiscovery disc (vols, files, false, false);
+    CHECK (vols.resolveAndOpen (opts) && disc.discoverAll ());
+    CHECK (vols.hasUnsupportedStorageFormatSelected (opts.volFilter));
+    CHECK (withKind (judge (opts, vols, files, disc).notes, "storage_format_unsupported") == 1);
+    std::printf ("PASS a negative storage format is not taken for a known one\n");
+  }
+
+  void caseChainLoop (const std::string &dir)
+  {
+    const std::string db = dir + "/l";
+    Options opts;
+    base (db, 0x07);
+    setNextVolume (db, db);
+    patchHeader (db, [] (DISK_VOLUME_HEADER *vh) { vh->next_volid = 0; });
+    opts.dbArg = db;
+    VolumeRepository vols;
+    CHECK (vols.resolveAndOpen (opts));
+    CHECK (vols.skippedSelectedCount (opts.volFilter) == 1);
+    const size_t notes = vols.chainNotes ().size ();
+    bool inodeChanged = false;
+    (void) vols.rescanLiveVolumes (opts.volFilter, true, inodeChanged);
+    CHECK (vols.skippedSelectedCount (opts.volFilter) == 1 && vols.chainNotes ().size () == notes);
+    setNextVolume (db, "");
+    (void) vols.rescanLiveVolumes (opts.volFilter, true, inodeChanged);
+    CHECK (vols.skippedSelectedCount (opts.volFilter) == 0 && vols.chainNotes ().size () == notes - 1);
+    std::printf ("PASS a volume chain that loops is reported as incomplete until it is repaired\n");
+  }
+
+  /* vol 0 kept its path, the opened volume was moved beside it: the old path of that volume still exists. */
+  void caseMovedSecondVolume (const std::string &dir)
+  {
+    const std::string here = dir + "/here", old = dir + "/old";
+    CHECK (::mkdir (here.c_str (), 0755) == 0 && ::mkdir (old.c_str (), 0755) == 0);
+    const std::string v0 = here + "/m", v1 = here + "/m_x001", stale = old + "/m_x001";
+    for (const std::string &v : {v0, stale, v1})
+      {
+	base (v, 0x07);
+      }
+    setNextVolume (v0, stale);
+    for (const std::string &v : {stale, v1})
+      {
+	setNextVolume (v, "", stale);
+	patchHeader (v, [] (DISK_VOLUME_HEADER *vh) { vh->volid = 1; });
+      }
+    Options opts;
+    opts.dbArg = v1;
+    VolumeRepository vols;
+    CHECK (vols.resolveAndOpen (opts));
+    CHECK (vols.count () == 2 && vols.skipped ().empty ());
+    CHECK (vols.at (1).path () == v1);
+    std::printf ("PASS a moved second volume is found from vol 0 beside it\n");
+  }
+
+  void caseSectorTablePosition (const std::string &dir)
+  {
+    const std::string v0 = dir + "/s0", vinf = dir + "/s_vinf";
+    Options opts;
+    setUp (v0, vinf, opts);
+    writeLgat (dir + "/s_lgat", 1);
+    patchHeader (v0, [] (DISK_VOLUME_HEADER *vh) { vh->stab_first_page = 0; });
+    {
+      VolumeRepository vols;
+      (void) vols.resolveAndOpen (opts);
+      CHECK (vols.count () == 0 && vols.skipped ().size () == 1 && vols.skipped ()[0].cause == SkipCause::Damaged);
+    }
+    /* newer version, small now but allowed to grow: 31 table pages */
+    writeLgat (dir + "/s_lgat", 1, "12.0.0");
+    patchHeader (v0, [] (DISK_VOLUME_HEADER *vh) {
+      vh->stab_first_page = 1;
+      vh->stab_npages = 31;
+      vh->sys_lastpage = 31;
+      vh->nsect_max = 4000000;
+    });
+    {
+      VolumeRepository vols;
+      CHECK (vols.resolveAndOpen (opts) && vols.count () == 1);
+      CHECK (vols.at (0).isUnsupportedVersion () && !vols.at (0).stabOutOfRange ());
+    }
+    patchHeader (v0, [] (DISK_VOLUME_HEADER *vh) { vh->stab_first_page = 0; });
+    {
+      VolumeRepository vols;
+      CHECK (vols.resolveAndOpen (opts) && vols.count () == 1 && vols.at (0).stabOutOfRange ());
+    }
+    ::unlink ((dir + "/s_lgat").c_str ());
+    std::printf ("PASS sector table position and size are checked against page 0 and nsect_max\n");
+  }
+
+  /* File type 13 does not exist before format 1; LOB units exist from format 4, LOB files from format 3. */
+  void caseFormatOfTypes (const std::string &dir)
+  {
+    const std::string v0 = dir + "/t0", vinf = dir + "/t_vinf";
+    for (int fmt = 0; fmt <= 1; fmt++)
+      {
+	Options opts;
+	setUp (v0, vinf, opts);
+	writeFileHeader (v0, 0, 192, FILE_OOS, 102, {{0, 3, 0xFULL}}, 12);
+	setFormat (v0, fmt);
+	VolumeRepository vols;
+	FileRegistry files;
+	FileDiscovery disc (vols, files, true, false);
+	CHECK (vols.resolveAndOpen (opts) && disc.discoverAll ());
+	CHECK ((files.find (0, 192) >= 0) == (fmt == 1));
+      }
+    Options opts;
+    setUp (v0, vinf, opts);
+    writeFileHeader (v0, 0, 192, FILE_INTERNAL_LOB, 102, {{0, 3, 0xFULL}}, 12);
+    oosPage (v0, 194, 200, 100, 0);
+    oosPage (v0, 195, 200, 10, 0x41);
+    setFormat (v0, 3);
+    VolumeRepository vols;
+    FileRegistry files;
+    FileDiscovery disc (vols, files, true, false);
+    CHECK (vols.resolveAndOpen (opts) && disc.discoverAll ());
+    RecordInspector ri (vols, files);
+    CHECK (ri.describeSlot (vols.at (0), 194, 1).find ("internal LOB chunk #0") != std::string::npos);
+    CHECK (ri.describeSlotShort (vols.at (0), 194, 1).find ("internal LOB chunk #0") != std::string::npos);
+    CHECK (ri.describeSlotShort (vols.at (0), 195, 1).find ("OOS record corrupt?") != std::string::npos);
+    std::printf ("PASS file types and LOB labels follow the storage format\n");
+  }
 } // namespace
 
-int main (int, char **argv)
+int main (int argc, char **argv)
 {
   if (std::strcmp (argv[0], "cub_server") == 0)
     {
@@ -596,14 +917,31 @@ int main (int, char **argv)
       return 0;
     }
   const std::string dir = makeScratchDir ("dmg");
-  caseOosSlot (dir);
-  caseUnknownFormat (dir);
-  caseAddedVolume (dir, true);
-  caseAddedVolume (dir, false);
-  caseTrackerReadFails (dir);
-  caseOverflowKeyOwner (dir);
-  caseScatteredUnreserved (dir);
-  caseUntrustedTable (dir);
-  caseExec (dir);
+  const std::pair<const char *, void (*) (const std::string &)> cases[] = {
+      {"oos-slot", caseOosSlot},
+      {"unknown-format", caseUnknownFormat},
+      {"added-by-vinf", [] (const std::string &d) { caseAddedVolume (d, true); }},
+      {"added-by-chain", [] (const std::string &d) { caseAddedVolume (d, false); }},
+      {"tracker-read", caseTrackerReadFails},
+      {"overflow-key", caseOverflowKeyOwner},
+      {"scattered", caseScatteredUnreserved},
+      {"untrusted-table", caseUntrustedTable},
+      {"exec", caseExec},
+      {"catalog", caseCatalogRecords},
+      {"reused-entry", caseReusedEntry},
+      {"mixed-format", caseMixedFormat},
+      {"negative-format", caseNegativeFormat},
+      {"chain-loop", caseChainLoop},
+      {"moved-volume", caseMovedSecondVolume},
+      {"sector-table", caseSectorTablePosition},
+      {"format-types", caseFormatOfTypes},
+  };
+  for (const auto &c : cases)
+    {
+      if (argc < 2 || std::strcmp (argv[1], c.first) == 0)
+	{
+	  c.second (dir);
+	}
+    }
   return 0;
 }

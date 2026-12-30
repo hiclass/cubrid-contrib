@@ -334,7 +334,7 @@ cub_volmap cbench                       # 전체 지도
 cub_volmap -m cbench                    # 어느 영역이 메모리에 올라와 있나
 cub_volmap -i cbench                    # a+m 켜고 loaddb/백업/스필이 볼륨·캐시를 채우는 모습 관찰
 cub_volmap -i --deep cbench             # 패널에서 섹터 단위 del/dead 집계까지
-cub_volmap --deep -V 0 cbench           # vol0 레코드 밀도·포워딩 비율 (재배치 대상 선정)
+cub_volmap --deep -V 0 cbench           # vol0 레코드 밀도·포워딩 비율
 cub_volmap --check cbench               # 무결성 소견 (모든 소견 → 종료코드 2)
 cub_volmap --warn-idle=30 cbench        # 영구 볼륨 idle 30%↑ 만 종료코드 2 (cron 용량 경보)
 cub_volmap --format=json cbench > m.json

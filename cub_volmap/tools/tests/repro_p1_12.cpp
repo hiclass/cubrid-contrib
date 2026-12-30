@@ -9,7 +9,7 @@ int main() {
   DiskIoMonitor dm;
   dm.begin("/data", 0);
   std::printf("P1-12 after begin: isAvailable=%d busy=%d\n", dm.state() == 1 ? 1 : 0, dm.isBusy() ? 1 : 0);
-  if (!dm.state() == 1) return 0;
+  if (dm.state() != 1) return 0;
   // Trigger transient EMFILE by lowering RLIMIT_NOFILE to current open fd count
   struct rlimit orig{}, low{};
   getrlimit(RLIMIT_NOFILE, &orig);
