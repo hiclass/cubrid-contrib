@@ -728,6 +728,12 @@ namespace cub_volmap
       std::memcpy (&v, p, 4);
       return static_cast<int> (__builtin_bswap32 (v));
     }
+    inline long long beInt64 (const char *p) noexcept
+    {
+      uint64_t v = 0;
+      std::memcpy (&v, p, 8);
+      return static_cast<long long> (__builtin_bswap64 (v));
+    }
     inline short beShort (const char *p) noexcept
     {
       uint16_t v = 0;
@@ -1080,9 +1086,12 @@ namespace cub_volmap
 	      {
 		if (rec != nullptr && len >= kCatalogClsInfoSize)
 		  {
-		    /* [mirror: CATALOG_CLS_INFO_TOT_PAGES_OFF] [mirror: CATALOG_CLS_INFO_TOT_OBJS_OFF] */
-		    std::snprintf (what, sizeof (what), "class info of %s  pages %d, objects %d", e.cls.c_str (),
-				   beInt (rec + 12), beInt (rec + 16));
+		    /* 11.5 writes 0 in the 32-bit count and keeps a 64-bit one; older versions have only the first.
+		     * [mirror: CATALOG_CLS_INFO_TOT_PAGES_OFF] [mirror: CATALOG_CLS_INFO_TOT_OBJS_OFF]
+		     * [mirror: CATALOG_CLS_INFO_TOT_OBJS64_OFF] */
+		    const int objs32 = beInt (rec + 16);
+		    std::snprintf (what, sizeof (what), "class info of %s  pages %d, objects %lld", e.cls.c_str (),
+				   beInt (rec + 12), (objs32 != 0) ? static_cast<long long> (objs32) : beInt64 (rec + 32));
 		  }
 		else
 		  {

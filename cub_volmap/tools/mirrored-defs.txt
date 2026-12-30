@@ -54,6 +54,7 @@ CATALOG_PGHEADER_DIR_CNT_OFF    src/storage/system_catalog.c      describeCatalo
 CATALOG_PGHEADER_PG_OVFL_OFF    src/storage/system_catalog.c      describeCatalogSlot             src/storage/RecordInspector.cpp
 CATALOG_CLS_INFO_TOT_PAGES_OFF  src/storage/system_catalog.c      describeCatalogSlot             src/storage/RecordInspector.cpp
 CATALOG_CLS_INFO_TOT_OBJS_OFF   src/storage/system_catalog.c      describeCatalogSlot             src/storage/RecordInspector.cpp
+CATALOG_CLS_INFO_TOT_OBJS64_OFF src/storage/system_catalog.c      describeCatalogSlot             src/storage/RecordInspector.cpp
 CATALOG_DISK_REPR_N_FIXED_OFF   src/storage/system_catalog.c      describeCatalogSlot             src/storage/RecordInspector.cpp
 CATALOG_DISK_REPR_N_VARIABLE_OFF src/storage/system_catalog.c      describeCatalogSlot             src/storage/RecordInspector.cpp
 CATALOG_REPR_ITEM_PAGEID_PAGEID_OFF src/storage/system_catalog.c      addClassToCatalogMap            src/storage/RecordInspector.cpp
