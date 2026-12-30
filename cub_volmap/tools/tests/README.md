@@ -37,6 +37,7 @@ Reproducers run by `check-repros.sh` (all synthetic volumes written to a temp di
 - `repro_ni5_shortcircuit.cpp` — when an unchanged DB may skip a refresh; writes during a refresh are not lost
 - `repro_damaged_states.cpp` — text of a damaged OOS slot, a process that becomes `cub_server` by `exec`, no DB-wide findings on an unknown storage format, a volume added while `-V` is given, a tracker read that fails once, the index of an overflow key file, unreserved space that shares every cell, totals without a volume whose sector table is unusable
 - `repro_late_pages.cpp` — a refresh picks up pages that reach the disk after the file header page
+- `repro_prefetch_return.cpp` — the progressive scan returns every page it read ahead, also when it is stopped
 - `repro_p2_3_copy_shadow.cpp` — only with `VINF=<db_vinf>`: `copyShadowToRead()` copies 0 bytes when nothing changed
 
 Server-dependent checks (`check-refresh.sh`, `check-env.sh`, `check-procstate.sh`,

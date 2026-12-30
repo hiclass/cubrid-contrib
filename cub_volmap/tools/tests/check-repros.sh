@@ -18,7 +18,7 @@
 #                   repro_p1_6/7/8/12 + repro_p2_4_tracker (ASan), repro_p1_9_tsan (TSan),
 #                   repro_skipped_reuse.cpp, repro_short_stab.cpp, repro_sys_lastpage.cpp,
 #                   repro_rescan_recovery.cpp, repro_ni5_shortcircuit.cpp, repro_late_pages.cpp,
-#                   repro_damaged_states.cpp and
+#                   repro_damaged_states.cpp, repro_prefetch_return.cpp and
 #                   repro_m2_unreserved.cpp under ASan+UBSan, Valgrind (item 1), and TSan
 #                   (items 3-4 and the later repros).
 set -e
@@ -147,6 +147,8 @@ done
 "$TMP/asan/repro_damaged_states"
 "$CXX" $FLAGS_asan $INC "$SELF/repro_late_pages.cpp" $OBJS_asan -o "$TMP/asan/repro_late_pages"
 "$TMP/asan/repro_late_pages"
+"$CXX" $FLAGS_asan $INC "$SELF/repro_prefetch_return.cpp" $OBJS_asan -o "$TMP/asan/repro_prefetch_return"
+"$TMP/asan/repro_prefetch_return"
 "$CXX" $FLAGS_asan $INC "$SELF/repro_m2_unreserved.cpp" $OBJS_asan -o "$TMP/asan/repro_m2_unreserved"
 "$TMP/asan/repro_m2_unreserved"
 if [ -n "${VINF:-}" ]; then
