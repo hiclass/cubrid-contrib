@@ -168,9 +168,12 @@ EOF
   BIN="$TMPDIR_SAN/tsan/cub_volmap"
   HARNESS="$TMPDIR_SAN/tsan/harness"
 
+  # GCC's TSan stops with "unexpected memory mapping" under high vm.mmap_rnd_bits (Ubuntu 24.04: 32)
+  NO_ASLR=""
+  if setarch "$(uname -m)" -R true 2>/dev/null; then NO_ASLR="setarch $(uname -m) -R"; fi
   export TSAN_OPTIONS="halt_on_error=1:second_deadlock_stack=1"
-  VOLMAP_REFRESH_LOOPS=2 "$BIN" --check --format=json "$DB" >/dev/null || [ "$?" = 2 ]
-  "$HARNESS" --mode=tsan "$DB"
+  VOLMAP_REFRESH_LOOPS=2 $NO_ASLR "$BIN" --check --format=json "$DB" >/dev/null || [ "$?" = 2 ]
+  $NO_ASLR "$HARNESS" --mode=tsan "$DB"
   echo "→ TSan PASS"
 }
 
