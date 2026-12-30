@@ -808,6 +808,7 @@ namespace cub_volmap
       {
 	if (isStopped ())
 	  {
+	    invalidateTrackerCache ();
 	    return -1;
 	  }
 	Volume *vol = vols_.findByVolId (cur.volid);
@@ -863,6 +864,7 @@ namespace cub_volmap
 	  {
 	    if (isStopped ())
 	      {
+		invalidateTrackerCache ();
 		return -1;
 	      }
 	    TrackItem it;
@@ -907,6 +909,7 @@ namespace cub_volmap
 	  {
 	    if ((k & 63) == 0 && isStopped ())
 	      {
+		invalidateTrackerCache ();
 		return -1;
 	      }
 	    FileEntry &fe = files_.writeAt (k);
