@@ -389,7 +389,9 @@ namespace cub_volmap
       {
 	return remapIfNeeded (vols);
       }
-    return load (vols);
+    /* a file that no longer loads clears the snapshot, which is a change too */
+    const bool wasLoaded = loaded_;
+    return load (vols) || wasLoaded;
   }
 
   std::string BufferPoolSnapshot::summary () const

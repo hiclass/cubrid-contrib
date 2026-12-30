@@ -86,14 +86,6 @@ namespace cub_volmap
       bool sectorCounts (long sect, SectorCounts &out) const noexcept;
       static SectorCounts countSectorPages (const Volume &vol, long sect, const char *sectbuf, ssize_t got) noexcept;
       char colorAt (int cell) const noexcept { return color_[static_cast<size_t> (cell)]; }
-      void setScrollMarker (int cell) noexcept
-      {
-	if (cell >= 0 && static_cast<size_t> (cell) < glyph_.size ())
-	  {
-	    glyph_[static_cast<size_t> (cell)] = '+';
-	    color_[static_cast<size_t> (cell)] = 0;
-	  }
-      }
 
       long selLo = 0;
       long selHi = 0;
@@ -152,8 +144,6 @@ namespace cub_volmap
       std::vector<int> sectCellTones_;
       std::vector<SectorCounts> sectCounts_;
 
-      std::string foot_[2];
-      int nfoot_ = 0;
   };
 } // namespace cub_volmap
 

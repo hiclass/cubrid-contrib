@@ -40,7 +40,6 @@ namespace cub_volmap
     rbg_.assign (n, 0);
     invalidateCache ();
     hlCell = -1;
-    nfoot_ = 0;
     isOvfPage = false;
     isOosPage = false;
     ovfChunkIndex = -1;
@@ -62,7 +61,6 @@ namespace cub_volmap
     std::fill (rbg_.begin (), rbg_.end (), 0);
     invalidateCache ();
     hlCell = -1;
-    nfoot_ = 0;
     isOvfPage = false;
     isOosPage = false;
     ovfChunkIndex = -1;
@@ -560,7 +558,6 @@ namespace cub_volmap
     std::fill (color_.begin (), color_.end (), 0);
     std::fill (aux_.begin (), aux_.end (), 0);
     std::fill (rbg_.begin (), rbg_.end (), 0);
-    nfoot_ = 0;
     hlCell = -1;
     isOvfPage = false;
     isOosPage = false;
@@ -620,20 +617,6 @@ namespace cub_volmap
   void
   PreviewPanel::printRow (int row, bool scrollMarkerAtEnd) const
   {
-    if (nfoot_ > 0 && row >= rows_ - nfoot_)
-      {
-	const int fi = row - (rows_ - nfoot_);
-	if (footVal[fi] > 0)
-	  {
-	    std::printf ("%s%-*.*s\033[0m", (fi == 1) ? "\033[41;97m" : "\033[43;30m", w_, w_, foot_[fi].c_str ());
-	  }
-	else
-	  {
-	    std::printf ("\033[38;5;%dm%-*.*s\033[0m", (fi == 1) ? 131 : 245, w_, w_, foot_[fi].c_str ());
-	  }
-	return;
-      }
-
     for (int i = 0; i < w_; i++)
       {
 	const int c = row * w_ + i;

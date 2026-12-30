@@ -187,6 +187,7 @@ namespace cub_volmap
       std::unordered_map<uint64_t, CatalogEntry> catalogMap_;
       std::unordered_map<uint64_t, std::string> classNameByOid_;
       int catalogMapNFiles_ = -1;
+      unsigned catalogMapGen_ = 0;
   };
 } // namespace cub_volmap
 

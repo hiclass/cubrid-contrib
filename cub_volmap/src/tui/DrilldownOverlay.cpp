@@ -94,7 +94,7 @@ namespace cub_volmap
 	  {
 	    uint64_t disk = LsaUtil::kNull;
 	    const char *rel = "";
-	    if (br->hdrOk && br->pageLsa != LsaUtil::kNull
+	    if (!p.loading && br->hdrOk && br->pageLsa != LsaUtil::kNull	/* read once loaded: from the cache */
 		&& p.vol.readRaw (&disk, 8, static_cast<off_t> (p.pg) * p.vol.ioPageSize ()) == 8)
 	      {
 		const int c = LsaUtil::compare (br->pageLsa, disk);
@@ -500,7 +500,8 @@ namespace cub_volmap
 
     if (!sd.ovf && (!sd.slotted || !sd.alloc))
       {
-	const char *msg = sd.readFailed	     ? "\033[31m! page read failed\033[0m"
+	const char *msg = p.loading	     ? "\033[38;5;245mloading...\033[0m"
+			  : sd.readFailed    ? "\033[31m! page read failed\033[0m"
 			  : sd.encrypted     ? "\033[33mE TDE ciphertext (not decrypted)\033[0m"
 			  : sd.headerMismatch ? "\033[31m! page header id mismatch\033[0m"
 			  : sd.corruptHeader ? "\033[31m! corrupt SPAGE_HEADER (out of bounds)\033[0m"

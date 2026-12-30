@@ -407,6 +407,7 @@ namespace
 	CHECK (tf != nullptr);
 	std::fwrite ("BAD", 1, 3, tf);
 	std::fclose (tf);
+	CHECK (bm.reloadIfChanged (repo));	/* the snapshot went away */
 	CHECK (!bm.load (repo));
 	CHECK (!bm.isLoaded ());
 	FILE *vf2 = std::fopen (bcbPath.c_str (), "wb");

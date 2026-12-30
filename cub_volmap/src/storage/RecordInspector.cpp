@@ -944,11 +944,17 @@ namespace cub_volmap
   void RecordInspector::ensureCatalogMap ()
   {
     const int nfiles = files_.count ();
-    if (catalogMapNFiles_ == nfiles)
+    unsigned gen = 0;		/* grows when an entry is given to another file */
+    for (int fi = 0; fi < nfiles; fi++)
+      {
+	gen += files_[fi].descGen.load (std::memory_order_acquire);
+      }
+    if (catalogMapNFiles_ == nfiles && catalogMapGen_ == gen)
       {
 	return;
       }
     catalogMapNFiles_ = nfiles;
+    catalogMapGen_ = gen;
     catalogMap_.clear ();
     classNameByOid_.clear ();
     const int prv = userAreaOffset ();

@@ -282,7 +282,7 @@ namespace cub_volmap
 		tcsetattr (0, TCSANOW, &tcur);
 		break;
 	      }
-	    if (b1 == '[')
+	    if (b1 == '[' || b1 == 'O')	/* ESC O: arrows in application mode */
 	      {
 		char seq[64];
 		int sl = 0;
