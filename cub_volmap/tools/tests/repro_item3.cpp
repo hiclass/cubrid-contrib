@@ -6,12 +6,14 @@
 #include "storage/FileRegistry.hpp"
 #include "storage/VolumeRepository.hpp"
 
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
 #include <string>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <unistd.h>
 #include <vector>
 
@@ -27,6 +29,21 @@ using namespace cub_volmap;
 	}                                                                                                 \
     }                                                                                                     \
   while (0)
+
+static ino_t g_failIno = 0;
+
+/* The sector table (page 1) of the volume g_failIno cannot be read. */
+extern "C" ssize_t pread (int fd, void *buf, size_t n, off_t off)
+{
+  struct stat st;
+  if (g_failIno != 0 && off <= 16384 && off + static_cast<off_t> (n) > 16384 && ::fstat (fd, &st) == 0
+      && st.st_ino == g_failIno)
+    {
+      errno = EIO;
+      return -1;
+    }
+  return ::syscall (SYS_pread64, fd, buf, n, off);
+}
 
 namespace
 {
@@ -52,7 +69,7 @@ namespace
     vhdr->sect_npgs = kSectNPages;
     vhdr->nsect_total = nsect;
     vhdr->stab_npages = 1;
-    vhdr->stab_first_page = goodStab ? 1 : (physSects * kSectNPages - 10);
+    vhdr->stab_first_page = 1;
     vhdr->sys_lastpage = 1;
     vhdr->boot_hfid = {{-1, -1}, -1};
     REPRO_CHECK (::pwrite (fd, page.data (), pgsz, 0) == pgsz);
@@ -137,6 +154,11 @@ int main ()
   /* vol1 grows + stab read fails + file header unreadable; vol0 gains a new file on sect 1. */
   writeVol (v1, 1, 4, 4, false, false);
   writeVol (v0, 0, 2, 2, true, true);
+  {
+    struct stat st;
+    REPRO_CHECK (::stat (v1.c_str (), &st) == 0);
+    g_failIno = st.st_ino;
+  }
 
   bool ioErr = false;
   REPRO_CHECK (disc.refresh (&ioErr));

@@ -88,7 +88,7 @@ cub_volmap [옵션] <database-name | vinf-path | volume-file>
       --warn-idle=PCT  영구 볼륨 idle 공간이 PCT%(1..100) 이상이면 idle_over_threshold 소견으로 보고 — 종료코드 2
                        (temp 볼륨 제외. --check 없이 단독 지정 시 idle_over_threshold 만 종료코드 2 를 유발;
                        --check 와 함께 주면 모든 소견이 종료코드 2. 범위 밖·비숫자 값은 종료코드 1)
-      --temp-path=DIR  temp 볼륨을 이 디렉터리에서도 찾는다 (기본: cubrid.conf 의 temp_volume_path, 없으면 DB 디렉터리)
+      --temp-path=DIR  temp 볼륨을 이 디렉터리에서도 찾는다 (기본: cubrid.conf 의 temp_volume_path, 없으면 DB 디렉터리. 빈 값은 종료코드 1)
                        DIR 을 열 수 없으면 오류를 출력하고 종료코드 1. cubrid.conf 의 temp_volume_path 를 열 수 없으면 stderr 경고와 함께
                        `SKIPPED VOLUMES` / JSON `skipped_volumes` 에 `[temp dir]`(listed_volid -1) 항목으로 남기고 종료코드 3 (`-V` 와 무관)
                        다른 디렉터리로 옮긴 사본을 열면 cubrid.conf 의 temp_volume_path 는 원본의 경로이므로 쓰지 않고
